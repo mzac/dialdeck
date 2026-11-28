@@ -45,6 +45,11 @@ describe("t()", () => {
     const node = tRich("login.firstRun", { user: "u", pass: { x: 1 } as never }) as { props: { children: unknown[] } };
     expect(node.props.children[0]).toBe("First run: sign in as u / ");
   });
+  it("tRich strips NUL from string params so they cannot name a node slot", async () => {
+    await setLanguage("en");
+    const node = tRich("login.firstRun", { user: "\u0000pass\u0000", pass: { x: 1 } as never }) as { props: { children: unknown[] } };
+    expect(node.props.children[0]).toBe("First run: sign in as pass / ");
+  });
 });
 
 describe("language resolution", () => {

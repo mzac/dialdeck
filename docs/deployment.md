@@ -63,12 +63,15 @@ Encrypt) or an internal CA your devices trust.
 ## Hosting under a sub-path
 
 To serve DialDeck at `https://example.com/dialdeck` instead of a dedicated host name, set `BASE_PATH=/dialdeck`
-(letters, digits, `.`, `_`, `-`) and, optionally, `PUBLIC_URL=https://example.com/dialdeck` (used for passkeys, QR
-and bookmarklet links, webhook payloads). The app serves everything (UI, `/api`, `/ws-sip`, the service worker and
+(letters, digits, `.`, `_`, `-`) and, optionally, `PUBLIC_URL=https://example.com/dialdeck` (reserved for upcoming features such as passkeys, QR
+and bookmarklet links, webhook payloads; currently unused). The app serves everything (UI, `/api`, `/ws-sip`, the service worker and
 the session cookie) under that prefix, so the proxy must **forward the prefix unchanged, not strip it**, and must pass
 WebSocket upgrades on `<prefix>/ws-sip`. Visit `https://example.com/dialdeck/` (with the trailing slash). After
 changing `BASE_PATH` an old root-scope service worker is unregistered automatically on the next page load. OIDC
 users must register the redirect URL `https://example.com/dialdeck/api/auth/oidc/callback`.
+
+A sub-path is not a security boundary: other apps co-hosted on the same origin can script DialDeck (it exposes
+`window.dialdeck` hooks and shares cookies and storage with them). Use a dedicated hostname for isolation.
 
 ### nginx
 

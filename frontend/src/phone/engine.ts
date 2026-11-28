@@ -41,7 +41,7 @@ import { toast } from "../lib/toast";
 import { humanSipError } from "../lib/sipErrors";
 import { clearMediaSession, holdWake, releaseWake, setMediaSession } from "../lib/wake";
 import { useApp } from "../store";
-import { PAUSE_MS, type PostDialToken, splitPostDial, tokenizePostDial, modifyOpusFmtp } from "./dtmf";
+import { PAUSE_MS, type PostDialToken, splitDialInput, stripPostDial, tokenizePostDial, modifyOpusFmtp } from "./dtmf";
 import {
   allowedHeaders,
   dialInterceptors,
@@ -906,7 +906,7 @@ class PhoneEngine {
     }
     unlockAudio();
     // "602,4242#": ring 602, then (once connected) pause 2 s and send 4242#. See dtmf.ts.
-    const split = splitPostDial(input);
+    const split = splitDialInput(input);
     let number = cleanNumber(split.number);
     const postDial = opts?.postDial ?? split.postDial;
     const leg = profileId !== undefined ? this.legs.get(profileId) : this.activeLeg;
@@ -1025,7 +1025,7 @@ class PhoneEngine {
   }
 
   private addRecent(r: Omit<Recent, "at">) {
-    const recents = [{ ...r, at: Date.now() }, ...usePhone.getState().recents].slice(0, 100);
+    const recents = [{ ...r, remote: stripPostDial(r.remote), at: Date.now() }, ...usePhone.getState().recents].slice(0, 100);
     try {
       localStorage.setItem(RECENTS_KEY, JSON.stringify(recents));
     } catch {

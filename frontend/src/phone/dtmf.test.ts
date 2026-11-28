@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { modifyOpusFmtp, sanitizePostDial, splitPostDial, tokenizePostDial, toneMs } from "./dtmf";
+import { modifyOpusFmtp, sanitizePostDial, splitDialInput, splitPostDial, stripPostDial, tokenizePostDial, toneMs } from "./dtmf";
 
 describe("splitPostDial", () => {
   it("leaves a plain number alone", () => {
@@ -50,5 +50,20 @@ describe("modifyOpusFmtp", () => {
   it("is a no-op without opus or without options", () => {
     expect(modifyOpusFmtp("a=rtpmap:0 PCMU/8000\r\n", { dtx: true })).toBe("a=rtpmap:0 PCMU/8000\r\n");
     expect(modifyOpusFmtp(sdp, {})).toBe(sdp);
+  });
+});
+
+describe("splitDialInput / stripPostDial", () => {
+  it("does not treat SIP URI params as post-dial", () => {
+    expect(splitDialInput("sip:alice@example.com;transport=tcp")).toEqual({ number: "sip:alice@example.com;transport=tcp", postDial: "" });
+    expect(splitDialInput("alice@example.com;x=1").postDial).toBe("");
+  });
+  it("still splits plain and tel: numbers", () => {
+    expect(splitDialInput("602,4242#")).toEqual({ number: "602", postDial: ",4242#" });
+    expect(splitDialInput("tel:602;1234")).toEqual({ number: "602", postDial: ";1234" });
+  });
+  it("strips post-dial from network numbers", () => {
+    expect(stripPostDial("555,9;1")).toBe("555");
+    expect(stripPostDial("555")).toBe("555");
   });
 });

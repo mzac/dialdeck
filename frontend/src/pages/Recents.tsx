@@ -11,6 +11,7 @@ import { blockNumber } from "../lib/screening";
 import { openAddContact } from "../lib/contactsStore";
 import { toast, undoable } from "../lib/toast";
 import { phone, usePhone } from "../phone/engine";
+import { stripPostDial } from "../phone/dtmf";
 import { useApp } from "../store";
 
 function when(ts: number) {
@@ -264,7 +265,7 @@ function RecentList() {
   const callBack = (r: Call) => {
     const ok = r.profile_id != null && profiles.some((p) => p.id === r.profile_id);
     if (ok) useApp.getState().setActiveProfile(r.profile_id!);
-    if (reg === "registered" && r.remote_number) void phone.dialConfirm(r.remote_number, ok ? r.profile_id! : undefined);
+    if (reg === "registered" && r.remote_number) void phone.dialConfirm(stripPostDial(r.remote_number), ok ? r.profile_id! : undefined);
     else toast("Not registered: can't place the call yet", { tone: "warn" });
   };
 

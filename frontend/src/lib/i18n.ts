@@ -275,7 +275,8 @@ export function tRich(key: MessageKey, params: RichParams): ReactNode {
   const nodes: Record<string, ReactNode> = {};
   const plain: Params = {};
   for (const [k, v] of Object.entries(params)) {
-    if (typeof v === "string" || typeof v === "number") plain[k] = v;
+    if (typeof v === "string") plain[k] = v.replace(/\u0000/g, "");
+    else if (typeof v === "number") plain[k] = v;
     else {
       nodes[k] = v;
       plain[k] = `\u0000${k}\u0000`;
