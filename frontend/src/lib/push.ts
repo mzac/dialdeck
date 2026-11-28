@@ -14,13 +14,28 @@ export function pushSupport(): PushSupport {
   return "ok";
 }
 
-export async function registerServiceWorker() {
-  if (!("serviceWorker" in navigator) || !window.isSecureContext) return;
+/** Why the service worker couldn't start (e.g. an untrusted/self-signed HTTPS certificate), or "" if it's fine. */
+export let serviceWorkerError = "";
+
+export async function registerServiceWorker(): Promise<ServiceWorkerRegistration | null> {
+  if (!("serviceWorker" in navigator) || !window.isSecureContext) return null;
   try {
-    await navigator.serviceWorker.register("/sw.js");
-  } catch {
-    /* self-signed certs can block service workers; the app still works without push */
+    const reg = await navigator.serviceWorker.register("/sw.js");
+    serviceWorkerError = "";
+    return reg;
+  } catch (e) {
+    // Browsers refuse service workers on pages whose certificate isn't trusted (self-signed),
+    // which also rules out web push. The rest of the app works without it.
+    serviceWorkerError = (e as Error).message || "service worker blocked";
+    return null;
   }
+}
+
+const SW_BLOCKED =
+  "Notifications are on while DialDeck is open in a tab. To also get calls when it's closed, the browser needs a trusted HTTPS certificate (a self-signed one blocks background notifications).";
+
+function withTimeout<T>(p: Promise<T>, ms: number, msg: string): Promise<T> {
+  return Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);
 }
 
 async function registration() {
@@ -40,11 +55,23 @@ function keyBytes(b64: string) {
 export async function enablePush() {
   const perm = await Notification.requestPermission();
   if (perm !== "granted") throw new Error(perm === "denied" ? "Notifications are blocked for this site in your browser settings." : "Permission not granted.");
-  await registerServiceWorker();
-  const reg = await navigator.serviceWorker.ready;
+  const registered = await registerServiceWorker();
+  if (!registered) throw new Error(SW_BLOCKED);
+  const reg = await withTimeout(navigator.serviceWorker.ready, 10000, SW_BLOCKED);
   const { public_key } = await api.get<{ public_key: string }>("/api/push/key");
   let sub = await reg.pushManager.getSubscription();
-  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(public_key) });
+  if (!sub) {
+    try {
+      sub = await withTimeout(
+        reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(public_key) }),
+        15000,
+        "The browser's push service didn't respond. Check your connection and try again.",
+      );
+    } catch (e) {
+      const m = (e as Error).message;
+      throw new Error(/push service|AbortError|registration failed/i.test(m) ? `Couldn't reach the browser's push service (${m}).` : m);
+    }
+  }
   await api.post("/api/push/subscribe", sub.toJSON());
 }
 
