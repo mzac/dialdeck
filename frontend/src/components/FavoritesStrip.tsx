@@ -1,5 +1,6 @@
 import { Star } from "lucide-react";
 import { useRef, useState } from "react";
+import { undoable } from "../lib/toast";
 import { cleanNumber, phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
 import type { Favorite } from "../api";
@@ -13,10 +14,27 @@ export const initials = (name: string) =>
     .map((w) => w[0]!.toUpperCase())
     .join("") || "?";
 
+/** Remove a favorite with a 5 s Undo: it is hidden at once and deleted on the server afterwards. */
+export function useUndoableFavoriteRemove() {
+  const removeFavorite = useApp((s) => s.removeFavorite);
+  const [hidden, setHidden] = useState<number[]>([]);
+  const remove = (f: Favorite) => {
+    setHidden((h) => [...h, f.id]);
+    undoable(
+      `Removed ${f.name} from favorites`,
+      () => removeFavorite(f.id).finally(() => setHidden((h) => h.filter((i) => i !== f.id))),
+      () => setHidden((h) => h.filter((i) => i !== f.id)),
+    );
+  };
+  return { hidden, remove };
+}
+
 /** Speed-dial row on the phone screen. Tap a favorite to call it, long-press to edit it. */
 export default function FavoritesStrip() {
-  const favorites = useApp((s) => s.favorites);
-  const { updateFavorite, removeFavorite } = useApp();
+  const all = useApp((s) => s.favorites);
+  const { updateFavorite } = useApp();
+  const { hidden, remove } = useUndoableFavoriteRemove();
+  const favorites = all.filter((f) => !hidden.includes(f.id));
   const reg = usePhone((s) => s.reg);
   const [editing, setEditing] = useState<Favorite | null>(null);
   // One gesture at a time: where the pointer went down, whether it scrolled, whether the long-press fired.
@@ -71,7 +89,7 @@ export default function FavoritesStrip() {
           initialNumber={editing.number}
           numberEditable
           onSave={(name, number) => updateFavorite(editing.id, name, number)}
-          onDelete={() => removeFavorite(editing.id)}
+          onDelete={async () => remove(editing)}
           onClose={() => setEditing(null)}
         />
       )}
@@ -81,10 +99,11 @@ export default function FavoritesStrip() {
 
 /** Star toggle for a number: add (asks for a name in a small sheet) or remove from favorites. */
 export function FavoriteStar({ number, name = "", className = "" }: { number: string; name?: string; className?: string }) {
-  const { favorites, addFavorite, removeFavorite } = useApp();
+  const { favorites, addFavorite } = useApp();
+  const { hidden, remove } = useUndoableFavoriteRemove();
   const [open, setOpen] = useState(false);
   const n = cleanNumber(number);
-  const fav = favorites.find((f) => f.number === n);
+  const fav = favorites.find((f) => f.number === n && !hidden.includes(f.id));
   if (!n) return null;
   return (
     <>
@@ -94,7 +113,7 @@ export function FavoriteStar({ number, name = "", className = "" }: { number: st
         className={`p-2 ${fav ? "text-warn" : "text-muted"} ${className}`}
         onClick={(e) => {
           e.stopPropagation();
-          if (fav) void removeFavorite(fav.id);
+          if (fav) remove(fav);
           else setOpen(true);
         }}
       >

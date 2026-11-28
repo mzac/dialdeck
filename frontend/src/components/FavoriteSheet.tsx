@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { toast } from "../lib/toast";
 
 /** Small bottom sheet to name (or edit/delete) a favorite. Replaces browser prompt()/alert(). */
 export default function FavoriteSheet({
@@ -62,7 +63,10 @@ export default function FavoriteSheet({
         className="pb-safe w-full max-w-sm space-y-3 rounded-t-2xl bg-surface p-4 shadow-xl md:rounded-2xl"
         onSubmit={(e) => {
           e.preventDefault();
-          if (name.trim() && number.trim()) void run(() => onSave(name.trim(), number.trim()));
+          if (name.trim() && number.trim()) void run(async () => {
+              await onSave(name.trim(), number.trim());
+              toast(initialName || numberEditable ? "Saved" : "Favorite added", { tone: "success" });
+            });
         }}
       >
         <div className="font-semibold">{title}</div>

@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import { haptic } from "../lib/haptics";
 import { keyBeep, unlockAudio } from "../phone/tones";
 
 const SPOKEN: Record<string, string> = { "*": "star", "#": "pound", "0": "0 plus" };
@@ -23,10 +24,12 @@ export default function Dialpad({ onKey, dark = false }: { onKey: (k: string) =>
     e.preventDefault();
     pointer.current = true;
     keyBeep(k);
+    haptic("tap");
     if (k === "0") {
       handled.current = false;
       timer.current = window.setTimeout(() => {
         handled.current = true;
+        haptic("tap");
         onKey("+");
       }, 500);
     } else {
@@ -51,6 +54,7 @@ export default function Dialpad({ onKey, dark = false }: { onKey: (k: string) =>
       return;
     }
     keyBeep(k);
+    haptic("tap");
     onKey(k);
   };
 

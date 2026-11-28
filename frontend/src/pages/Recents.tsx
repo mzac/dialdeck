@@ -1,16 +1,28 @@
-import { ChevronDown, ChevronUp, Copy, MoreVertical, Pencil, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Plus, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { CheckCheck, ChevronDown, ChevronUp, Copy, MoreVertical, Pencil, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Plus, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Favorite } from "../api";
 import FavoriteSheet from "../components/FavoriteSheet";
-import { FavoriteStar, initials } from "../components/FavoritesStrip";
+import { FavoriteStar, initials, useUndoableFavoriteRemove } from "../components/FavoritesStrip";
+import SwipeRow from "../components/SwipeRow";
 import { displayName } from "../lib/contacts";
+import { toast, undoable } from "../lib/toast";
 import { phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
 
 function when(ts: number) {
   const d = new Date(ts);
-  const today = new Date().toDateString() === d.toDateString();
-  return today ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString([], { month: "short", day: "numeric" });
+  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+
+/** Section header: Today, Yesterday, weekday within the last week, then a locale date. */
+export function dayLabel(ts: number, now = new Date()): string {
+  const days = Math.round((startOfDay(now) - startOfDay(new Date(ts))) / 86400000);
+  if (days <= 0) return "Today";
+  if (days === 1) return "Yesterday";
+  if (days < 7) return new Intl.DateTimeFormat(undefined, { weekday: "long" }).format(ts);
+  return new Intl.DateTimeFormat(undefined, { weekday: "short", year: "numeric", month: "short", day: "numeric" }).format(ts);
 }
 
 function dur(s: number) {
@@ -34,13 +46,15 @@ export default function Recents() {
 }
 
 function Favorites() {
-  const { favorites, addFavorite, removeFavorite, updateFavorite, moveFavorite } = useApp();
+  const { addFavorite, updateFavorite, moveFavorite } = useApp();
+  const all = useApp((s) => s.favorites);
+  const { hidden, remove } = useUndoableFavoriteRemove();
+  const favorites = all.filter((f) => !hidden.includes(f.id));
   const reg = usePhone((s) => s.reg);
   const [name, setName] = useState("");
   const [number, setNumber] = useState("");
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<Favorite | null>(null);
-  const [confirming, setConfirming] = useState<number | null>(null);
 
   return (
     <>
@@ -69,27 +83,10 @@ function Favorites() {
                 <button aria-label={`Edit ${f.name}`} onClick={() => setEditing(f)} className="p-2 text-muted">
                   <Pencil size={18} />
                 </button>
-                <button aria-label={`Remove ${f.name}`} onClick={() => setConfirming(confirming === f.id ? null : f.id)} className="p-2 text-muted">
+                <button aria-label={`Remove ${f.name}`} onClick={() => remove(f)} className="p-2 text-muted">
                   <Trash2 size={18} />
                 </button>
               </div>
-              {confirming === f.id && (
-                <div className="flex items-center gap-2 bg-surface-2 px-4 py-2 text-sm">
-                  <span className="flex-1">Remove {f.name} from favorites?</span>
-                  <button className="btn-ghost min-h-9 px-3" onClick={() => setConfirming(null)}>
-                    Keep
-                  </button>
-                  <button
-                    className="btn-danger min-h-9 px-3"
-                    onClick={() => {
-                      setConfirming(null);
-                      void removeFavorite(f.id);
-                    }}
-                  >
-                    Remove
-                  </button>
-                </div>
-              )}
             </li>
           ))}
         </ul>
@@ -111,6 +108,7 @@ function Favorites() {
           setError("");
           try {
             await addFavorite(name, number);
+            toast("Favorite added", { tone: "success" });
             setName("");
             setNumber("");
           } catch (err) {
@@ -149,7 +147,7 @@ function group(calls: Call[]): Group[] {
   const out: Group[] = [];
   for (const c of calls) {
     const last = out[out.length - 1];
-    if (last && last.first.remote_number === c.remote_number && last.first.direction === c.direction && last.first.profile_id === c.profile_id) last.calls.push(c);
+    if (last && last.first.remote_number === c.remote_number && last.first.direction === c.direction && last.first.profile_id === c.profile_id && startOfDay(new Date(last.first.started_at)) === startOfDay(new Date(c.started_at))) last.calls.push(c);
     else out.push({ calls: [c], first: c });
   }
   return out;
@@ -174,12 +172,33 @@ function status(c: Call): { text: string; bad: boolean } {
   }
 }
 
+
+type Filter = "all" | "missed" | "in" | "out" | `line:${number}`;
+
+function Chip({ label, on, onClick }: { label: string; on: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={`Filter ${label}`}
+      aria-pressed={on}
+      onClick={onClick}
+      className={`shrink-0 rounded-full px-3 py-1.5 text-sm font-medium ${on ? "bg-accent text-accent-fg" : "bg-surface-2 text-muted"}`}
+    >
+      {label}
+    </button>
+  );
+}
+
 function RecentList() {
   const [calls, setCalls] = useState<Call[] | null>(null);
   const [menu, setMenu] = useState<number | null>(null);
-  const [copied, setCopied] = useState<number | null>(null);
+  const [hidden, setHidden] = useState<number[]>([]);
+  const [filter, setFilter] = useState<Filter>("all");
+  const seenAtMount = useRef(useApp.getState().recentsSeenAt);
+  const [seenAll, setSeenAll] = useState(false);
   const setPage = useApp((s) => s.setPage);
   const profiles = useApp((s) => s.profiles);
+  const reg = usePhone((s) => s.reg);
   const showAccount = profiles.length > 1;
 
   const load = useCallback(async () => {
@@ -201,35 +220,77 @@ function RecentList() {
     };
   }, [load]);
 
-  const remove = async (ids: number[]) => {
+  /** Hide rows now; the server delete happens after the 5 s Undo window. */
+  const remove = (ids: number[], text: string, all = false) => {
     setMenu(null);
-    setCalls((cs) => cs && cs.filter((c) => !ids.includes(c.id)));
-    await Promise.all(ids.map((id) => api.del(`/api/history/${id}`).catch(() => {})));
-    void load();
+    setHidden((h) => [...h, ...ids]);
+    const unhide = () => setHidden((h) => h.filter((i) => !ids.includes(i)));
+    undoable(
+      text,
+      async () => {
+        if (all) await api.del("/api/history").catch(() => {});
+        else await Promise.all(ids.map((id) => api.del(`/api/history/${id}`).catch(() => {})));
+        await load();
+        unhide();
+      },
+      unhide,
+    );
   };
 
-  const groups = group(calls ?? []);
+  const visible = (calls ?? []).filter((c) => !hidden.includes(c.id));
+  const filtered = visible.filter((c) => {
+    if (filter === "all") return true;
+    if (filter === "missed") return c.disposition === "missed";
+    if (filter === "in" || filter === "out") return c.direction === filter;
+    return c.profile_id === Number(filter.slice(5));
+  });
+  const groups = group(filtered);
+  const unseen = (c: Call) => !seenAll && c.disposition === "missed" && c.direction === "in" && c.started_at > seenAtMount.current;
+  const anyUnseen = visible.some(unseen);
 
+  const callBack = (r: Call) => {
+    const ok = r.profile_id != null && profiles.some((p) => p.id === r.profile_id);
+    if (ok) useApp.getState().setActiveProfile(r.profile_id!);
+    if (reg === "registered" && r.remote_number) void phone.dial(r.remote_number, ok ? r.profile_id! : undefined);
+    else toast("Not registered: can't place the call yet", { tone: "warn" });
+  };
+
+  let lastDay = "";
   return (
     <>
-      <div className="mb-3 flex items-center justify-between">
+      <div className="mb-3 flex items-center justify-between gap-2">
         <h1 className="text-xl font-semibold">Recents</h1>
-        {groups.length > 0 && (
-          <button
-            className="text-sm text-muted"
-            onClick={async () => {
-              if (!confirm("Clear all recent calls? This can't be undone.")) return;
-              setCalls([]);
-              await api.del("/api/history").catch(() => {});
-              void load();
-            }}
-          >
-            Clear
-          </button>
-        )}
+        <div className="flex items-center gap-3">
+          {anyUnseen && (
+            <button
+              className="flex items-center gap-1 text-sm text-muted"
+              onClick={() => {
+                useApp.getState().markRecentsSeen();
+                setSeenAll(true);
+                toast("All calls marked as seen", { tone: "success" });
+              }}
+            >
+              <CheckCheck size={16} /> Mark all as seen
+            </button>
+          )}
+          {visible.length > 0 && (
+            <button className="text-sm text-muted" onClick={() => remove(visible.map((c) => c.id), "Cleared all recent calls", true)}>
+              Clear
+            </button>
+          )}
+        </div>
       </div>
+      {calls && calls.length > 0 && (
+        <div className="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]" role="group" aria-label="Filter calls">
+          <Chip label="All" on={filter === "all"} onClick={() => setFilter("all")} />
+          <Chip label="Missed" on={filter === "missed"} onClick={() => setFilter("missed")} />
+          <Chip label="Incoming" on={filter === "in"} onClick={() => setFilter("in")} />
+          <Chip label="Outgoing" on={filter === "out"} onClick={() => setFilter("out")} />
+          {showAccount && profiles.map((p) => <Chip key={p.id} label={p.label} on={filter === `line:${p.id}`} onClick={() => setFilter(`line:${p.id}`)} />)}
+        </div>
+      )}
       {groups.length === 0 ? (
-        <p className="py-16 text-center text-muted">{calls === null ? "" : "No calls yet."}</p>
+        <p className="py-16 text-center text-muted">{calls === null ? "" : visible.length > 0 ? "No calls match this filter." : "No calls yet."}</p>
       ) : (
         <ul className="card divide-y divide-border overflow-hidden">
           {groups.map((g) => {
@@ -238,48 +299,60 @@ function RecentList() {
             const missed = r.disposition === "missed";
             const Icon = missed ? PhoneMissed : r.direction === "in" ? PhoneIncoming : PhoneOutgoing;
             const open = menu === r.id;
+            const name = displayName(r.remote_number, r.remote_name) || r.remote_number || "Unknown";
+            const day = dayLabel(r.started_at);
+            const header = day !== lastDay;
+            lastDay = day;
+            const ids = g.calls.map((c) => c.id);
             return (
               <li key={r.id}>
-                <div className="flex items-center pr-1">
-                  <button
-                    className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 text-left active:bg-surface-2"
-                    onClick={() => {
-                      if (r.profile_id != null && profiles.some((p) => p.id === r.profile_id)) useApp.getState().setActiveProfile(r.profile_id);
-                      sessionStorage.setItem("dialdeck.dial", r.remote_number);
-                      setPage("phone");
-                    }}
-                  >
-                    <Icon size={18} className={missed ? "shrink-0 text-danger" : "shrink-0 text-muted"} />
-                    <div className="min-w-0 flex-1">
-                      <div className={`truncate font-medium ${missed ? "text-danger" : ""}`}>
-                        {displayName(r.remote_number, r.remote_name) || r.remote_number || "Unknown"}
-                        {g.calls.length > 1 && <span className="font-normal text-muted"> ({g.calls.length})</span>}
+                {header && <div className="bg-surface-2 px-4 py-1.5 text-xs font-semibold tracking-wide text-muted uppercase">{day}</div>}
+                <SwipeRow onDelete={() => remove(ids, `Deleted call with ${name}`)} onCall={() => callBack(r)}>
+                  <div className="flex items-center pr-1">
+                    <button
+                      className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 text-left active:bg-surface-2"
+                      onClick={() => {
+                        if (r.profile_id != null && profiles.some((p) => p.id === r.profile_id)) useApp.getState().setActiveProfile(r.profile_id);
+                        sessionStorage.setItem("dialdeck.dial", r.remote_number);
+                        setPage("phone");
+                      }}
+                    >
+                      <Icon size={18} className={missed ? "shrink-0 text-danger" : "shrink-0 text-muted"} />
+                      <div className="min-w-0 flex-1">
+                        <div className={`truncate font-medium ${missed ? "text-danger" : ""}`}>
+                          {name}
+                          {g.calls.length > 1 && <span className="font-normal text-muted"> ({g.calls.length})</span>}
+                          {unseen(r) && <span aria-label="New" className="ml-2 inline-block h-2 w-2 rounded-full bg-accent align-middle" />}
+                        </div>
+                        <div className="truncate text-xs text-muted">
+                          <span className={st.bad ? "text-danger" : ""}>{st.text}</span>
+                          {showAccount && <> · {r.profile_label}</>}
+                        </div>
                       </div>
-                      <div className="truncate text-xs text-muted">
-                        <span className={st.bad ? "text-danger" : ""}>{st.text}</span>
-                        {showAccount && <> · {r.profile_label}</>}
-                      </div>
-                    </div>
-                    <span className="shrink-0 text-sm text-muted">{when(r.started_at)}</span>
-                  </button>
-                  <FavoriteStar number={r.remote_number} name={r.remote_name} />
-                  <button aria-label={`Options for ${r.remote_name || r.remote_number || "this call"}`} aria-expanded={open} className="p-2 text-muted" onClick={() => setMenu(open ? null : r.id)}>
-                    <MoreVertical size={18} />
-                  </button>
-                </div>
+                      <span className="shrink-0 text-sm text-muted">{when(r.started_at)}</span>
+                    </button>
+                    <FavoriteStar number={r.remote_number} name={r.remote_name} />
+                    <button aria-label={`More actions for ${name}`} aria-expanded={open} className="p-2 text-muted" onClick={() => setMenu(open ? null : r.id)}>
+                      <MoreVertical size={18} />
+                    </button>
+                  </div>
+                </SwipeRow>
                 {open && (
-                  <div className="flex gap-2 bg-surface-2 px-4 py-2 text-sm">
+                  <div className="flex flex-wrap gap-2 bg-surface-2 px-4 py-2 text-sm">
+                    <button className="btn-ghost" disabled={reg !== "registered" || !r.remote_number} onClick={() => callBack(r)}>
+                      <Phone size={16} /> Call
+                    </button>
                     <button
                       className="btn-ghost"
                       onClick={() => {
                         void navigator.clipboard?.writeText(r.remote_number).catch(() => {});
-                        setCopied(r.id);
-                        setTimeout(() => setCopied(null), 1500);
+                        toast("Copied", { tone: "success" });
+                        setMenu(null);
                       }}
                     >
-                      <Copy size={16} /> {copied === r.id ? "Copied" : "Copy number"}
+                      <Copy size={16} /> Copy number
                     </button>
-                    <button className="btn-ghost text-danger" onClick={() => void remove(g.calls.map((c) => c.id))}>
+                    <button className="btn-ghost text-danger" onClick={() => remove(ids, `Deleted call with ${name}`)}>
                       <Trash2 size={16} /> Delete{g.calls.length > 1 ? ` (${g.calls.length})` : ""}
                     </button>
                   </div>

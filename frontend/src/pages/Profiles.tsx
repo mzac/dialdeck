@@ -2,6 +2,7 @@ import DialRulesEditor from "../components/DialRulesEditor";
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronLeft, Eye, EyeOff, Link2, Loader2, Plus, Star } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api, type Codec, type Profile } from "../api";
+import { humanSipError, humanTransportError } from "../lib/sipErrors";
 import { findPreset, PRESETS } from "../lib/presets";
 import { canVideo } from "../lib/videoDevices";
 import { phone } from "../phone/engine";
@@ -283,12 +284,12 @@ export function ProfileForm({
             <>
               <AlertTriangle className="mx-auto text-danger" size={32} />
               <p className="font-medium text-danger">
-                {phase === "rejected" && "Your PBX refused the username or password"}
-                {phase === "unreachable" && `Can't reach the PBX at ${hostPort}`}
-                {phase === "unknown" && "Saved, but the phone server didn't report a result"}
+                {phase === "rejected" && humanSipError(401).title}
+                {phase === "unreachable" && `${humanSipError(408).title}: can't reach the PBX at ${hostPort}`}
+                {phase === "unknown" && humanTransportError("ws").title}
               </p>
               <p className="text-sm text-muted">
-                {phase === "rejected" && "Check the username (and auth username under Advanced) and the password, then save again."}
+                {phase === "rejected" && `${humanSipError(401).detail} ${humanSipError(401).fix} Auth username is under Advanced.`}
                 {phase === "unreachable" && "Check the server address, port and transport, and that the PBX allows this host's IP."}
                 {phase === "unknown" && "The phone server may still be starting. Check the account status on the previous screen in a moment."}
               </p>
