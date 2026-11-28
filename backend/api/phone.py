@@ -59,12 +59,51 @@ def parse_sip(raw: str) -> tuple[str, dict[str, list[str]]] | None:
     return start, headers
 
 
-def _tags(headers: dict[str, list[str]]) -> set[str]:
-    out: set[str] = set()
-    for h in ("from", "to"):
-        for v in headers.get(h, []):
-            out.update(m.group(1).lower() for m in _TAG_RE.finditer(v))
+def _tag(headers: dict[str, list[str]], name: str) -> str:
+    for v in headers.get(name, []):
+        m = _TAG_RE.search(v)
+        if m:
+            return m.group(1).lower()
+    return ""
+
+
+def _status(start: str) -> int:
+    try:
+        return int(start.split()[1])
+    except (IndexError, ValueError):
+        return 0
+
+
+def _method(start: str, headers: dict[str, list[str]]) -> str:
+    cseq = (headers.get("cseq") or [""])[0].split()
+    return cseq[1].upper() if len(cseq) > 1 else ""
+
+
+def _content_lengths(headers: dict[str, list[str]]) -> list[int] | None:
+    out = []
+    for v in headers.get("content-length", []) + headers.get("l", []):
+        if not v.strip().isdigit():
+            return None
+        out.append(int(v.strip()))
     return out
+
+
+def single_message(raw: str) -> bool:
+    """True when the frame holds exactly one SIP message: after the headers there must be Content-Length bytes (a
+    missing header counts as 0, as it does for Asterisk's stream transports), nothing more. Otherwise a second
+    message could ride along unchecked."""
+    parts = re.split(r"\r?\n[ \t]*\r?\n|\r[ \t]*\r", raw.lstrip("\r\n"), maxsplit=1)
+    msg = parse_sip(raw)
+    if msg is None:
+        return True
+    lengths = _content_lengths(msg[1])
+    if lengths is None or len(set(lengths)) > 1:
+        return False
+    want = lengths[0] if lengths else 0
+    body = (parts[1] if len(parts) > 1 else "").encode("utf-8", "replace")
+    if len(body) == want:
+        return True
+    return len(body) > want and not body[want:].strip(b"\r\n")  # tolerate trailing CRLF keep-alive
 
 
 def _replaces_values(refer_to: str) -> list[str]:
@@ -99,38 +138,62 @@ def _split_replaces(value: str) -> tuple[str, set[str]]:
 
 
 class ReplacesGuard:
-    """Per-websocket record of dialogs, and the check on browser requests that reference one via Replaces."""
+    """Per-websocket record of *established* dialogs, and the check on browser requests that name one via Replaces.
+
+    A dialog is (Call-ID, {tag, tag}) and is recorded only once Asterisk has confirmed it: its To tag in a 1xx/2xx
+    to a browser INVITE, or the browser's own To tag in a 1xx/2xx to an INVITE from Asterisk. A browser cannot make
+    up Call-IDs or tags, and Replaces must match a recorded pair exactly (either orientation).
+    """
 
     def __init__(self) -> None:
-        self.dialogs: OrderedDict[str, set[str]] = OrderedDict()
+        self.dialogs: OrderedDict[str, set[frozenset[str]]] = OrderedDict()
+        self._out: OrderedDict[str, str] = OrderedDict()  # Call-ID -> from tag of a browser INVITE, unconfirmed
+        self._in: OrderedDict[str, str] = OrderedDict()  # Call-ID -> from tag of an Asterisk INVITE, unanswered
+        self.reject = 403
 
-    def _touch(self, call_id: str, tags: set[str]) -> None:
-        known = self.dialogs.setdefault(call_id, set())
-        known.update(tags)
+    @staticmethod
+    def _cap(d: OrderedDict) -> None:
+        while len(d) > _MAX_DIALOGS:
+            d.popitem(last=False)
+
+    def _confirm(self, call_id: str, a: str, b: str) -> None:
+        if not (a and b and call_id):
+            return
+        self.dialogs.setdefault(call_id, set()).add(frozenset((a, b)))
         self.dialogs.move_to_end(call_id)
-        while len(self.dialogs) > _MAX_DIALOGS:
-            self.dialogs.popitem(last=False)
+        self._cap(self.dialogs)
 
     def from_asterisk(self, raw: str) -> None:
-        """Everything Asterisk sends us on this socket belongs to a dialog of this user."""
         msg = parse_sip(raw)
-        if msg and msg[1].get("call-id"):
-            self._touch(msg[1]["call-id"][0].strip(), _tags(msg[1]))
+        if not msg or not msg[1].get("call-id"):
+            return
+        start, h = msg
+        cid = h["call-id"][0].strip()
+        if start.upper().startswith("SIP/2.0"):
+            if cid in self._out and 100 < _status(start) < 300 and _method(start, h) == "INVITE":
+                if _tag(h, "from") == self._out[cid] and _tag(h, "to"):
+                    self._confirm(cid, self._out[cid], _tag(h, "to"))
+        elif start.upper().startswith("INVITE ") and not _tag(h, "to") and _tag(h, "from"):
+            self._in[cid] = _tag(h, "from")
+            self._cap(self._in)
 
     def from_browser(self, raw: str) -> tuple[bool, dict[str, list[str]] | None, str]:
         """Check a browser frame. Returns (allowed, headers, start line); headers is None for non-SIP frames."""
+        self.reject = 403
         msg = parse_sip(raw)
         if msg is None:
             # Not parseable as SIP (keep-alive, junk). Anything mentioning replaces is not worth the risk.
             blob = raw.lower() + unquote(raw).lower()
             return ("replaces" not in blob, None, "")
         start, headers = msg
+        if not single_message(raw):
+            self.reject = 400  # pipelined or truncated: only the first message would have been checked
+            return False, headers, start
         if start.upper().startswith("SIP/2.0"):
-            # Responses never take over a dialog. For a dialog Asterisk already opened on this socket (an incoming
-            # call) our own UAS tag is learnt here; unknown Call-IDs are never added from a browser response.
             cid = (headers.get("call-id") or [""])[0].strip()
-            if cid in self.dialogs:
-                self._touch(cid, _tags(headers))
+            if cid in self._in and 100 < _status(start) < 300 and _method(start, headers) == "INVITE":
+                if _tag(headers, "from") == self._in[cid]:
+                    self._confirm(cid, self._in[cid], _tag(headers, "to"))
             return True, headers, start
         refs: list[str] = list(headers.get("replaces", []))
         for v in headers.get("refer-to", []):
@@ -140,19 +203,17 @@ class ReplacesGuard:
             refs.extend(found)
         for ref in refs:
             call_id, tags = _split_replaces(ref)
-            known = self.dialogs.get(call_id)
-            if known is None or not tags <= known:
+            if len(tags) != 2 or frozenset(tags) not in self.dialogs.get(call_id, ()):
                 return False, headers, start
             self.dialogs.move_to_end(call_id)
-        if start.upper().startswith("INVITE ") and headers.get("call-id"):
-            # A dialog this browser starts. Only its own From tag: a forged Call-ID gains no one else's tags.
-            own = {m.group(1).lower() for v in headers.get("from", []) for m in _TAG_RE.finditer(v)}
-            self._touch(headers["call-id"][0].strip(), own)
+        if start.upper().startswith("INVITE ") and headers.get("call-id") and not _tag(headers, "to"):
+            self._out[headers["call-id"][0].strip()] = _tag(headers, "from")
+            self._cap(self._out)
         return True, headers, start
 
 
-def forbidden_response(start: str, headers: dict[str, list[str]]) -> str | None:
-    """A 403 for the rejected request (None for ACK/non-requests or when it lacks the headers a response needs)."""
+def forbidden_response(start: str, headers: dict[str, list[str]], status: int = 403) -> str | None:
+    """A 403 (or `status`) for the rejected request (None for ACK/non-requests or when it lacks the headers a response needs)."""
     method = start.split(" ", 1)[0].upper()
     if method == "ACK" or start.upper().startswith("SIP/2.0"):
         return None
@@ -161,7 +222,7 @@ def forbidden_response(start: str, headers: dict[str, list[str]]) -> str | None:
     to = headers["to"][0]
     if not _TAG_RE.search(to):
         to += ";tag=" + secrets.token_hex(6)
-    lines = ["SIP/2.0 403 Forbidden"]
+    lines = [f"SIP/2.0 {status} " + ("Bad Request" if status == 400 else "Forbidden")]
     lines += [f"Via: {v}" for v in headers["via"]]
     lines += [
         f"From: {headers['from'][0]}",
@@ -223,7 +284,7 @@ async def ws_sip(ws: WebSocket):
                     user.id,
                     start[:60],
                 )
-                resp = forbidden_response(start, headers) if headers else None
+                resp = forbidden_response(start, headers, guard.reject) if headers else None
                 if resp:
                     await ws.send_text(resp)
                 continue

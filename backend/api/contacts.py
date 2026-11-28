@@ -1,3 +1,4 @@
+import asyncio
 import re
 from typing import Literal
 
@@ -10,6 +11,7 @@ from .. import contacts_io
 from ..database import get_db
 from ..deps import current_user
 from ..models import SipProfile, User
+from .screening import schedule_sync
 from ..models_contacts import Contact, ContactNumber, bump_rev, get_rev
 
 router = APIRouter(prefix="/api/contacts", tags=["contacts"])
@@ -286,15 +288,15 @@ async def parse_file(
         data += chunk
         if len(data) > contacts_io.MAX_BYTES:
             raise HTTPException(413, "File is larger than 2 MB")
-    text = contacts_io.decode_bytes(data)
+    text = await asyncio.to_thread(contacts_io.decode_bytes, data)
     if format == "auto":
         format = "vcard" if "BEGIN:VCARD" in text[:100000].upper() else "csv"
     info: dict = {}
     try:
         if format == "vcard":
-            raw, skipped = contacts_io.parse_vcard(text)
+            raw, skipped = await asyncio.to_thread(contacts_io.parse_vcard, text)
         else:
-            raw, skipped, info = contacts_io.parse_csv(text, name_col, number_col, label_col)
+            raw, skipped, info = await asyncio.to_thread(contacts_io.parse_csv, text, name_col, number_col, label_col)
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
     rows, bad = _classify(raw, await _dups(db, user))
@@ -326,6 +328,7 @@ async def import_contacts(body: ImportIn, user: User = Depends(current_user), db
     if todo:
         await bump_rev(db, user.id)
     await db.commit()
+    schedule_sync()
     return {"created": len(todo), "duplicates": dups, "invalid": bad}
 
 
@@ -364,6 +367,7 @@ async def create_contact(body: ContactIn, user: User = Depends(current_user), db
     _set_numbers(db, c, user, body.numbers)
     await bump_rev(db, user.id)
     await db.commit()
+    schedule_sync()
     return _out(c, (await _numbers(db, user, c.id)).get(c.id, []))
 
 
@@ -378,6 +382,7 @@ async def bulk_delete(body: BulkDelete, user: User = Depends(current_user), db: 
         await db.execute(delete(Contact).where(Contact.owner_id == user.id, Contact.id.in_(own)))
         await bump_rev(db, user.id)
         await db.commit()
+        schedule_sync()
 
 
 @router.put("/{cid}", response_model=ContactOut)
@@ -392,6 +397,7 @@ async def update_contact(
     _set_numbers(db, c, user, body.numbers)
     await bump_rev(db, user.id)
     await db.commit()
+    schedule_sync()
     return _out(c, (await _numbers(db, user, c.id)).get(c.id, []))
 
 
@@ -402,3 +408,4 @@ async def delete_contact(cid: int, user: User = Depends(current_user), db: Async
     await db.delete(c)
     await bump_rev(db, user.id)
     await db.commit()
+    schedule_sync()

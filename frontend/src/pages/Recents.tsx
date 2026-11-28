@@ -1,4 +1,4 @@
-import { CheckCheck, ChevronDown, ChevronUp, Copy, MoreVertical, Pencil, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Plus, Trash2, UserPlus } from "lucide-react";
+import { CheckCheck, ChevronDown, ChevronUp, Copy, MoreVertical, Pencil, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Plus, ShieldOff, Trash2, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Favorite } from "../api";
 import FavoriteSheet from "../components/FavoriteSheet";
@@ -6,6 +6,7 @@ import { FavoriteStar, initials, useUndoableFavoriteRemove } from "../components
 import SwipeRow from "../components/SwipeRow";
 import { displayName, matchContact } from "../lib/contacts";
 import { openRingCheck } from "../components/RingCheck";
+import { blockNumber } from "../lib/screening";
 import { openAddContact } from "../lib/contactsStore";
 import { toast, undoable } from "../lib/toast";
 import { phone, usePhone } from "../phone/engine";
@@ -379,6 +380,17 @@ function RecentList() {
                         }}
                       >
                         <UserPlus size={16} /> Add to contacts
+                      </button>
+                    )}
+                    {r.remote_number && (
+                      <button
+                        className="btn-ghost"
+                        onClick={() => {
+                          setMenu(null);
+                          void blockNumber(r.remote_number, r.remote_name || "");
+                        }}
+                      >
+                        <ShieldOff size={16} /> Block number
                       </button>
                     )}
                     {missed && (

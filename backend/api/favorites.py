@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..database import get_db
 from ..deps import current_user
 from ..models import Favorite, User
+from .screening import schedule_sync
 
 router = APIRouter(prefix="/api/favorites", tags=["favorites"])
 MAX_FAVORITES = 50
@@ -65,6 +66,7 @@ async def add_favorite(body: FavoriteIn, user: User = Depends(current_user), db:
     f = Favorite(owner_id=user.id, name=body.name, number=body.number, position=count)
     db.add(f)
     await db.commit()
+    schedule_sync()
     return _out(f)
 
 
@@ -93,6 +95,7 @@ async def update_favorite(
     f = await _own(fid, user, db)
     f.name, f.number = body.name, body.number
     await db.commit()
+    schedule_sync()
     return _out(f)
 
 
@@ -100,3 +103,4 @@ async def update_favorite(
 async def delete_favorite(fid: int, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     await db.delete(await _own(fid, user, db))
     await db.commit()
+    schedule_sync()

@@ -7,8 +7,8 @@ import { type BlockedNumber, type QuietWindow, type ScreeningPrefs } from "../li
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const ANON: { id: ScreeningPrefs["anonymous"]; label: string; hint: string }[] = [
   { id: "allow", label: "Allow", hint: "Ring as usual" },
-  { id: "silence", label: "Send to busy", hint: "Caller hears busy (486), the phone never rings" },
-  { id: "reject", label: "Reject", hint: "Caller is declined (603)" },
+  { id: "silence", label: "Send to busy", hint: "Caller hears busy and your PBX voicemail may answer. The phone never rings" },
+  { id: "reject", label: "Reject", hint: "Caller hears the call was declined (603), no voicemail" },
 ];
 
 const localZone = () => {

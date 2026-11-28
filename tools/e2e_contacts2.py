@@ -69,7 +69,7 @@ def checks(browser, alice, bob, h) -> None:
     sheet.get_by_label("Name", exact=True).fill("Ring Alice")
     sheet.get_by_label("Number 1", exact=True).fill("1001")
     sheet.get_by_text("Ringtone").first.click()
-    sheet.get_by_role("group", name="Contact ringtone").get_by_label("Marimba").check()
+    sheet.get_by_role("group", name="Contact ringtone").get_by_role("radio", name="Marimba", exact=True).check()
     sheet.get_by_role("button", name="Save").click()
     expect(sheet).not_to_be_visible(timeout=5000)
     bob.get_by_role("button", name="Phone").click()

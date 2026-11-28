@@ -709,7 +709,7 @@ class PhoneEngine {
     if (!a) return;
     for (let i = 0; i < 30 && this.entries.has(c.consultId); i++) await new Promise((r) => setTimeout(r, 100));
     this.focus(a.id);
-    await this.toggleHold(a.id);
+    await this.setHold(a, false); // explicit resume, never a toggle
   }
 
   // ---- local 3-way merge ---------------------------------------------------------------------
@@ -1157,6 +1157,15 @@ class PhoneEngine {
     if (this.conf?.ids.includes(e.id)) void this.unmerge(); // a party left: the other goes back to a normal call
     const cs = usePhone.getState().consult;
     if (cs && (cs.heldId === e.id || cs.consultId === e.id)) usePhone.setState({ consult: null });
+    if (cs && cs.consultId === e.id) {
+      // The consult call ended on its own (busy, declined, the other side hung up): take the held call back.
+      const held = this.entries.get(cs.heldId);
+      if (held && !held.localEnd && this.isUp(held)) {
+        toast("Consult call ended. Back to your first call.", { tone: "info" });
+        this.focus(held.id);
+        void this.setHold(held, false);
+      }
+    }
     this.entries.delete(e.id);
     this.autoAnswer = null;
     this.ownTracks.delete(e.id);
