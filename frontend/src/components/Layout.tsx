@@ -1,5 +1,6 @@
 import { BellOff, BellRing, Clock, Grid3x3, Menu, Settings2, X } from "lucide-react";
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect, useState } from "react";
+import { api } from "../api";
 import { phone, usePhone } from "../phone/engine";
 import { type Page, useApp } from "../store";
 import Logo from "./Logo";
@@ -21,7 +22,24 @@ export default function Layout({ children }: { children: ReactNode }) {
   const recents = usePhone((s) => s.recents);
   const seenAt = useApp((s) => s.recentsSeenAt);
   const markSeen = useApp((s) => s.markRecentsSeen);
-  const missed = recents.filter((r) => r.direction === "in" && !r.answered && !r.answeredElsewhere && !r.declined && r.at > seenAt).length;
+  const localMissed = recents.filter((r) => r.direction === "in" && !r.answered && !r.answeredElsewhere && !r.declined && r.at > seenAt).length;
+  // Server history also counts calls missed while no device was online; fall back to local.
+  const [serverMissed, setServerMissed] = useState<number | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const poll = () =>
+      api
+        .get<{ missed: number }>(`/api/history/unseen?since=${seenAt}`)
+        .then((r) => alive && setServerMissed(r.missed))
+        .catch(() => {});
+    void poll();
+    const t = window.setInterval(poll, 15000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [seenAt, recents.length]);
+  const missed = serverMissed ?? localMissed;
 
   // Opening Recents (or a call missed while it's open) clears the badge.
   useEffect(() => {

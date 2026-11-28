@@ -14,6 +14,7 @@ import {
   Web,
 } from "sip.js";
 import { create } from "zustand";
+import { transferSession } from "../components/TransferSheet";
 import { api, ApiError, type WebRtcSession } from "../api";
 import { getDevice, micConstraints, onDeviceChange, sinkTo } from "../lib/audioDevices";
 import { emitAuthLost } from "../lib/events";
@@ -356,6 +357,15 @@ class PhoneEngine {
 
   get uaConnected() {
     return this.activeLeg?.ua?.isConnected() ?? false;
+  }
+
+  /** Blind transfer of the current call (SIP REFER). Asterisk routes it via this line's own trunk only. */
+  async transfer(target: string) {
+    const leg = this.sessionLeg !== null ? this.legs.get(this.sessionLeg) : this.activeLeg;
+    const n = cleanNumber(target);
+    if (!this.session || !leg?.creds || !n) return;
+    logEvent(`transfer to ${n}`);
+    await transferSession(this.session, n, leg.creds.domain);
   }
 
   async dial(input: string, profileId?: number) {

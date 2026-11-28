@@ -12,6 +12,7 @@ import Recents from "./pages/Recents";
 import Diagnostics from "./pages/Diagnostics";
 import StatusPage from "./pages/Status";
 import Users from "./pages/Users";
+import { takeDialParam } from "./lib/dialParam";
 import { useApp } from "./store";
 
 export default function App() {
@@ -28,6 +29,12 @@ export default function App() {
       history.replaceState(null, "", "/");
     };
     if (location.search.includes("call=")) openFrom(location.href);
+    // Click-to-call: /?dial=NUMBER (also tel:/sip: protocol handler)
+    const dial = takeDialParam();
+    if (dial) {
+      sessionStorage.setItem("dialdeck.dial", dial);
+      useApp.getState().setPage("phone");
+    }
     const onMsg = (e: MessageEvent) => e.data?.type === "open" && openFrom(e.data.url);
     navigator.serviceWorker?.addEventListener("message", onMsg);
     return () => navigator.serviceWorker?.removeEventListener("message", onMsg);

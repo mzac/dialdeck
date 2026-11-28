@@ -1,4 +1,5 @@
-import { Delete, Grid3x3, Mic, MicOff, Pause, Phone, PhoneOff, Play, TriangleAlert, VolumeX } from "lucide-react";
+import { Delete, Grid3x3, Mic, MicOff, Pause, Phone, PhoneForwarded, PhoneOff, Play, TriangleAlert, VolumeX } from "lucide-react";
+import TransferSheet from "../components/TransferSheet";
 import { useEffect, useRef, useState } from "react";
 import Dialpad from "../components/Dialpad";
 import FavoritesStrip, { FavoriteStar } from "../components/FavoritesStrip";
@@ -225,6 +226,7 @@ function InCall({ call }: { call: Call }) {
   const timer = useTimer(call.startedAt);
   const [pad, setPad] = useState(false);
   const [digits, setDigits] = useState("");
+  const [xfer, setXfer] = useState(false);
   const setPage = useApp((s) => s.setPage);
   const multi = useApp((s) => s.profiles.filter((p) => p.is_enabled).length > 1);
   const { quality, noAudio } = useCallQuality(call);
@@ -295,10 +297,23 @@ function InCall({ call }: { call: Call }) {
             <Ctl label={call.held ? "Resume" : "Hold"} active={call.held} onClick={() => void phone.toggleHold()} disabled={call.state !== "active"}>
               {call.held ? <Play /> : <Pause />}
             </Ctl>
+            <span />
+            <Ctl label="Transfer" onClick={() => setXfer(true)} disabled={call.state !== "active"}>
+              <PhoneForwarded />
+            </Ctl>
           </div>
         )}
       </div>
 
+      {xfer && (
+        <TransferSheet
+          onTransfer={async (n) => {
+            await phone.transfer(n);
+            setXfer(false);
+          }}
+          onClose={() => setXfer(false)}
+        />
+      )}
       {failed ? (
         <div className="mx-auto flex w-full max-w-xs gap-3">
           <button className="btn flex-1 bg-white/15 text-white" onClick={() => phone.dismissCall()}>
