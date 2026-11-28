@@ -1,0 +1,143 @@
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from .. import config, crypto
+from ..asterisk.manager import asterisk
+from ..asterisk.render import BROWSER_DOMAIN, endpoint_names
+from ..database import get_db
+from ..deps import current_user
+from ..models import SipProfile, User
+from ..profiles import sync_asterisk, to_out, web_password
+from ..schemas import ProfileCreate, ProfileOut, ProfileUpdate
+
+router = APIRouter(prefix="/api/profiles", tags=["profiles"])
+
+
+async def _own(profile_id: int, user: User, db: AsyncSession) -> SipProfile:
+    """Users only ever see their own profiles. Same 404 whether it exists or not."""
+    p = await db.get(SipProfile, profile_id)
+    if not p or p.owner_id != user.id:
+        raise HTTPException(404, "Profile not found")
+    return p
+
+
+async def _clear_other_defaults(db: AsyncSession, user: User, keep_id: int) -> None:
+    await db.execute(
+        update(SipProfile).where(SipProfile.owner_id == user.id, SipProfile.id != keep_id).values(is_default=False)
+    )
+
+
+def _apply(p: SipProfile, body: ProfileCreate | ProfileUpdate) -> None:
+    for field in (
+        "label", "is_default", "is_enabled", "server_host", "server_port", "transport",
+        "username", "auth_username", "domain", "display_name", "expiry",
+    ):  # fmt: skip
+        setattr(p, field, getattr(body, field))
+    p.codecs = ",".join(body.codecs)
+    if body.password:
+        p.secret_ciphertext = crypto.encrypt(body.password)
+
+
+async def _save(p: SipProfile, user: User, db: AsyncSession) -> dict:
+    await db.flush()
+    count = len((await db.scalars(select(SipProfile.id).where(SipProfile.owner_id == user.id))).all())
+    if p.is_default or count == 1:
+        p.is_default = True
+        await _clear_other_defaults(db, user, p.id)
+    await db.commit()
+    web_password(p.id, rotate=True)
+    error = await sync_asterisk(db)
+    return {**to_out(p).model_dump(), "apply_error": error}
+
+
+@router.get("", response_model=list[ProfileOut])
+async def list_profiles(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    rows = await db.scalars(select(SipProfile).where(SipProfile.owner_id == user.id).order_by(SipProfile.id))
+    return [to_out(p) for p in rows]
+
+
+@router.post("", status_code=201)
+async def create_profile(body: ProfileCreate, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    p = SipProfile(owner_id=user.id)
+    _apply(p, body)
+    db.add(p)
+    return await _save(p, user, db)
+
+
+@router.get("/{profile_id}", response_model=ProfileOut)
+async def get_profile(profile_id: int, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    return to_out(await _own(profile_id, user, db))
+
+
+@router.put("/{profile_id}")
+async def update_profile(
+    profile_id: int, body: ProfileUpdate, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)
+):
+    p = await _own(profile_id, user, db)
+    _apply(p, body)
+    return await _save(p, user, db)
+
+
+@router.delete("/{profile_id}", status_code=204)
+async def delete_profile(profile_id: int, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    p = await _own(profile_id, user, db)
+    was_default = p.is_default
+    await db.delete(p)
+    await db.flush()
+    if was_default:
+        nxt = await db.scalar(select(SipProfile).where(SipProfile.owner_id == user.id).order_by(SipProfile.id))
+        if nxt:
+            nxt.is_default = True
+    await db.commit()
+    await sync_asterisk(db)
+
+
+@router.get("/{profile_id}/webrtc")
+async def webrtc_session(profile_id: int, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    """What the browser needs to register its WebRTC leg. Never the upstream SIP password."""
+    p = await _own(profile_id, user, db)
+    if not p.is_enabled:
+        raise HTTPException(409, "This profile is disabled")
+    ice = []
+    if config.STUN_URL:
+        ice.append({"urls": config.STUN_URL})
+    if config.TURN_URL:
+        ice.append({"urls": config.TURN_URL, "username": config.TURN_USERNAME, "credential": config.TURN_PASSWORD})
+    names = endpoint_names(p.id)
+    return {
+        "ws_path": "/ws-sip",
+        "username": names["web"],
+        "password": web_password(p.id),
+        "domain": BROWSER_DOMAIN,
+        "display_name": p.display_name or p.username,
+        "ice_servers": ice,
+    }
+
+
+status_router = APIRouter(prefix="/api/status", tags=["status"])
+
+
+@status_router.get("")
+async def status(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    """Asterisk state plus upstream/browser registration for your profiles (all profiles for admins)."""
+    st = (
+        await asterisk.status() if config.ASTERISK_ENABLED else {"asterisk": "disabled", "upstream": {}, "browsers": {}}
+    )
+    q = select(SipProfile, User.username).join(User, User.id == SipProfile.owner_id).order_by(SipProfile.id)
+    if user.role != "admin":
+        q = q.where(SipProfile.owner_id == user.id)
+    profiles = []
+    for p, owner in (await db.execute(q)).all():
+        n = endpoint_names(p.id)
+        profiles.append(
+            {
+                "id": p.id,
+                "label": p.label,
+                "owner": owner,
+                "enabled": p.is_enabled,
+                "upstream": st["upstream"].get(n["up"], "Not configured" if not p.is_enabled else "Unknown"),
+                "browsers": st["browsers"].get(n["web"], 0),
+            }
+        )
+    return {"asterisk": st["asterisk"], "last_error": asterisk.last_error, "profiles": profiles}

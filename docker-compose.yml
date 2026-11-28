@@ -1,0 +1,17 @@
+services:
+  dialdeck:
+    image: ghcr.io/mzac/dialdeck:latest
+    container_name: dialdeck
+    restart: unless-stopped
+    ports:
+      - "8080:8000"                  # web UI (put HTTPS in front, see README)
+      - "10000-10099:10000-10099/udp" # call audio, must match RTP_START..RTP_END
+    env_file: .env
+    volumes:
+      - dialdeck-data:/data
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+volumes:
+  dialdeck-data:

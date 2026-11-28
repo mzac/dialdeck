@@ -1,0 +1,88 @@
+"""Bridge between SipProfile rows and the Asterisk config."""
+
+import logging
+import secrets
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from . import config, crypto
+from .asterisk.manager import asterisk
+from .asterisk.render import ProfileConf
+from .models import SipProfile, User
+from .schemas import ProfileOut
+
+log = logging.getLogger("dialdeck")
+
+# Browser-leg credentials live only in memory: regenerated each container start and
+# whenever a profile is saved. The browser fetches them from /api/profiles/{id}/webrtc.
+_web_passwords: dict[int, str] = {}
+
+
+def web_password(profile_id: int, rotate: bool = False) -> str:
+    if rotate or profile_id not in _web_passwords:
+        _web_passwords[profile_id] = secrets.token_urlsafe(24)
+    return _web_passwords[profile_id]
+
+
+def to_out(p: SipProfile) -> ProfileOut:
+    return ProfileOut(
+        id=p.id,
+        owner_id=p.owner_id,
+        label=p.label,
+        is_default=p.is_default,
+        is_enabled=p.is_enabled,
+        server_host=p.server_host,
+        server_port=p.server_port,
+        transport=p.transport,
+        username=p.username,
+        auth_username=p.auth_username,
+        domain=p.domain,
+        display_name=p.display_name,
+        codecs=[c for c in p.codecs.split(",") if c],
+        expiry=p.expiry,
+        has_password=bool(p.secret_ciphertext),
+    )
+
+
+def to_conf(p: SipProfile) -> ProfileConf | None:
+    try:
+        password = crypto.decrypt(p.secret_ciphertext)
+    except Exception:  # noqa: BLE001  wrong SECRET_KEY or corrupt row
+        log.error("profile %s: cannot decrypt SIP password (was SECRET_KEY changed?); skipping", p.id)
+        return None
+    return ProfileConf(
+        id=p.id,
+        server_host=p.server_host,
+        server_port=p.server_port,
+        transport=p.transport,
+        username=p.username,
+        auth_username=p.auth_username,
+        password=password,
+        domain=p.domain,
+        display_name=p.display_name,
+        codecs=[c for c in p.codecs.split(",") if c],
+        expiry=p.expiry,
+        web_password=web_password(p.id),
+    )
+
+
+async def active_confs(db: AsyncSession) -> list[ProfileConf]:
+    rows = await db.scalars(
+        select(SipProfile)
+        .join(User, User.id == SipProfile.owner_id)
+        .where(SipProfile.is_enabled.is_(True), User.is_disabled.is_(False))
+        .order_by(SipProfile.id)
+    )
+    return [c for c in (to_conf(p) for p in rows) if c]
+
+
+async def sync_asterisk(db: AsyncSession) -> str:
+    """Push the current profile set to Asterisk. Returns an error string ('' on success)."""
+    if not config.ASTERISK_ENABLED:
+        return ""
+    try:
+        await asterisk.apply_profiles(await active_confs(db))
+        return ""
+    except Exception as exc:  # noqa: BLE001
+        return str(exc)

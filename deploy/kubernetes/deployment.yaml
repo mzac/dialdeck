@@ -1,0 +1,59 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dialdeck
+  namespace: dialdeck
+  labels: { app: dialdeck }
+spec:
+  # One replica: SQLite + SIP registrations live in this pod. Recreate avoids two pods
+  # registering the same SIP accounts during a rollout.
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: dialdeck }
+  template:
+    metadata:
+      labels: { app: dialdeck }
+    spec:
+      # Call audio is a range of UDP ports, which Kubernetes Services can't expose as a
+      # range. hostNetwork lets Asterisk use the node's IP and ports directly, the usual
+      # way to run VoIP on Kubernetes. See loadbalancer/ for the alternative.
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: dialdeck
+          image: ghcr.io/mzac/dialdeck:latest
+          imagePullPolicy: Always
+          envFrom:
+            - configMapRef: { name: dialdeck }
+            - secretRef: { name: dialdeck, optional: true }
+          ports:
+            - { name: http, containerPort: 8000, protocol: TCP }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: tmp, mountPath: /tmp }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            initialDelaySeconds: 20
+            periodSeconds: 30
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { memory: 512Mi }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: dialdeck-data }
+        - name: tmp
+          emptyDir: { medium: Memory, sizeLimit: 64Mi }  # Asterisk runtime config (holds decrypted SIP secrets)

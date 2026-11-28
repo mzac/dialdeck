@@ -1,0 +1,5 @@
+#!/bin/sh
+# Asterisk CLI inside the DialDeck container:
+#   docker exec -it dialdeck ast                       (interactive)
+#   docker exec dialdeck ast -rx "pjsip show registrations"
+exec asterisk -C "${ASTERISK_RUN_DIR:-/tmp/dialdeck-asterisk}/etc/asterisk.conf" "${@:--r}"

@@ -1,0 +1,24 @@
+# Try DialDeck with no real phone system:
+#   docker compose -f docker-compose.demo.yml up --build
+# then open http://localhost:8080 (admin / admin) and add an account:
+#   server "pbx", username 1001, password demo-1001
+# Call 600 (echo), 601 (tone), 602 (DTMF test), or 1002 from a second user.
+name: dialdeck-demo
+
+services:
+  dialdeck:
+    build: .
+    ports:
+      - "8080:8000"
+      - "10000-10099:10000-10099/udp"
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    volumes:
+      - demo-data:/data
+    depends_on: [pbx]
+
+  pbx:
+    build: demo/pbx
+
+volumes:
+  demo-data:

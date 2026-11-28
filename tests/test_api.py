@@ -1,0 +1,150 @@
+import sqlite3
+
+from backend import config, crypto
+
+from .conftest import PROFILE
+
+
+async def test_default_admin_must_change_password(app):
+    from httpx import ASGITransport, AsyncClient
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        hint = (await c.get("/api/auth/hint")).json()
+        assert hint["default_login"] == {"username": "admin", "password": "admin"}
+        await c.post("/api/auth/login", json={"username": "admin", "password": "admin"})
+        assert (await c.get("/api/profiles")).status_code == 403  # must change password first
+        assert (await c.get("/api/auth/me")).json()["must_change_password"] is True
+
+
+async def test_hint_disappears_after_change(admin):
+    assert (await admin.get("/api/auth/hint")).json()["default_login"] is None
+
+
+async def test_wrong_password_and_throttle(app):
+    from httpx import ASGITransport, AsyncClient
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        codes = [
+            (await c.post("/api/auth/login", json={"username": "admin", "password": "nope"})).status_code
+            for _ in range(11)
+        ]
+    assert codes[:10] == [401] * 10
+    assert codes[10] == 429
+
+
+async def test_non_admin_cannot_reach_admin_endpoints(make_user):
+    bob = await make_user("bob")
+    assert (await bob.get("/api/users")).status_code == 403
+    assert (await bob.post("/api/users", json={"username": "x1", "password": "12345678"})).status_code == 403
+    assert (await bob.patch("/api/users/1", json={"role": "user"})).status_code == 403
+    assert (await bob.delete("/api/users/1")).status_code == 403
+
+
+async def test_user_cannot_touch_another_users_profile(make_user):
+    alice = await make_user("alice")
+    bob = await make_user("bob")
+    r = await alice.post("/api/profiles", json=PROFILE)
+    assert r.status_code == 201, r.text
+    pid = r.json()["id"]
+
+    assert (await bob.get(f"/api/profiles/{pid}")).status_code == 404
+    assert (await bob.put(f"/api/profiles/{pid}", json=PROFILE)).status_code == 404
+    assert (await bob.delete(f"/api/profiles/{pid}")).status_code == 404
+    assert (await bob.get(f"/api/profiles/{pid}/webrtc")).status_code == 404
+    assert (await bob.get("/api/profiles")).json() == []
+    assert [p["id"] for p in (await bob.get("/api/status")).json()["profiles"]] == []
+    # still intact for alice
+    assert (await alice.get(f"/api/profiles/{pid}")).status_code == 200
+
+
+async def test_sip_password_never_leaves_the_server(make_user, admin):
+    alice = await make_user("alice")
+    secret = PROFILE["password"]
+    r = await alice.post("/api/profiles", json=PROFILE)
+    pid = r.json()["id"]
+    responses = [
+        r.text,
+        (await alice.get("/api/profiles")).text,
+        (await alice.get(f"/api/profiles/{pid}")).text,
+        (await alice.get(f"/api/profiles/{pid}/webrtc")).text,
+        (await alice.get("/api/status")).text,
+        (await admin.get("/api/status")).text,
+    ]
+    for body in responses:
+        assert secret not in body
+    assert r.json()["has_password"] is True
+
+    # not in the database in plaintext, but decryptable with the key
+    db = sqlite3.connect(str(_db_path()))
+    dump = "\n".join(db.iterdump())
+    assert secret not in dump
+    (ct,) = db.execute("select secret_ciphertext from sip_profiles where id=?", (pid,)).fetchone()
+    assert crypto.decrypt(ct) == secret
+
+
+def _db_path():
+    from backend import database
+
+    return database.engine.url.database
+
+
+async def test_update_without_password_keeps_it(make_user):
+    alice = await make_user("alice")
+    pid = (await alice.post("/api/profiles", json=PROFILE)).json()["id"]
+    body = {**PROFILE, "label": "Renamed", "password": ""}
+    r = await alice.put(f"/api/profiles/{pid}", json=body)
+    assert r.status_code == 200 and r.json()["has_password"] is True and r.json()["label"] == "Renamed"
+
+
+async def test_first_profile_becomes_default_and_only_one_default(make_user):
+    alice = await make_user("alice")
+    a = (await alice.post("/api/profiles", json=PROFILE)).json()
+    assert a["is_default"] is True
+    b = (await alice.post("/api/profiles", json={**PROFILE, "label": "Home", "is_default": True})).json()
+    profiles = {p["id"]: p for p in (await alice.get("/api/profiles")).json()}
+    assert profiles[b["id"]]["is_default"] and not profiles[a["id"]]["is_default"]
+
+
+async def test_webrtc_session_gives_browser_leg_creds_only(make_user):
+    alice = await make_user("alice")
+    pid = (await alice.post("/api/profiles", json=PROFILE)).json()["id"]
+    s = (await alice.get(f"/api/profiles/{pid}/webrtc")).json()
+    assert s["username"] == f"p{pid}-web"
+    assert s["ws_path"] == "/ws-sip"
+    assert s["password"] and s["password"] != PROFILE["password"]
+
+
+async def test_rejects_config_injection(make_user):
+    alice = await make_user("alice")
+    bad = [
+        {"server_host": "pbx.example.com\n[evil]"},
+        {"server_host": "pbx;example"},
+        {"username": "1001\ntype=endpoint"},
+        {"username": "a;b"},
+        {"display_name": 'x" <666>'},
+        {"password": "abc\ndef"},
+        {"domain": "a b"},
+        {"transport": "tls; foo"},
+        {"codecs": ["ulaw", "all"]},
+    ]
+    for patch in bad:
+        r = await alice.post("/api/profiles", json={**PROFILE, **patch})
+        assert r.status_code == 422, (patch, r.text)
+
+
+async def test_disabled_user_is_signed_out(make_user, admin):
+    bob = await make_user("bob")
+    users = {u["username"]: u for u in (await admin.get("/api/users")).json()}
+    r = await admin.patch(f"/api/users/{users['bob']['id']}", json={"is_disabled": True})
+    assert r.status_code == 200
+    assert (await bob.get("/api/auth/me")).status_code == 401
+
+
+async def test_cannot_remove_last_admin(admin):
+    me = (await admin.get("/api/auth/me")).json()
+    assert (await admin.patch(f"/api/users/{me['id']}", json={"role": "user"})).status_code == 400
+    assert (await admin.delete(f"/api/users/{me['id']}")).status_code == 400
+
+
+async def test_config_key_is_from_env():
+    assert config.secret_key() == b"test-secret-key-not-for-production"

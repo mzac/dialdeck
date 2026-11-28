@@ -1,0 +1,142 @@
+<p align="center">
+  <img src="frontend/public/icon.svg" width="80" alt="">
+</p>
+
+<h1 align="center">DialDeck</h1>
+
+<p align="center">
+  <b>Your SIP phone in any browser, on any device.</b><br>
+  Sign in, add the SIP account you already have, make and take calls. One container.
+</p>
+
+<p align="center">
+  <a href="https://github.com/mzac/dialdeck/actions/workflows/ci.yml"><img src="https://github.com/mzac/dialdeck/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license"></a>
+</p>
+
+<table align="center">
+  <tr>
+    <td><img src="docs/images/06-dialer.png" alt="Dial pad on a phone" width="220"></td>
+    <td><img src="docs/images/07-in-call.png" alt="In a call" width="220"></td>
+    <td><img src="docs/images/11-incoming.png" alt="Incoming call" width="220"></td>
+    <td><img src="docs/images/05-accounts.png" alt="SIP accounts" width="220"></td>
+  </tr>
+</table>
+
+> **Status: proof of concept.** Calls work end to end (see [What's tested](#whats-tested)), but expect rough edges.
+
+## Why
+
+Browser SIP phones normally need a PBX that speaks WebRTC, and they put your SIP password in the browser. DialDeck
+sits in the middle instead:
+
+```
+Browser ──HTTPS + WebSocket──▶ [ DialDeck container ] ──plain SIP/RTP──▶ your PBX / provider
+ phone UI, WebRTC audio         login, accounts,                         (any PBX: FreePBX, 3CX,
+                                hidden Asterisk gateway                    a provider, a desk-phone line)
+```
+
+- **Works with any SIP account**: the same details you'd type into a desk phone. Your PBX doesn't need WebRTC, WebSockets or Opus.
+- **Your SIP password never reaches the browser.** It's encrypted on the server, and the browser only gets a throwaway credential for its own leg.
+- **Accounts with roles.** *Admins* manage users; *users* manage their own SIP accounts. Many people can be signed in and on calls at once.
+- **Phone-first UI.** Big dial pad, full-screen incoming calls, hold, mute, keypad (DTMF), recents, dark/light, and "Add to Home Screen".
+- **One container** for Docker or Kubernetes. Runs as non-root and stores its data in SQLite.
+
+## Quick start
+
+```bash
+docker run -d --name dialdeck --restart unless-stopped \
+  -p 8080:8000 -p 10000-10099:10000-10099/udp \
+  -e SECRET_KEY="$(openssl rand -base64 48)" \
+  -v dialdeck-data:/data \
+  ghcr.io/mzac/dialdeck:latest
+```
+
+1. **Put HTTPS in front of it.** Browsers only allow the microphone on `https://` (or `localhost`). See [docs/deployment.md](docs/deployment.md) for Caddy, nginx, Traefik and Kubernetes Ingress examples.
+2. Open the site and sign in with **admin / admin** (shown on the login page until you change it).
+3. **Accounts → Add**: enter your SIP server, extension and password. When both dots in the header are green, you're ready.
+
+If browsers reach the host from another network or through NAT, set `EXTERNAL_IP` to the address they use.
+Otherwise calls may connect with no audio.
+
+<details>
+<summary><b>No PBX? Try the demo</b></summary>
+
+The repo includes a small stand-in PBX with extensions 1001–1004:
+
+```bash
+git clone https://github.com/mzac/dialdeck && cd dialdeck
+docker compose -f docker-compose.demo.yml up --build
+```
+
+Open http://localhost:8080 (admin / admin) and add an account: server `pbx`, username `1001`, password `demo-1001`.
+Call **600** (echo), **601** (tone) or **602** (type digits then # to test DTMF). Create a second user with `1002`
+and call between them.
+</details>
+
+<details>
+<summary><b>Kubernetes</b></summary>
+
+```bash
+kubectl apply -k deploy/kubernetes          # hostNetwork (simplest for VoIP)
+# or
+kubectl apply -k deploy/kubernetes-loadbalancer   # MetalLB/cloud LB with the RTP ports listed
+```
+
+Edit the Ingress host first. See [docs/deployment.md](docs/deployment.md#kubernetes).
+</details>
+
+## Configuration
+
+Everything is optional.
+
+| Variable | Default | Description |
+|---|---|---|
+| `SECRET_KEY` | generated | Encrypts saved SIP passwords and signs sessions. **Back it up**: lose it and saved SIP passwords must be re-entered. If unset, one is generated in `/data/secret.key` |
+| `EXTERNAL_IP` | — | IP browsers use to reach this host's UDP ports (public IP behind NAT) |
+| `RTP_START` / `RTP_END` | `10000` / `10099` | UDP ports for call audio (2 per active call). Must match what you publish |
+| `ADMIN_USERNAME` | `admin` | First admin account |
+| `ADMIN_PASSWORD` | — | Its password. If unset it's `admin`, shown on the login page, and must be changed at first login |
+| `COOKIE_SECURE` | `false` | Set `true` behind HTTPS |
+| `SESSION_HOURS` | `168` | How long a sign-in lasts |
+| `STUN_URL` | — | e.g. `stun:stun.l.google.com:19302`, handed to browsers |
+| `TURN_URL` / `TURN_USERNAME` / `TURN_PASSWORD` | — | A TURN server for browsers on restrictive networks |
+| `SIP_PORT` | `5060` | Local port Asterisk uses toward your PBX |
+| `LOG_LEVEL` | `INFO` | `DEBUG` also logs every Asterisk call step |
+
+## What's tested
+
+`tools/e2e.sh` runs two headless Chromium "phones" (fake microphone, iPhone-sized) against DialDeck and the demo
+PBX. It runs in CI on every push. Last local run:
+
+```
+PASS  first-run login + forced password change
+PASS  browser leg + PBX leg registered (alice/1001)
+PASS  echo call: audio sent and echoed back            browser codec=audio/opus
+PASS  codecs: browser leg Opus, PBX leg G.711          (Asterisk transcodes)
+PASS  hold / resume (re-INVITE)
+PASS  call survives page navigation
+PASS  DTMF reaches the PBX (RFC 4733)                  PBX heard: 4242
+PASS  second user registered at the same time (bob/1002)
+PASS  bob cannot read alice's account (API)            404
+PASS  bob sees incoming call with caller ID
+PASS  alice ↔ bob two-way audio
+PASS  inbound call from PBX rings browser + audio
+```
+
+Only tested against an Asterisk "PBX" so far. Real providers and FreePBX/3CX are next.
+
+## Limits (by design, for now)
+
+- Audio only. No video, voicemail, recording, transfers or conferencing. DialDeck is a phone, not a PBX.
+- Incoming calls ring only while DialDeck is open in a tab (no push notifications). Missed calls aren't stored as voicemail.
+- Upstream transport is UDP or TCP. TLS/SRTP to the PBX is planned.
+- Recents are kept per device in the browser.
+
+## Docs
+
+[Architecture](docs/architecture.md) · [Deployment, HTTPS & no-audio troubleshooting](docs/deployment.md) · [Development](CLAUDE.md)
+
+## License
+
+MIT. Asterisk (GPLv2) runs as a separate, unmodified process inside the image.

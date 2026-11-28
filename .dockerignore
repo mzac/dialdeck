@@ -1,0 +1,12 @@
+.git
+.github
+**/node_modules
+static
+data
+tests
+tools
+docs
+deploy
+demo
+*.md
+.env

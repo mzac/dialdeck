@@ -1,0 +1,85 @@
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method,
+    credentials: "same-origin",
+    headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  if (res.status === 204) return undefined as T;
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    let msg = res.statusText;
+    if (typeof data.detail === "string") msg = data.detail;
+    else if (Array.isArray(data.detail))
+      msg = data.detail
+        .map((d: { loc?: string[]; msg: string }) => `${d.loc?.slice(-1)[0] ?? ""}: ${d.msg.replace(/^Value error, /, "")}`)
+        .join("\n");
+    throw new ApiError(res.status, msg);
+  }
+  return data as T;
+}
+
+export const api = {
+  get: <T>(p: string) => request<T>("GET", p),
+  post: <T>(p: string, b?: unknown) => request<T>("POST", p, b ?? {}),
+  put: <T>(p: string, b: unknown) => request<T>("PUT", p, b),
+  patch: <T>(p: string, b: unknown) => request<T>("PATCH", p, b),
+  del: <T>(p: string) => request<T>("DELETE", p),
+};
+
+export type User = {
+  id: number;
+  username: string;
+  role: "admin" | "user";
+  is_disabled: boolean;
+  must_change_password: boolean;
+};
+
+export type Codec = "ulaw" | "alaw" | "g722" | "opus";
+
+export type Profile = {
+  id: number;
+  owner_id: number;
+  label: string;
+  is_default: boolean;
+  is_enabled: boolean;
+  server_host: string;
+  server_port: number;
+  transport: "udp" | "tcp";
+  username: string;
+  auth_username: string;
+  domain: string;
+  display_name: string;
+  codecs: Codec[];
+  expiry: number;
+  has_password: boolean;
+};
+
+export type ProfileStatus = {
+  id: number;
+  label: string;
+  owner: string;
+  enabled: boolean;
+  upstream: string;
+  browsers: number;
+};
+
+export type Status = { asterisk: string; last_error: string; profiles: ProfileStatus[] };
+
+export type WebRtcSession = {
+  ws_path: string;
+  username: string;
+  password: string;
+  domain: string;
+  display_name: string;
+  ice_servers: RTCIceServer[];
+};

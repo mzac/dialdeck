@@ -1,0 +1,14 @@
+# kubectl apply -k deploy/kubernetes-loadbalancer
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../kubernetes
+  - rtp-service.yaml
+patches:
+  - target: { kind: Deployment, name: dialdeck }
+    patch: |
+      - op: remove
+        path: /spec/template/spec/hostNetwork
+      - op: replace
+        path: /spec/template/spec/dnsPolicy
+        value: ClusterFirst

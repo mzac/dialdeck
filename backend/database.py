@@ -1,0 +1,35 @@
+from collections.abc import AsyncIterator
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.orm import DeclarativeBase
+
+from . import config
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+engine = None
+SessionLocal: async_sessionmaker[AsyncSession] | None = None
+
+
+def init_engine(url: str | None = None) -> None:
+    global engine, SessionLocal
+    if url is None:
+        config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+        url = f"sqlite+aiosqlite:///{config.DATA_DIR / 'dialdeck.db'}"
+    engine = create_async_engine(url)
+    SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
+
+
+async def create_all() -> None:
+    from . import models  # noqa: F401  (register tables)
+
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+
+async def get_db() -> AsyncIterator[AsyncSession]:
+    async with SessionLocal() as session:
+        yield session

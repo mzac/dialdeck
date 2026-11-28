@@ -1,0 +1,31 @@
+# CLAUDE.md
+
+Guidance for AI coding agents working in this repo.
+
+DialDeck: a SIP phone in the browser. FastAPI + React + a hidden Asterisk gateway, one container.
+Read `docs/architecture.md` first.
+
+## Commands
+```bash
+docker build -t dialdeck-dev -f Dockerfile.dev .                       # once: test image (Python 3.15)
+docker run --rm -v $PWD:/src dialdeck-dev pytest -q                    # backend tests (no Asterisk needed)
+docker run --rm -v $PWD:/src -u $(id -u) dialdeck-dev black backend tests   # format (line length 120)
+cd frontend && npm ci && npm run build                                 # typecheck + build → ../static
+docker compose -f docker-compose.demo.yml up -d --build --wait         # full stack + demo PBX on :8080
+tools/e2e.sh                                                           # two browser phones place real calls
+LOG_LEVEL=DEBUG docker compose -f docker-compose.demo.yml up -d        # Asterisk call steps in the logs
+docker exec dialdeck-demo-dialdeck-1 ast -rx "pjsip show registrations"
+```
+
+## Rules
+- The browser never gets the upstream SIP password. Only `/api/profiles/{id}/webrtc` creds for its own `pN-web` leg.
+- One dialplan context pair per profile. No shared contexts, no `include`, no cross-context `Goto`. Keep the isolation tests passing.
+- Every profile value that reaches an Asterisk config must be validated in `schemas.py` *and* go through `render.esc()`.
+- Special extensions (`h`, `i`, `t`) need exact matches in every generated context, or the catch-all pattern re-runs `Dial()`.
+- Pin `from_domain` on browser endpoints. Asterisk's default is the hostname (container ID), which SIP.js rejects when it starts with a digit.
+- Asterisk listens on 127.0.0.1 only (HTTP/WS, AMI). The app is the only way in.
+- Generated config with secrets lives in `ASTERISK_RUN_DIR` (/tmp), never in /data.
+- Users only ever see their own profiles. Return 404 (not 403) for other users' IDs.
+- Not a PBX: no voicemail, queues, ring groups, recording or video without a deliberate decision.
+- UI: mobile first. Use Tailwind theme tokens (`bg-surface-2`, `text-muted`, `accent`…) so both themes work. Test at 390px wide.
+- Pin every dependency and image to an exact, current version. Dependabot groups updates weekly.

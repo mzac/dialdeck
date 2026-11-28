@@ -1,0 +1,73 @@
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..auth import hash_password
+from ..database import get_db
+from ..deps import require_admin
+from ..models import SipProfile, User
+from ..profiles import sync_asterisk
+from ..schemas import UserCreate, UserOut, UserUpdate
+
+router = APIRouter(prefix="/api/users", tags=["users"])
+
+
+async def _active_admins(db: AsyncSession) -> int:
+    return await db.scalar(select(func.count()).where(User.role == "admin", User.is_disabled.is_(False)))
+
+
+@router.get("", response_model=list[UserOut])
+async def list_users(_: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
+    return (await db.scalars(select(User).order_by(User.username))).all()
+
+
+@router.post("", response_model=UserOut, status_code=201)
+async def create_user(body: UserCreate, _: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
+    if await db.scalar(select(User).where(User.username == body.username)):
+        raise HTTPException(409, "That username is taken")
+    user = User(
+        username=body.username, password_hash=hash_password(body.password), role=body.role, must_change_password=True
+    )
+    db.add(user)
+    await db.commit()
+    return user
+
+
+@router.patch("/{user_id}", response_model=UserOut)
+async def update_user(
+    user_id: int, body: UserUpdate, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_db)
+):
+    user = await db.get(User, user_id)
+    if not user:
+        raise HTTPException(404, "User not found")
+    demoting = body.role == "user" and user.role == "admin"
+    disabling = body.is_disabled is True and not user.is_disabled
+    if (demoting or disabling) and user.role == "admin" and await _active_admins(db) <= 1:
+        raise HTTPException(400, "Keep at least one active admin")
+    if body.role is not None:
+        user.role = body.role
+    if body.is_disabled is not None:
+        user.is_disabled = body.is_disabled
+        if body.is_disabled:
+            user.token_version += 1
+    if body.password:
+        user.password_hash = hash_password(body.password)
+        user.must_change_password = user.id != admin.id
+        user.token_version += 1
+    await db.commit()
+    if body.is_disabled is not None:
+        await sync_asterisk(db)  # disabled users' profiles stop registering
+    return user
+
+
+@router.delete("/{user_id}", status_code=204)
+async def delete_user(user_id: int, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
+    user = await db.get(User, user_id)
+    if not user:
+        raise HTTPException(404, "User not found")
+    if user.id == admin.id:
+        raise HTTPException(400, "You can't delete yourself")
+    await db.execute(delete(SipProfile).where(SipProfile.owner_id == user.id))
+    await db.delete(user)
+    await db.commit()
+    await sync_asterisk(db)

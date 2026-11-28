@@ -1,0 +1,100 @@
+import { create } from "zustand";
+import { api, type Profile, type Status, type User } from "./api";
+
+export type Page = "phone" | "recents" | "profiles" | "more" | "users" | "status";
+
+const safeGet = (k: string) => {
+  try {
+    return localStorage.getItem(k);
+  } catch {
+    return null;
+  }
+};
+const safeSet = (k: string, v: string) => {
+  try {
+    localStorage.setItem(k, v);
+  } catch {
+    /* private mode */
+  }
+};
+
+type Theme = "system" | "light" | "dark";
+
+export function applyTheme(theme: Theme) {
+  const dark = theme === "dark" || (theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+  document.documentElement.classList.toggle("dark", dark);
+}
+
+type AppState = {
+  user: User | null | undefined; // undefined = still loading
+  page: Page;
+  openNewProfile: boolean; // jump straight into the "add account" form
+  profiles: Profile[];
+  status: Status | null;
+  activeProfileId: number | null;
+  theme: Theme;
+  setPage: (p: Page) => void;
+  setUser: (u: User | null) => void;
+  loadMe: () => Promise<void>;
+  loadProfiles: () => Promise<Profile[]>;
+  loadStatus: () => Promise<void>;
+  setActiveProfile: (id: number | null) => void;
+  setTheme: (t: Theme) => void;
+  logout: () => Promise<void>;
+};
+
+export const useApp = create<AppState>((set, get) => ({
+  user: undefined,
+  page: "phone",
+  openNewProfile: false,
+  profiles: [],
+  status: null,
+  activeProfileId: Number(safeGet("dialdeck.profile")) || null,
+  theme: (safeGet("dialdeck.theme") as Theme) || "system",
+
+  setPage: (page) => set({ page }),
+  setUser: (user) => set({ user }),
+
+  loadMe: async () => {
+    try {
+      set({ user: await api.get<User>("/api/auth/me") });
+    } catch {
+      set({ user: null });
+    }
+  },
+
+  loadProfiles: async () => {
+    const profiles = await api.get<Profile[]>("/api/profiles");
+    const { activeProfileId } = get();
+    const usable = profiles.filter((p) => p.is_enabled);
+    let active = usable.find((p) => p.id === activeProfileId)?.id ?? null;
+    if (active === null) active = (usable.find((p) => p.is_default) ?? usable[0])?.id ?? null;
+    set({ profiles });
+    if (active !== activeProfileId) get().setActiveProfile(active);
+    return profiles;
+  },
+
+  loadStatus: async () => {
+    try {
+      set({ status: await api.get<Status>("/api/status") });
+    } catch {
+      /* ignore */
+    }
+  },
+
+  setActiveProfile: (id) => {
+    safeSet("dialdeck.profile", id ? String(id) : "");
+    set({ activeProfileId: id });
+  },
+
+  setTheme: (theme) => {
+    safeSet("dialdeck.theme", theme);
+    applyTheme(theme);
+    set({ theme });
+  },
+
+  logout: async () => {
+    await api.post("/api/auth/logout").catch(() => {});
+    set({ user: null, profiles: [], status: null, page: "phone" });
+  },
+}));

@@ -1,0 +1,71 @@
+import os
+import tempfile
+
+os.environ.setdefault("DATA_DIR", tempfile.mkdtemp(prefix="dialdeck-test-"))
+os.environ["ASTERISK_ENABLED"] = "false"
+os.environ["SECRET_KEY"] = "test-secret-key-not-for-production"
+
+import pytest  # noqa: E402
+from httpx import ASGITransport, AsyncClient  # noqa: E402
+
+from backend import database  # noqa: E402
+
+
+@pytest.fixture
+async def app(tmp_path):
+    database.init_engine(f"sqlite+aiosqlite:///{tmp_path / 'test.db'}")
+    from backend.auth import throttle
+    from backend.main import app, lifespan
+
+    throttle.failures.clear()
+
+    async with lifespan(app):
+        yield app
+    await database.engine.dispose()
+
+
+async def _client(app) -> AsyncClient:
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+
+
+@pytest.fixture
+async def admin(app):
+    """Signed-in admin who has already changed the default password."""
+    c = await _client(app)
+    r = await c.post("/api/auth/login", json={"username": "admin", "password": "admin"})
+    assert r.status_code == 200
+    r = await c.post("/api/auth/change-password", json={"current_password": "admin", "new_password": "admin-pass-1"})
+    assert r.status_code == 200
+    yield c
+    await c.aclose()
+
+
+@pytest.fixture
+def make_user(app, admin):
+    clients = []
+
+    async def make(username: str) -> AsyncClient:
+        r = await admin.post("/api/users", json={"username": username, "password": "first-pass-1"})
+        assert r.status_code == 201, r.text
+        c = await _client(app)
+        await c.post("/api/auth/login", json={"username": username, "password": "first-pass-1"})
+        r = await c.post(
+            "/api/auth/change-password", json={"current_password": "first-pass-1", "new_password": "second-pass-1"}
+        )
+        assert r.status_code == 200
+        clients.append(c)
+        return c
+
+    yield make
+
+
+PROFILE = {
+    "label": "Office",
+    "server_host": "pbx.example.com",
+    "server_port": 5060,
+    "transport": "udp",
+    "username": "1001",
+    "password": "Sup3r;Secret!Value",
+    "display_name": "Alice",
+    "codecs": ["ulaw", "alaw"],
+}

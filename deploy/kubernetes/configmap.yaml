@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dialdeck
+  namespace: dialdeck
+data:
+  # Public/LAN IP browsers use to reach the call-audio ports. With hostNetwork on a LAN
+  # the node's own IP is used automatically; set this if browsers come in through NAT.
+  EXTERNAL_IP: ""
+  RTP_START: "10000"
+  RTP_END: "10099"
+  COOKIE_SECURE: "true"   # served over HTTPS via the Ingress
+  LOG_LEVEL: "INFO"

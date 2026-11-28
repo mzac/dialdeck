@@ -1,0 +1,298 @@
+"""End-to-end test against the demo stack (docker-compose.demo.yml).
+
+Drives two real Chromium sessions (fake microphone, phone-sized viewport) through
+DialDeck → Asterisk → demo PBX and checks that audio actually flows.
+
+    docker compose -f docker-compose.demo.yml down -v && docker compose -f docker-compose.demo.yml up -d --build
+    tools/e2e.sh            # runs this script in the Playwright container
+
+Screenshots go to tools/out/.
+"""
+
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from playwright.sync_api import Browser, Page, expect, sync_playwright
+
+BASE = os.getenv("BASE_URL", "http://localhost:8080")
+DD = os.getenv("DIALDECK_CONTAINER", "dialdeck-demo-dialdeck-1")
+PBX = os.getenv("PBX_CONTAINER", "dialdeck-demo-pbx-1")
+OUT = Path(__file__).parent / "out"
+OUT.mkdir(exist_ok=True)
+PHONE = {"width": 390, "height": 844}  # iPhone 14-ish
+results: list[tuple[str, bool, str]] = []
+
+
+def check(name: str, ok: bool, detail: str = "") -> None:
+    results.append((name, ok, detail))
+    print(f"{'PASS' if ok else 'FAIL'}  {name}  {detail}", flush=True)
+
+
+def sh(container: str, cmd: str) -> str:
+    return subprocess.run(["docker", "exec", container, "sh", "-c", cmd], capture_output=True, text=True).stdout
+
+
+def ast(cmd: str) -> str:
+    return sh(DD, f"ast -rx '{cmd}'")
+
+
+def pbx(cmd: str) -> str:
+    return sh(PBX, f"asterisk -rx '{cmd}'")
+
+
+def shot(page: Page, name: str) -> None:
+    page.screenshot(path=str(OUT / f"{name}.png"))
+
+
+_page_no = 0
+
+
+def new_page(browser: Browser, mobile: bool = True) -> Page:
+    ctx = browser.new_context(
+        viewport=PHONE if mobile else {"width": 1280, "height": 800},
+        device_scale_factor=2 if mobile else 1,
+        is_mobile=mobile,
+        has_touch=mobile,
+        permissions=["microphone"],
+        color_scheme="dark",
+    )
+    page = ctx.new_page()
+    global _page_no
+    _page_no += 1
+    log = open(OUT / f"console-{_page_no}.log", "w")
+    page.on("pageerror", lambda e: print("  [page error]", e))
+    page.on("console", lambda m: (log.write(f"{time.strftime('%H:%M:%S')} {m.type}: {m.text}\n"), log.flush()))
+    return page
+
+
+def login(page: Page, user: str, pw: str, new_pw: str | None = None, use_hint: bool = False) -> None:
+    page.goto(BASE)
+    if use_hint:
+        expect(page.get_by_text("First run")).to_be_visible()
+        shot(page, "01-login-first-run")
+        page.get_by_role("button", name="Fill in for me").click()
+    else:
+        page.get_by_label("Username").fill(user)
+        page.get_by_label("Password").fill(pw)
+    page.get_by_role("button", name="Sign in").click()
+    if new_pw:
+        expect(page.get_by_text("Choose your own password")).to_be_visible()
+        page.get_by_label("Current password").fill(pw)
+        page.get_by_label("New password (8+ characters)").fill(new_pw)
+        page.get_by_label("Confirm new password").fill(new_pw)
+        page.get_by_role("button", name="Change password").click()
+
+
+def wait_ready(page: Page, timeout: float = 30) -> bool:
+    try:
+        expect(page.get_by_text("Ready", exact=True)).to_be_visible(timeout=timeout * 1000)
+        return True
+    except AssertionError:
+        return False
+
+
+def stats(page: Page) -> dict:
+    return page.evaluate("window.dialdeck.stats()") or {}
+
+
+def wait_media(page: Page, seconds: float = 4) -> dict:
+    time.sleep(seconds)
+    return stats(page)
+
+
+def main() -> int:
+    with sync_playwright() as p:
+        browser = p.chromium.launch(
+            args=["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required"]
+        )
+
+        # ---- 1. admin first run on a phone ---------------------------------------------------
+        alice = new_page(browser)
+        login(alice, "admin", "admin", new_pw="admin-pass-1", use_hint=True)
+        expect(alice.get_by_text("Add your SIP account")).to_be_visible()
+        check("first-run login + forced password change", True)
+        shot(alice, "02-empty-phone")
+        alice.get_by_role("button", name="Accounts").click()
+        shot(alice, "03-accounts-empty")
+        alice.get_by_role("button", name="Add", exact=True).click()
+        alice.get_by_placeholder("Office").fill("Demo PBX")
+        alice.get_by_placeholder("pbx.example.com").fill("pbx")
+        alice.get_by_placeholder("1001").fill("1001")
+        alice.locator("input[type=password]").fill("demo-1001")
+        alice.get_by_placeholder("Alice Smith").fill("Alice")
+        shot(alice, "04-add-account")
+        alice.get_by_role("button", name="Save").click()
+
+        check("browser leg + PBX leg registered (alice/1001)", wait_ready(alice))
+        time.sleep(1)
+        shot(alice, "05-accounts")
+        regs = ast("pjsip show registrations")
+        check("Asterisk registered upstream to PBX", "Registered" in regs, regs.strip().splitlines()[-3].strip())
+
+        # ---- 2. echo test: outbound call with two-way audio ----------------------------------------
+        alice.get_by_role("button", name="Phone").click()
+        alice.get_by_label("Number").fill("600")
+        shot(alice, "06-dialer")
+        alice.get_by_role("button", name="Call", exact=True).click()
+        expect(alice.get_by_role("button", name="Hang up")).to_be_visible()
+        s = wait_media(alice)
+        shot(alice, "07-in-call")
+        check(
+            "echo call: audio sent and echoed back",
+            s.get("bytesSent", 0) > 5000 and s.get("bytesReceived", 0) > 5000,
+            f"sent={s.get('bytesSent')}B recv={s.get('bytesReceived')}B browser codec={s.get('codec')}",
+        )
+        chans = ast("core show channels concise")
+        names = [l.split("!")[0] for l in chans.splitlines()]
+        web = next((n for n in names if n.startswith("PJSIP/p1-web-")), "")
+        up = next((n for n in names if n.startswith("PJSIP/p1-up-")), "")
+        wf = ast(f"core show channel {web}")
+        uf = ast(f"core show channel {up}")
+        native = lambda t: (re.search(r"NativeFormats: \(?([^)\n]+)", t) or [None, "?"])[1].strip()
+        check(
+            "codecs: browser leg Opus, PBX leg G.711 (Asterisk transcodes)",
+            "opus" in native(wf) and "ulaw" in native(uf),
+            f"browser leg={native(wf)}  PBX leg={native(uf)}",
+        )
+        (OUT / "codecs.txt").write_text(f"{chans}\n--- browser leg\n{wf}\n--- PBX leg\n{uf}\n")
+
+        # mute + hold on the live call
+        alice.get_by_role("button", name="Mute").click()
+        expect(alice.get_by_role("button", name="Unmute")).to_be_visible()
+        alice.get_by_role("button", name="Unmute").click()
+        alice.get_by_role("button", name="Hold").click()
+        try:
+            expect(alice.get_by_text("On hold")).to_be_visible(timeout=5000)
+            shot(alice, "08-on-hold")
+            alice.get_by_role("button", name="Resume").click()
+            expect(alice.get_by_text("On hold")).not_to_be_visible(timeout=5000)
+            check("hold / resume (re-INVITE)", True)
+        except AssertionError as e:
+            check("hold / resume (re-INVITE)", False, str(e).splitlines()[0])
+
+        # navigate away and back mid-call: call must survive
+        alice.get_by_role("button", name="Recents").click()
+        expect(alice.get_by_text("Call in progress")).to_be_visible()
+        before = stats(alice).get("bytesReceived", 0)
+        time.sleep(2)
+        after = stats(alice).get("bytesReceived", 0)
+        check("call survives page navigation", after > before, f"{before}→{after}B")
+        alice.get_by_text("Call in progress").click()
+        alice.get_by_role("button", name="Hang up").click()
+        expect(alice.get_by_label("Number")).to_be_visible(timeout=5000)
+
+        # ---- 3. DTMF to the PBX's IVR ----------------------------------------------------------
+        alice.get_by_label("Number").fill("602")
+        alice.get_by_role("button", name="Call", exact=True).click()
+        expect(alice.get_by_role("button", name="Keypad")).to_be_enabled(timeout=10000)
+        time.sleep(1)
+        alice.get_by_role("button", name="Keypad").click()
+        for d in "4242#":
+            alice.get_by_role("button", name=d, exact=True).dispatch_event("pointerdown")
+            alice.get_by_role("button", name=d, exact=True).dispatch_event("pointerup")
+            time.sleep(0.4)
+        shot(alice, "09-dtmf")
+        time.sleep(2)
+        logs = subprocess.run(["docker", "logs", "--since", "30s", PBX], capture_output=True, text=True)
+        got = re.findall(r"DTMF received: (\S*)", logs.stdout + logs.stderr)
+        check("DTMF reaches the PBX (RFC 4733)", "4242" in got, f"PBX heard: {got[-1] if got else 'nothing'}")
+        if alice.get_by_role("button", name="Hang up").count():
+            alice.get_by_role("button", name="Hang up").click()
+        expect(alice.get_by_label("Number")).to_be_visible(timeout=5000)
+
+        # ---- 4. admin adds a second user ----------------------------------------------------------
+        alice.get_by_role("button", name="More").click()
+        alice.get_by_role("button", name="Users").click()
+        alice.get_by_role("button", name="Add", exact=True).click()
+        alice.get_by_placeholder("Username").fill("bob")
+        alice.get_by_placeholder("Temporary password (8+)").fill("bob-temp-1")
+        alice.get_by_role("button", name="Create user").click()
+        expect(alice.get_by_text("bob", exact=True)).to_be_visible()
+        shot(alice, "10-users")
+        check("admin creates user", True)
+
+        # ---- 5. bob, in a separate browser, at the same time -----------------------------------------
+        bob = new_page(browser)
+        login(bob, "bob", "bob-temp-1", new_pw="bob-pass-12")
+        bob.get_by_role("button", name="Add account").click()
+        bob.get_by_placeholder("Office").fill("Work")
+        bob.get_by_placeholder("pbx.example.com").fill("pbx")
+        bob.get_by_placeholder("1001").fill("1002")
+        bob.locator("input[type=password]").fill("demo-1002")
+        bob.get_by_placeholder("Alice Smith").fill("Bob")
+        bob.get_by_role("button", name="Save").click()
+        check("second user registered at the same time (bob/1002)", wait_ready(bob))
+
+        # bob can't see alice's account
+        r = bob.evaluate("fetch('/api/profiles/1').then(r => r.status)")
+        check("bob cannot read alice's account (API)", r == 404, f"GET /api/profiles/1 → {r}")
+
+        # ---- 6. alice calls bob: browser → DialDeck → PBX → DialDeck → browser ---------------------------
+        alice.get_by_role("button", name="Phone").click()
+        alice.get_by_label("Number").fill("1002")
+        alice.get_by_role("button", name="Call", exact=True).click()
+        try:
+            expect(bob.get_by_role("dialog", name="Incoming call")).to_be_visible(timeout=15000)
+            time.sleep(0.5)
+            shot(bob, "11-incoming")
+            shot(alice, "12-ringing")
+            caller = bob.get_by_role("dialog").inner_text()
+            check("bob sees incoming call with caller ID", "Alice" in caller, caller.replace("\n", " | "))
+            bob.get_by_role("button", name="Answer").click()
+            sa, sb = wait_media(alice), stats(bob)
+            shot(bob, "13-bob-in-call")
+            check(
+                "alice ↔ bob two-way audio",
+                sa.get("bytesReceived", 0) > 5000 and sb.get("bytesReceived", 0) > 5000,
+                f"alice recv={sa.get('bytesReceived')}B bob recv={sb.get('bytesReceived')}B",
+            )
+            bob.get_by_role("button", name="Hang up").click()
+            expect(alice.get_by_label("Number")).to_be_visible(timeout=5000)
+            check("hang-up on one side ends both", True)
+        except AssertionError as e:
+            check("alice → bob call", False, str(e).splitlines()[0])
+            print(ast("pjsip show contacts"))
+            print("bob reg:", bob.evaluate("window.dialdeck && JSON.stringify(Object.fromEntries(Object.entries({reg: document.querySelector('header')?.innerText})))"))
+
+        # ---- 7. inbound call from the PBX side (e.g. someone calling the extension) ---------------------
+        pbx("channel originate PJSIP/1001 application Milliwatt")
+        try:
+            expect(alice.get_by_role("dialog", name="Incoming call")).to_be_visible(timeout=15000)
+            alice.get_by_role("button", name="Answer").click()
+            s = wait_media(alice, 3)
+            check("inbound call from PBX rings browser + audio", s.get("bytesReceived", 0) > 5000, f"recv={s.get('bytesReceived')}B")
+            alice.get_by_role("button", name="Hang up").click()
+        except AssertionError as e:
+            check("inbound call from PBX", False, str(e).splitlines()[0])
+
+        # ---- 8. remaining screens -------------------------------------------------------------------
+        time.sleep(2)
+        alice.get_by_role("button", name="Recents").click()
+        shot(alice, "14-recents")
+        alice.get_by_role("button", name="More").click()
+        shot(alice, "15-more")
+        alice.get_by_role("button", name="Connection status").click()
+        time.sleep(1)
+        shot(alice, "16-status")
+        bob.get_by_role("button", name="Phone").click()
+        bob.evaluate("document.documentElement.classList.remove('dark')")
+        time.sleep(0.5)  # let the colour transition finish
+        shot(bob, "17-dialer-light")
+
+        desk = new_page(browser, mobile=False)
+        login(desk, "admin", "admin-pass-1")
+        wait_ready(desk)
+        shot(desk, "18-desktop")
+        browser.close()
+
+    failed = [r for r in results if not r[1]]
+    print(f"\n{len(results) - len(failed)}/{len(results)} checks passed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

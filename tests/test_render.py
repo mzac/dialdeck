@@ -1,0 +1,152 @@
+"""Generated Asterisk config: isolation between profiles, escaping, codec rules."""
+
+import re
+from pathlib import Path
+
+import pytest
+
+from backend.asterisk.render import ProfileConf, Runtime, esc, render_base, render_profiles
+
+
+def conf(pid: int, **kw) -> ProfileConf:
+    base = dict(
+        id=pid,
+        server_host=f"pbx{pid}.example.com",
+        server_port=5060,
+        transport="udp",
+        username=f"10{pid:02d}",
+        auth_username="",
+        password=f"secret-{pid}",
+        domain="",
+        display_name=f"User {pid}",
+        codecs=["ulaw", "alaw"],
+        expiry=3600,
+        web_password=f"web-{pid}",
+    )
+    base.update(kw)
+    return ProfileConf(**base)
+
+
+def contexts(dialplan: str) -> dict[str, str]:
+    """Split a dialplan into {context: body}."""
+    out, current = {}, None
+    for line in dialplan.splitlines():
+        m = re.match(r"^\[([^\]]+)\]", line)
+        if m:
+            current = m.group(1)
+            out[current] = ""
+        elif current:
+            out[current] += line + "\n"
+    return out
+
+
+def sections(pjsip: str) -> list[tuple[str, dict[str, str]]]:
+    out: list[tuple[str, dict[str, str]]] = []
+    for line in pjsip.splitlines():
+        line = line.strip()
+        if not line or line.startswith(";"):
+            continue
+        m = re.match(r"^\[([^\]]+)\]$", line)
+        if m:
+            out.append((m.group(1), {}))
+        else:
+            k, _, v = line.partition("=")
+            out[-1][1][k.strip()] = v.strip()
+    return out
+
+
+def test_profile_a_cannot_reach_profile_b_trunk():
+    files = render_profiles([conf(1), conf(2)])
+    ctx = contexts(files["extensions_profiles.conf"])
+    assert set(ctx) == {"p1-out", "p1-in", "p2-out", "p2-in"}
+    # outbound context of A only dials A's upstream, never B's
+    assert "@p1-up" in ctx["p1-out"] and "p2-" not in ctx["p1-out"]
+    assert "@p2-up" in ctx["p2-out"] and "p1-" not in ctx["p2-out"]
+    # inbound on A's trunk only rings A's browser
+    assert "PJSIP_DIAL_CONTACTS(p1-web)" in ctx["p1-in"] and "p2-" not in ctx["p1-in"]
+    # no includes, and gotos only jump to labels inside the same context
+    for body in ctx.values():
+        assert "include" not in body.lower()
+        for target in re.findall(r"Goto(?:If)?\(([^)]*)\)", body):
+            assert "," not in target.split("?")[-1], target
+
+    eps = {name: kv for name, kv in sections(files["pjsip_profiles.conf"]) if kv.get("type") == "endpoint"}
+    assert eps["p1-web"]["context"] == "p1-out"
+    assert eps["p2-web"]["context"] == "p2-out"
+    assert eps["p1-up"]["context"] == "p1-in"
+    assert eps["p2-up"]["context"] == "p2-in"
+
+
+def test_hangup_extension_never_dials():
+    """`h` would match the catch-all pattern and re-run Dial() on hang-up without an exact match."""
+    ctx = contexts(render_profiles([conf(1)])["extensions_profiles.conf"])
+    for name in ("p1-out", "p1-in"):
+        assert "exten => h,1,NoOp()" in ctx[name]
+
+
+def test_browser_endpoint_is_webrtc_with_opus_and_g711():
+    files = render_profiles([conf(7, codecs=["alaw"])])
+    eps = {name: kv for name, kv in sections(files["pjsip_profiles.conf"]) if kv.get("type") == "endpoint"}
+    web = eps["p7-web"]
+    assert web["webrtc"] == "yes"
+    assert web["transport"] == "transport-ws"
+    assert web["allow"] == "opus,ulaw,alaw"
+    assert web["from_domain"] == "dialdeck"  # never the container hostname (may start with a digit)
+    assert eps["p7-up"]["allow"] == "alaw"  # upstream follows the profile
+
+
+def test_upstream_password_only_in_upstream_auth():
+    files = render_profiles([conf(3)])
+    auths = {name: kv for name, kv in sections(files["pjsip_profiles.conf"]) if kv.get("type") == "auth"}
+    assert auths["p3-up"]["password"] == "secret-3"
+    assert auths["p3-web"]["password"] == "web-3"
+    assert "secret-3" not in files["extensions_profiles.conf"]
+
+
+def test_semicolon_in_password_is_escaped():
+    files = render_profiles([conf(4, password="a;b")])
+    assert r"password=a\;b" in files["pjsip_profiles.conf"]
+
+
+def test_esc_rejects_newlines():
+    with pytest.raises(ValueError):
+        esc("x\n[evil]")
+
+
+def test_ipv6_server():
+    files = render_profiles([conf(5, server_host="2001:db8::1")])
+    assert "server_uri=sip:[2001:db8::1]:5060" in files["pjsip_profiles.conf"]
+
+
+def test_snapshot_profile(tmp_path):
+    out = render_profiles([conf(1)])["pjsip_profiles.conf"]
+    snap = Path(__file__).parent / "snapshots" / "pjsip_profile_1.conf"
+    if not snap.exists():
+        snap.parent.mkdir(exist_ok=True)
+        snap.write_text(out)
+    assert out == snap.read_text()
+
+
+def test_base_config_runtime_values():
+    rt = Runtime(
+        run_dir=Path("/tmp/x"),
+        sip_port=5070,
+        rtp_start=20000,
+        rtp_end=20099,
+        ami_secret="s3",
+        external_ip="203.0.113.5",
+        local_ips=("172.18.0.2",),
+        stun_host="stun.example.com:3478",
+        http_port=8099,
+        ami_port=5039,
+    )
+    files = render_base(rt)
+    assert "astetcdir => /tmp/x/etc" in files["asterisk.conf"]
+    assert "rtpstart = 20000" in files["rtp.conf"] and "rtpend = 20099" in files["rtp.conf"]
+    assert "172.18.0.2 => 203.0.113.5,include_local_address" in files["rtp.conf"]
+    assert "stunaddr=stun.example.com:3478" in files["rtp.conf"]
+    assert "bind = 0.0.0.0:5070" in files["pjsip.conf"]
+    assert "secret = s3" in files["manager.conf"] and "port = 5039" in files["manager.conf"]
+    assert "bindport = 8099" in files["http.conf"]
+    assert "bindaddr = 127.0.0.1" in files["http.conf"] and "bindaddr = 127.0.0.1" in files["manager.conf"]
+    assert "#include pjsip_profiles.conf" in files["pjsip.conf"]
