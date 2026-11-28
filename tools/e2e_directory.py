@@ -54,14 +54,15 @@ def _checks(browser, alice, bob, h) -> None:
     st, _ = h.api(alice, "POST", "/api/users", {"username": "carol", "password": "carol-temp-1", "must_change_password": False})
     carol = h.new_page(browser)
     h.login(carol, "carol", "carol-temp-1")
+    expect(carol.get_by_role("button", name="Settings", exact=True).first).to_be_visible(timeout=15000)  # signed in
     st0, d0 = h.api(carol, "GET", "/api/directory")
     check("an unlisted user is not in the directory", st0 == 200 and all(u["name"] != "carol" for u in d0["users"]))
     st, _ = h.api(carol, "PUT", "/api/me/directory", {"listed": True, "display_name": "carol", "extension": "1001"})
     check("carol opts in to the directory", st == 200, str(st))
     bob.reload()
     bob.get_by_role("button", name="Contacts").click()
-    expect(bob.get_by_role("button", name="carol")).to_be_visible(timeout=10000)
-    check("bob sees carol with her extension", "1001" in bob.get_by_role("button", name="carol").inner_text())
+    expect(bob.get_by_role("button", name="carol User")).to_be_visible(timeout=10000)
+    check("bob sees carol with her extension", "1001" in bob.get_by_role("button", name="carol User").inner_text())
     bob.get_by_role("button", name="Call carol 1001").click()
     try:
         expect(alice.get_by_role("dialog", name="Incoming call")).to_be_visible(timeout=15000)
