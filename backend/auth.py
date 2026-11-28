@@ -126,12 +126,14 @@ async def session_valid(sid: str, user_id: int) -> bool:
 async def _prune_sessions(db) -> None:
     now = datetime.now(timezone.utc)
     stale = now - timedelta(hours=max(config.SESSION_HOURS, config.OIDC_SESSION_HOURS) + 24)
-    await db.execute(
-        delete(UserSession).where(
-            (UserSession.revoked.is_(True) & (UserSession.last_seen_at < now - timedelta(days=1)))
-            | (UserSession.last_seen_at < stale)
-        )
+    doomed = select(UserSession.id).where(
+        (UserSession.revoked.is_(True) & (UserSession.last_seen_at < now - timedelta(days=1)))
+        | (UserSession.last_seen_at < stale)
     )
+    # A push subscription must not outlive the session it was bound to.
+    sub_ids = select(PushHealth.subscription_id).where(PushHealth.session_id.in_(doomed))
+    await db.execute(delete(PushSubscription).where(PushSubscription.id.in_(sub_ids)))
+    await db.execute(delete(UserSession).where(UserSession.id.in_(doomed)))
 
 
 def current_sid(request) -> str | None:

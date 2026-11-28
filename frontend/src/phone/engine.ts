@@ -40,6 +40,8 @@ import { closeCallNotifications, showCallNotification } from "../lib/push";
 import { toast } from "../lib/toast";
 import { humanSipError } from "../lib/sipErrors";
 import { clearMediaSession, holdWake, releaseWake, setMediaSession } from "../lib/wake";
+import { userKey } from "../lib/storage";
+import { callerMatches } from "../lib/phoneFormat";
 import { useApp } from "../store";
 import { PAUSE_MS, type PostDialToken, splitDialInput, stripPostDial, tokenizePostDial, modifyOpusFmtp } from "./dtmf";
 import {
@@ -144,11 +146,17 @@ type PhoneState = {
   consult: { heldId: string; consultId: string } | null; // attended transfer: the held call and the consult call
 };
 
-const RECENTS_KEY = "dialdeck.recents";
 const DND_KEY = "dialdeck.dnd";
+// Call history is per user (see lib/storage.ts): a shared browser must not show the previous person's calls.
+const recentsKey = () => {
+  const id = useApp.getState().user?.id;
+  return id ? userKey("recents", id) : null;
+};
 const loadRecents = (): Recent[] => {
   try {
-    return JSON.parse(localStorage.getItem(RECENTS_KEY) || "[]");
+    const key = recentsKey();
+    const v = key ? JSON.parse(localStorage.getItem(key) || "[]") : [];
+    return Array.isArray(v) ? v : [];
   } catch {
     return [];
   }
@@ -176,6 +184,12 @@ export const usePhone = create<PhoneState>(() => ({
   conference: null,
   consult: null,
 }));
+
+// Follow the signed-in user: load their history, or drop it from memory when nobody is signed in.
+useApp.subscribe((s, prev) => {
+  if (s.user?.id === prev.user?.id) return;
+  usePhone.setState({ recents: loadRecents() });
+});
 
 export function logEvent(msg: string) {
   usePhone.setState((s) => ({ log: [...s.log.slice(-199), { t: Date.now(), msg }] }));
@@ -285,7 +299,7 @@ class PhoneEngine {
   private lastFrameAt = 0;
   private remoteStreamCache: MediaStream | null = null;
   /** Set by a notification's Answer action: answer the next call on this account that arrives before `until`. */
-  autoAnswer: { profileId: number; until: number } | null = null;
+  autoAnswer: { profileId: number; until: number; caller?: string } | null = null;
 
   // ---- extension points (see hooks.ts) ----
   /** Typed event bus: incoming, answered, ended, held, muted, dtmf. Returns an unsubscribe function. */
@@ -1027,18 +1041,24 @@ class PhoneEngine {
   private addRecent(r: Omit<Recent, "at">) {
     const recents = [{ ...r, remote: stripPostDial(r.remote), at: Date.now() }, ...usePhone.getState().recents].slice(0, 100);
     try {
-      localStorage.setItem(RECENTS_KEY, JSON.stringify(recents));
+      const key = recentsKey();
+      if (key) localStorage.setItem(key, JSON.stringify(recents));
     } catch {
       /* ignore */
     }
     usePhone.setState({ recents });
   }
 
-  autoAnswerNext(profileId: number, timeoutMs = 10000) {
+  /** Answer the next call on `profileId`. With `caller` (from a notification) only a call from that number qualifies. */
+  autoAnswerNext(profileId: number, timeoutMs = 10000, caller?: string) {
     if (!usePhone.getState().dnd) {
       // Already ringing here (including a call-waiting one): answer exactly that call.
       const ringing = [...this.entries.values()].find(
-        (x) => x.profileId === profileId && x.session instanceof Invitation && x.session.state === SessionState.Initial,
+        (x) =>
+          x.profileId === profileId &&
+          x.session instanceof Invitation &&
+          x.session.state === SessionState.Initial &&
+          callerMatches(caller, x.session.remoteIdentity.uri.user),
       );
       if (ringing) {
         void this.answer(ringing.id);
@@ -1047,7 +1067,7 @@ class PhoneEngine {
     }
     // Not ringing yet: arm for a free line only (onInvite never auto-answers a call-waiting call).
     if (this.entries.size > 0) return;
-    this.autoAnswer = { profileId, until: Date.now() + timeoutMs };
+    this.autoAnswer = { profileId, until: Date.now() + timeoutMs, caller };
   }
 
   private onInvite(inv: Invitation, leg: Leg) {
@@ -1098,7 +1118,7 @@ class PhoneEngine {
     if (verdict && (verdict.badge || verdict.ringPattern)) patchCallId(e.id, { badge: verdict.badge, ringPattern: verdict.ringPattern });
     events.emit("incoming", getCall(e.id)!, headers);
     const aa = this.autoAnswer;
-    if (!waiting && aa && aa.profileId === leg.profileId && Date.now() < aa.until) {
+    if (!waiting && aa && aa.profileId === leg.profileId && Date.now() < aa.until && callerMatches(aa.caller, remote)) {
       // DND and busy calls returned above, so only a free line gets here.
       this.autoAnswer = null;
       void this.answer(); // notification/keyboard answers never switch the camera on by surprise
@@ -1376,7 +1396,8 @@ class PhoneEngine {
 
   clearRecents() {
     try {
-      localStorage.removeItem(RECENTS_KEY);
+      const key = recentsKey();
+      if (key) localStorage.removeItem(key);
     } catch {
       /* ignore */
     }

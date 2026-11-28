@@ -636,9 +636,7 @@ async def test_oidc_never_links_existing_local_account_by_name(app, admin, oidc)
     oidc.update(sub="evil", preferred_username="Admin")
     async with client_from(app, "127.0.0.1") as c:
         r = await _callback(c)
-        assert (
-            r.status_code == 303 and "sso_error" in r.headers["location"] and "already+exists" in r.headers["location"]
-        )
+        assert r.status_code == 303 and "sso_error=local_exists" in r.headers["location"]
         assert "dialdeck_session" not in r.headers.get("set-cookie", "")
         assert await _signed_in_as(c) is None
     assert await _links() == []
