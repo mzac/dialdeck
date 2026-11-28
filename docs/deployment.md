@@ -171,6 +171,14 @@ shows details.
 - Browser dot red: HTTPS/WebSocket problem, or the session expired. Reload the page.
 - PBX dot red, *Rejected*: wrong username or password.
 - PBX dot yellow, stays *Unregistered*: wrong server/port, the PBX can't be reached, or the PBX doesn't allow this host's IP.
+- **DNS limitation (SRV/NAPTR):** the Alpine image's Asterisk cannot read nameservers from `/etc/resolv.conf` (musl
+  has no glibc resolver state), so it logs *"no local system nameservers configured, resorting to system resolution"*
+  at start-up. Hostnames with an A/AAAA record resolve normally (Docker's `127.0.0.11` and Kubernetes cluster DNS
+  included), but SIP **SRV/NAPTR lookups are not supported**, and DialDeck always sends the account's port in the
+  server URI, which disables SRV anyway. Enter the **IP address**, or a **hostname with an A record**, plus the
+  port. A provider that publishes only SRV records (look up `_sip._udp.<domain>`) needs the host and port from those
+  records entered by hand. (`res_resolver_unbound` ships in Alpine's `asterisk` package, but loading it does not
+  help: PJSIP only gets nameservers from the glibc resolver state.)
 
 ## Kubernetes
 
@@ -221,7 +229,17 @@ Details worth knowing:
   `forwardedAllowIPs` to the ingress controller's pod CIDR.
 - **One replica only** (`Recreate` strategy): SQLite and the SIP registrations live in the pod. The chart has no
   `replicaCount`.
-- `SECRET_KEY` is generated on first install and kept across upgrades; back it up (see the chart README and below).
+- `SECRET_KEY` is generated on first `helm install` and kept across upgrades (via `lookup`); back it up (see the chart
+  README and below). **With Argo CD, Flux or any tool that only renders the chart (`helm template`), use
+  `secret.existingSecret`**: `lookup` sees nothing there, so every render would generate a new key, overwrite it on
+  every sync and break all saved SIP passwords (the chart now refuses to render in that case). Create it once:
+  `kubectl -n dialdeck create secret generic dialdeck-secret --from-literal=SECRET_KEY="$(openssl rand -base64 48)"`,
+  then `secret.existingSecret: dialdeck-secret`.
+- Gateway API instead of an Ingress: `httpRoute.enabled` + `httpRoute.parentRefs` (`examples/gateway-api.yaml`);
+  `/ws-sip` needs nothing special beyond idle/request timeouts for long calls. NetworkPolicy:
+  `networkPolicy.gatewayNamespace`.
+- Pin by digest with `image.digest: sha256:...` (optionally with `image.tag`). With an empty `image.pullPolicy`,
+  `latest`/`edge` are pulled `Always`, fixed tags and digests `IfNotPresent`.
 
 The older kustomize manifests are still available: `kubectl apply -k deploy/kubernetes` (hostNetwork) or
 `deploy/kubernetes-loadbalancer` (LoadBalancer with the RTP ports listed); create the `dialdeck` Secret yourself.
