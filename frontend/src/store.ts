@@ -2,6 +2,7 @@ import { currentPushEndpoint, unsubscribeThisDevice } from "./lib/push";
 import { create } from "zustand";
 import { useContacts } from "./lib/contactsStore";
 import { onAuthLost } from "./lib/events";
+import { clearUserData } from "./lib/storage";
 import { api, type Favorite, type Profile, type Status, type User } from "./api";
 
 export type Page = "phone" | "recents" | "contacts" | "profiles" | "settings" | "users" | "status" | "diag" | "adminsettings" | "logs" | "directory";
@@ -81,6 +82,14 @@ type AppState = {
   setTheme: (t: Theme) => void;
   logout: () => Promise<void>;
 };
+
+/** Sign-out state reset shared by logout and dropSession: UI state, stored user data (lib/storage.ts), history. */
+function wipeUser(set: (p: Partial<AppState>) => void) {
+  history.replaceState(null, "", "#phone");
+  useContacts.getState().reset();
+  clearUserData();
+  set({ user: null, profiles: [], favorites: [], status: null, page: "phone", authLost: false, activeProfileId: null, recentsSeenAt: Date.now() });
+}
 
 export const useApp = create<AppState>((set, get) => ({
   user: undefined,
@@ -182,16 +191,14 @@ export const useApp = create<AppState>((set, get) => ({
     await api.post("/api/auth/logout", { push_endpoint }).catch(() => {});
     // Drop this browser's push subscription too: it must not ring for the next person who signs in here.
     await unsubscribeThisDevice().catch(() => {});
-    history.replaceState(null, "", "#phone");
-    useContacts.getState().reset();
-    set({ user: null, profiles: [], favorites: [], status: null, page: "phone", authLost: false });
+    wipeUser(set);
   },
 
   authLost: false,
   dropSession: () => {
-    history.replaceState(null, "", "#phone");
-    useContacts.getState().reset();
-    set({ user: null, profiles: [], favorites: [], status: null, page: "phone", authLost: false });
+    // The session is gone server-side, so the push subscription is useless (and would ring for the next user).
+    void unsubscribeThisDevice().catch(() => {});
+    wipeUser(set);
   },
 }));
 

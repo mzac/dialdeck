@@ -4,7 +4,24 @@ import Logo from "../components/Logo";
 import { useApp } from "../store";
 import Provision, { provisionToken } from "./Provision";
 import { apiUrl } from "../lib/base";
-import { tRich, useT } from "../lib/i18n";
+import { type MessageKey, t as translate, tRich, useT } from "../lib/i18n";
+
+// Error codes the OIDC callback redirects with (backend/api/auth.py _oidc_fail) -> message keys.
+const SSO_ERRORS: Record<string, MessageKey> = {
+  unreachable: "login.sso.unreachable",
+  refused: "login.sso.refused",
+  expired: "login.sso.expired",
+  failed: "login.sso.failed",
+  signin_required: "login.sso.signinRequired",
+  identity_taken: "login.sso.identityTaken",
+  account_linked: "login.sso.accountLinked",
+  identity_connected: "login.sso.identityConnected",
+  no_username: "login.sso.noUsername",
+  local_exists: "login.sso.localExists",
+  no_account: "login.sso.noAccount",
+  disabled: "login.sso.disabled",
+  conflict: "login.sso.conflict",
+};
 
 export default function Login() {
   const [token, setToken] = useState(provisionToken());
@@ -43,7 +60,7 @@ function LoginForm() {
     const params = new URLSearchParams(window.location.search);
     const ssoError = params.get("sso_error");
     if (ssoError) {
-      setError(ssoError);
+      setError(translate(Object.hasOwn(SSO_ERRORS, ssoError) ? SSO_ERRORS[ssoError]! : "login.sso.generic")); // a code only: never show the URL's text
       window.history.replaceState(null, "", window.location.pathname);
     }
   }, []);

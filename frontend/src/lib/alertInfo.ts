@@ -183,6 +183,10 @@ function readRingMap(): RingMap {
   }
 }
 export const getRingMap = () => ringMap;
+/** Forget the ring map in memory (sign-out); storage is wiped by clearUserData. */
+export const resetRingMap = () => {
+  ringMap = { internal: "", external: "" };
+};
 export function setRingMap(m: RingMap) {
   ringMap = m;
   try {

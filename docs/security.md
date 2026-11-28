@@ -17,6 +17,19 @@ forces `Secure` even when DialDeck can't tell the request was HTTPS; `false` (th
 Passwords have no minimum length (by design). **Sign out other devices** (`POST /api/auth/logout-others`) invalidates
 every other session and keeps the current one.
 
+`Permissions-Policy` allows only the microphone and camera (own origin) and denies geolocation, display capture, USB,
+serial, HID, Bluetooth, MIDI, payment, motion sensors and idle detection.
+
+**Shared devices.** Anything user-specific the browser keeps (call history, intercom and ringing choices, the ringtone
+cache, the selected line) is wiped on sign-out and when the session is lost, and call history is stored per user.
+Device-wide preferences (theme, audio devices, ring volume...) stay. The classification lives in
+`frontend/src/lib/storage.ts`. Signing out, or losing the session, also removes this browser's push subscription, and
+the server drops a push subscription together with the session it was bound to.
+
+**`window.dialdeck`** exposes the phone engine to the page console. It exists for the end-to-end tests and is same-origin
+only, but it is an attack surface: script running in the page (a future XSS) could place calls or answer through it. The
+CSP (scripts only from DialDeck itself) is what keeps that script out; do not loosen `script-src`.
+
 ## Health checks
 
 | Endpoint | Use | Checks |

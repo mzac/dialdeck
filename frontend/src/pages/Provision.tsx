@@ -1,6 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { api, type User } from "../api";
 import Logo from "../components/Logo";
+import { apiUrl } from "../lib/base";
 import { qrMatrix } from "../lib/qr";
 import { useApp } from "../store";
 
@@ -24,7 +25,7 @@ const linkOf = (t: Token) => `${location.origin}${t.path}`;
 
 // These calls are unauthenticated and a 401 (wrong code) is normal: bypass api.ts so it does not mean "session lost".
 async function open<T>(path: string, body: unknown): Promise<T> {
-  const res = await fetch(path, {
+  const res = await fetch(apiUrl(path), {
     method: "POST",
     credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
