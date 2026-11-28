@@ -155,11 +155,12 @@ def wait_until(fn, timeout: float = 25, interval: float = 0.5):
     return v
 
 
-def wait_media(page: Page, seconds: float = 4, minimum: int = 5000, timeout: float = 25) -> dict:
+def wait_media(page: Page, seconds: float = 4, minimum: int = 5000, timeout: float = 25, sent_min: int = 0) -> dict:
     """Stats once inbound audio has really started (>= minimum bytes), polling instead of sleeping a fixed time.
     `seconds` is kept for the callers' sake; a short settle is enough because we poll."""
     time.sleep(min(seconds, 1.0))
-    return wait_until(lambda: (lambda s: s if s.get("bytesReceived", 0) > minimum else None)(stats(page)), timeout) or stats(page)
+    ok = lambda s: s.get("bytesReceived", 0) > minimum and s.get("bytesSent", 0) > sent_min
+    return wait_until(lambda: (lambda s: s if ok(s) else None)(stats(page)), timeout) or stats(page)
 
 
 def grows(page: Page, secs: float = 3, timeout: float = 30, key: str = "bytesReceived", call_id: str | None = None, delta: int = 0) -> tuple[int, int]:
@@ -268,7 +269,7 @@ def main() -> int:
         shot(alice, "06-dialer")
         alice.get_by_role("button", name="Call", exact=True).click()
         expect(alice.get_by_role("button", name="Hang up")).to_be_visible()
-        s = wait_media(alice)
+        s = wait_media(alice, sent_min=5000)
         shot(alice, "07-in-call")
         check(
             "echo call: audio sent and echoed back",
@@ -401,9 +402,11 @@ def main() -> int:
 
         got = wait_until(lambda: "4242" in heard() and heard(), 20, 1) or heard()
         check("DTMF reaches the PBX (RFC 4733)", "4242" in got, f"PBX heard: {got[-1] if got else 'nothing'}")
-        if alice.get_by_role("button", name="Hang up").count():
-            alice.get_by_role("button", name="Hang up").click()
-        expect(alice.get_by_label("Number")).to_be_visible(timeout=15000)
+        try:  # 602 hangs up by itself once it has read the digits, so the button may already be disabled (call ending)
+            alice.get_by_role("button", name="Hang up").click(timeout=3000)
+        except Exception:  # noqa: BLE001
+            pass
+        expect(alice.get_by_label("Number")).to_be_visible(timeout=30000)
 
         # ---- 4. admin adds a second user ----------------------------------------------------------
         alice.get_by_role("button", name="Settings", exact=True).click()
