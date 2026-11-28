@@ -7,7 +7,7 @@ import { disablePush, enablePush, pushEnabled, pushSupport } from "../lib/push";
 import { phone, usePhone } from "../phone/engine";
 import CameraPicker from "../components/CameraPicker";
 import RingtonePicker from "../components/RingtonePicker";
-import { chooseRingtone, saveRegion, useRingtones } from "../lib/ringtones";
+import { chooseRingtone, saveRegion, useRingtones, serverDefault } from "../lib/ringtones";
 import { getRegion, getRingVolume, previewRingback, REGIONS, type Region, setRingVolume } from "../phone/tones";
 import { useApp } from "../store";
 import TotpSetup from "../components/TotpSetup";
@@ -369,6 +369,7 @@ function RingtoneSection() {
           chooseRingtone(id).catch((e) => setErr((e as Error).message));
         }}
         noneLabel="Default"
+        defaultId={serverDefault()}
       />
       <div>
         <label className="label" htmlFor="ring-volume">

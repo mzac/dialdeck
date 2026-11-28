@@ -12,11 +12,14 @@ export default function RingtonePicker({
   value,
   onChange,
   noneLabel,
+  defaultId,
   manage = true,
 }: {
   value: string;
   onChange: (id: string) => void;
   noneLabel?: string;
+  /** The tone the "" (noneLabel) option actually plays, so it can be named and previewed. */
+  defaultId?: string;
   manage?: boolean;
 }) {
   const { builtins, customs } = useRingtones();
@@ -27,8 +30,12 @@ export default function RingtonePicker({
 
   useEffect(() => stopPreview, []); // stop on leave
 
-  const rows: { id: string; label: string; custom?: number }[] = [
-    ...(noneLabel !== undefined ? [{ id: "", label: noneLabel }] : []),
+  const nameOf = (id?: string) =>
+    builtins.find((b) => `builtin:${b.id}` === id)?.label ?? customs.find((c) => `custom:${c.id}` === id)?.label ?? "Classic";
+  const rows: { id: string; label: string; custom?: number; play?: string }[] = [
+    ...(noneLabel !== undefined
+      ? [{ id: "", label: defaultId ? `${noneLabel} (${nameOf(defaultId)})` : noneLabel, play: defaultId }]
+      : []),
     ...builtins.map((b) => ({ id: `builtin:${b.id}`, label: b.label })),
     ...customs.map((c) => ({ id: `custom:${c.id}`, label: c.label, custom: c.id })),
   ];
@@ -79,20 +86,21 @@ export default function RingtonePicker({
                 checked={value === r.id}
                 onChange={() => {
                   onChange(r.id);
-                  if (r.id) void preview(r.id);
+                  const p = r.id || r.play;
+                  if (p) void preview(p);
                 }}
               />
               <span className="truncate">{r.label}</span>
             </label>
-            {r.id && (
+            {(r.id || r.play) && (
               <button
                 type="button"
                 className="btn-ghost shrink-0"
                 aria-label={`Preview ${r.label}`}
-                aria-pressed={playing === r.id}
-                onClick={() => void preview(r.id)}
+                aria-pressed={playing === (r.id || r.play)}
+                onClick={() => void preview((r.id || r.play)!)}
               >
-                {playing === r.id ? <Pause size={18} /> : <Play size={18} />}
+                {playing === (r.id || r.play) ? <Pause size={18} /> : <Play size={18} />}
               </button>
             )}
             {manage && r.custom !== undefined && (

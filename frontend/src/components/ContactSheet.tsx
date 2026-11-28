@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { LABELS, type ContactInput, type NumberLabel, closeContactSheet, useContacts } from "../lib/contactsStore";
 import { useApp } from "../store";
+import { effectiveChoice } from "../lib/ringtones";
 import RingtonePicker from "./RingtonePicker";
 
 type Row = { label: NumberLabel; number: string };
@@ -152,7 +153,7 @@ export default function ContactSheet({ id, initial, onClose }: { id: number | nu
         <details className="rounded-lg border border-border px-3 py-2" open={!!ringtone}>
           <summary className="cursor-pointer text-sm">Ringtone{ringtone ? " (custom)" : ""}</summary>
           <div className="mt-2" role="group" aria-label="Contact ringtone">
-            <RingtonePicker value={ringtone} onChange={setRingtone} noneLabel="Default" manage={false} />
+            <RingtonePicker value={ringtone} onChange={setRingtone} noneLabel="Default" defaultId={effectiveChoice()} manage={false} />
           </div>
         </details>
         <div>

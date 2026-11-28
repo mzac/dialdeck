@@ -44,6 +44,12 @@ function commit(patch: Partial<State>) {
   listeners.forEach((fn) => fn());
 }
 
+/** What "Default" means at account level: the admin default if it's valid, else Classic. */
+export function serverDefault(): string {
+  const id = state.adminDefault;
+  return id && (!id.startsWith("custom:") || state.customs.some((c) => `custom:${c.id}` === id)) ? id : FALLBACK;
+}
+
 /** Resolution: user pref, then admin default, then classic. A choice pointing at a deleted custom tone is skipped. */
 export function effectiveChoice(): string {
   const ok = (id: string) => !id.startsWith("custom:") || state.customs.some((c) => `custom:${c.id}` === id);
