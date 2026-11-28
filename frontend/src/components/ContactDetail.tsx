@@ -1,0 +1,127 @@
+import { ArrowLeft, Pencil, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Trash2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { api } from "../api";
+import { contactHasNumber } from "../lib/contacts";
+import { type Contact, openEditContact, useContacts } from "../lib/contactsStore";
+import { phone, usePhone } from "../phone/engine";
+import { useApp } from "../store";
+import Avatar from "./Avatar";
+import { FavoriteStar } from "./FavoritesStrip";
+
+type Call = { id: number; direction: "in" | "out"; remote_number: string; started_at: number; seconds: number; disposition: string | null };
+
+export default function ContactDetail({ contact, onBack }: { contact: Contact; onBack: () => void }) {
+  const reg = usePhone((s) => s.reg);
+  const profiles = useApp((s) => s.profiles);
+  const remove = useContacts((s) => s.remove);
+  const [calls, setCalls] = useState<Call[]>([]);
+  const [confirming, setConfirming] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let live = true;
+    api
+      .get<Call[]>("/api/history?limit=100")
+      .then((all) => live && setCalls(all.filter((c) => contactHasNumber(contact, c.remote_number)).slice(0, 10)))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [contact]);
+
+  const line = profiles.find((p) => p.id === contact.preferred_profile_id);
+  const call = (number: string) => {
+    void phone.dial(number, line?.id);
+  };
+
+  return (
+    <div className="mx-auto max-w-2xl p-4">
+      <div className="mb-3 flex items-center">
+        <button aria-label="Back to contacts" className="-ml-2 p-2 text-muted" onClick={onBack}>
+          <ArrowLeft size={22} />
+        </button>
+        <div className="ml-auto flex gap-1">
+          <button aria-label="Edit contact" className="p-2 text-muted" onClick={() => openEditContact(contact)}>
+            <Pencil size={20} />
+          </button>
+          <button aria-label="Delete contact" className="p-2 text-danger" onClick={() => setConfirming(true)}>
+            <Trash2 size={20} />
+          </button>
+        </div>
+      </div>
+
+      <div className="mb-5 flex flex-col items-center gap-2 text-center">
+        <Avatar name={contact.name} size={80} />
+        <h1 className="text-xl font-semibold">{contact.name}</h1>
+        {contact.company && <div className="text-sm text-muted">{contact.company}</div>}
+        {line && <div className="text-xs text-muted">Calls go out on {line.label}</div>}
+      </div>
+
+      {confirming && (
+        <div role="alertdialog" aria-label="Confirm delete" className="card mb-4 flex items-center gap-2 p-3 text-sm">
+          <span className="flex-1">Delete {contact.name}?</span>
+          <button className="btn-ghost" onClick={() => setConfirming(false)}>
+            Cancel
+          </button>
+          <button
+            className="btn-danger"
+            onClick={() =>
+              remove(contact.id)
+                .then(onBack)
+                .catch((e) => setError((e as Error).message))
+            }
+          >
+            Delete
+          </button>
+        </div>
+      )}
+      {error && <p className="mb-3 text-sm text-danger">{error}</p>}
+
+      {contact.numbers.length === 0 && <p className="py-4 text-center text-muted">No numbers. Tap the pencil to add one.</p>}
+      <ul className="card mb-4 divide-y divide-border overflow-hidden">
+        {contact.numbers.map((n, i) => (
+          <li key={i} className="flex items-center gap-1 px-3 py-2">
+            <div className="min-w-0 flex-1">
+              <div className="text-xs text-muted capitalize">{n.label}</div>
+              <div className="truncate">{n.number}</div>
+            </div>
+            <FavoriteStar number={n.number} name={contact.name} />
+            <button
+              aria-label={`Call ${n.label} ${n.number}`}
+              disabled={reg !== "registered"}
+              className="rounded-full bg-ok/15 p-2.5 text-ok disabled:opacity-40"
+              onClick={() => call(n.number)}
+            >
+              <Phone size={20} />
+            </button>
+          </li>
+        ))}
+      </ul>
+
+      {contact.notes && (
+        <div className="card mb-4 p-3">
+          <div className="text-xs text-muted">Notes</div>
+          <p className="text-sm whitespace-pre-wrap">{contact.notes}</p>
+        </div>
+      )}
+
+      {calls.length > 0 && (
+        <>
+          <h2 className="mb-1 text-xs font-medium text-muted uppercase">Recent calls</h2>
+          <ul className="card divide-y divide-border overflow-hidden text-sm">
+            {calls.map((c) => {
+              const Icon = c.disposition === "missed" ? PhoneMissed : c.direction === "in" ? PhoneIncoming : PhoneOutgoing;
+              return (
+                <li key={c.id} className="flex items-center gap-2 px-3 py-2">
+                  <Icon size={16} className={c.disposition === "missed" ? "text-danger" : "text-muted"} />
+                  <span className="flex-1 truncate">{c.remote_number}</span>
+                  <span className="text-muted">{new Date(c.started_at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}

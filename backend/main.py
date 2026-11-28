@@ -8,11 +8,21 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select, text
 
-from . import backup, config, database, models_ops, models_prefs, models_settings, sso  # noqa: F401  (register tables)
+from . import (
+    backup,
+    config,
+    database,
+    models_contacts,
+    models_ops,
+    models_prefs,
+    models_settings,
+    sso,
+)  # noqa: F401  (register tables)
 from .api import (
     admin,
     auth,
     dialrules,
+    contacts,
     favorites,
     history,
     phone,
@@ -116,6 +126,7 @@ app.include_router(profiles.status_router)
 app.include_router(phone.router)
 app.include_router(push.router)
 app.include_router(favorites.router)
+app.include_router(contacts.router)
 app.include_router(history.router)
 app.include_router(dialrules.router)
 app.include_router(dialrules.admin_router)
