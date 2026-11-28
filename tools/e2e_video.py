@@ -89,7 +89,7 @@ def _grew(h, page, key: str, base: int, delta: int = 0, timeout: float = 25) -> 
     return v or _video(h, page).get(key, 0)
 
 
-def _frames_flowing(h, page, timeout: float = 40) -> dict:
+def _frames_flowing(h, page, timeout: float = 40, peers=None) -> dict:
     """Poll until inbound video frames are being decoded (slow CI runners need a few seconds)."""
     deadline = time.time() + timeout
     v = _video(h, page)
@@ -98,7 +98,9 @@ def _frames_flowing(h, page, timeout: float = 40) -> dict:
         if v.get("framesDecoded", 0) > 40:
             return v
         time.sleep(1)
-    _diag(h, "frames did not start", page)  # before the call can time out: a lost keyframe or a starved runner?
+    _diag(h, "frames did not start", page, *[p for p in (peers or []) if p is not page])  # lost keyframe or starved runner?
+    print("  DialDeck Asterisk channelstats:\n" + h.ast("pjsip show channelstats"))
+    print("  PBX channelstats:\n" + h.pbx("pjsip show channelstats"))
     return v
 
 
@@ -119,8 +121,8 @@ def video_checks(browser, alice, bob, h) -> None:
         check("incoming call is marked as a video call", "Video call" in bob.get_by_role("dialog").inner_text())
         h.shot(bob, "19a-incoming-video")
         bob.get_by_role("button", name="Answer with video").click()
-        _frames_flowing(h, alice)
-        _frames_flowing(h, bob)
+        _frames_flowing(h, alice, peers=[bob])
+        _frames_flowing(h, bob, peers=[alice])
         va, vb = _video(h, alice), _video(h, bob)
         if not (va.get("framesDecoded") and vb.get("framesDecoded")):
             print("  video diagnostics:", _channel_formats(h))
