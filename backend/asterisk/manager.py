@@ -13,7 +13,7 @@ import socket
 from urllib.parse import unquote
 from pathlib import Path
 
-from .. import config
+from .. import config, settings
 from . import ami
 from .render import MAILBOX_CONTEXT, ProfileConf, Runtime, render_base, render_profiles, validate_rules
 
@@ -71,6 +71,7 @@ class AsteriskManager:
         self._task: asyncio.Task | None = None
         self._lock = asyncio.Lock()  # serialise config writes + reloads
         self._stopping = False
+        self._restart_requested = False
         self.last_error: str = ""
         self.on_incoming_offline = None  # async (profile_id, caller_num, caller_name, uid) -> None
         self.on_event = None  # async (event dict) -> None, for every user event
@@ -90,12 +91,9 @@ class AsteriskManager:
         tmp.chmod(0o600)
         os.replace(tmp, path)  # atomic
 
-    def prepare(self, profiles: list[ProfileConf]) -> None:
-        if self.run_dir.exists():
-            shutil.rmtree(self.run_dir)
-        for sub in ("etc", "db", "spool", "run", "log"):
-            (self.run_dir / sub).mkdir(parents=True, mode=0o700)
-        rt = Runtime(
+    def _runtime(self) -> Runtime:
+        """Base-config inputs, read from the live settings every time (never cached)."""
+        return Runtime(
             run_dir=self.run_dir,
             sip_port=config.SIP_PORT,
             rtp_start=config.RTP_START,
@@ -109,6 +107,13 @@ class AsteriskManager:
             ami_port=config.ASTERISK_AMI_PORT,
             debug=config.LOG_LEVEL == "DEBUG",
         )
+
+    def prepare(self, profiles: list[ProfileConf]) -> None:
+        if self.run_dir.exists():
+            shutil.rmtree(self.run_dir)
+        for sub in ("etc", "db", "spool", "run", "log"):
+            (self.run_dir / sub).mkdir(parents=True, mode=0o700)
+        rt = self._runtime()
         for name, content in {**render_base(rt), **render_profiles(profiles)}.items():
             self._write(name, content)
 
@@ -217,6 +222,9 @@ class AsteriskManager:
         backoff = 1
         while not self._stopping:
             log.info("starting Asterisk")
+            if self._restart_requested:  # started with the files apply_runtime() wrote: nothing is pending any more
+                self._restart_requested = False
+                settings.clear_pending()
             self.proc = await asyncio.create_subprocess_exec(
                 "asterisk", "-f", "-n", "-C", str(self.conf_file),
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
@@ -289,6 +297,60 @@ class AsteriskManager:
                 except Exception:  # noqa: BLE001
                     pass
                 raise
+
+    # ---- settings changes (Admin Settings page) -----------------------------------------------------
+
+    async def active_calls(self) -> int:
+        """Number of calls in progress ("core show channels count"); 0 when Asterisk isn't reachable."""
+        if not (self.proc and self.proc.returncode is None):
+            return 0
+        try:
+            out = await self.cli("core show channels count", timeout=5)
+        except Exception:  # noqa: BLE001
+            return 0
+        import re
+
+        m = re.search(r"(\d+) active call", out)
+        return int(m.group(1)) if m else 0
+
+    async def apply_runtime(self, kind: str, when_idle: bool = True) -> str:
+        """Apply pending settings. `kind`: "rtp_reload" (new calls only) or "asterisk_restart".
+
+        Base files (pjsip.conf transports, rtp.conf) are re-rendered atomically; the old copies come back if the
+        reload fails. A restart never cuts live calls unless when_idle is False: "core stop when convenient" lets
+        Asterisk itself wait until the last call ends, then the supervisor starts it with the new files.
+        Returns "reloaded", "restarting" or "restart_pending".
+        """
+        async with self._lock:
+            files = render_base(self._runtime())
+            backups = {n: (self.etc / n).read_text() for n in files if (self.etc / n).exists()}
+            for name, content in files.items():
+                self._write(name, content)
+            running = bool(self.proc and self.proc.returncode is None)
+            if kind == "rtp_reload":
+                try:
+                    if running:
+                        await self.cli("module reload res_rtp_asterisk.so")
+                except Exception:  # noqa: BLE001
+                    for name, content in backups.items():
+                        self._write(name, content)
+                    raise
+                settings.clear_pending()
+                return "reloaded"
+            if not running:
+                settings.clear_pending()  # nothing to restart: it starts with the new files
+                return "restarting"
+            self._restart_requested = True
+            if when_idle:
+                await self.cli("core stop when convenient")
+                return "restart_pending" if await self.active_calls() else "restarting"
+            try:  # unregister first, so a PBX with a contact limit does not refuse the next registration
+                await self.cli("pjsip send unregister *all", timeout=3)
+                await asyncio.sleep(1.5)
+            except Exception:  # noqa: BLE001
+                pass
+            await self.cli("core stop now")
+            return "restarting"
 
     # ---- status --------------------------------------------------------------------
 
