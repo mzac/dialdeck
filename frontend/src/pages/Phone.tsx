@@ -1,6 +1,8 @@
 import VoicemailButton from "../components/VoicemailButton";
 import { Delete, Phone, Video } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import DialSuggestions, { CallBackChip, DialerHint, optionId, pickSuggestion, SUGGESTION_LIST_ID, useDialSuggestions } from "../components/DialSuggestions";
+import { SearchButton, SearchSheetHost } from "../components/SearchSheet";
 import InCall from "../components/InCall";
 import Dialpad from "../components/Dialpad";
 import DesktopPane from "../components/DesktopPane";
@@ -42,6 +44,9 @@ function Dialer() {
   const mic = useMicCheck(reg === "registered");
   const holdTimer = useRef<number | null>(null);
   const longPressed = useRef(false);
+  const suggestions = useDialSuggestions(number);
+  const [active, setActive] = useState(-1);
+  useEffect(() => setActive(-1), [number]);
 
   useEffect(() => {
     const pending = sessionStorage.getItem("dialdeck.dial");
@@ -92,6 +97,7 @@ function Dialer() {
 
   return (
     <div className="mx-auto flex h-full max-w-sm flex-col px-4 pt-3 pb-4">
+      <SearchSheetHost />
       <div className="mb-2 flex items-center gap-2">
       {usable.length > 1 && (
         <select
@@ -107,7 +113,8 @@ function Dialer() {
           ))}
         </select>
       )}
-        <VoicemailButton profileId={activeProfileId} className="ml-auto shrink-0" />
+        <SearchButton className="ml-auto shrink-0" />
+        <VoicemailButton profileId={activeProfileId} className="shrink-0" />
       </div>
 
       {regError && <p className="mb-2 rounded-xl bg-danger/10 px-3 py-2 text-center text-sm text-danger">{regError}</p>}
@@ -141,24 +148,46 @@ function Dialer() {
       <FirstRunChecklist />
       <FavoritesStrip />
 
-      <div className="relative flex min-h-[4.5rem] flex-1 items-center justify-center">
-        <input
-          aria-label="Number"
-          type="tel"
-          inputMode="tel"
-          placeholder="Enter a number"
-          value={number}
-          onChange={(e) => setNumber(e.target.value)}
-          onPaste={(e) => {
-            const n = cleanNumber(e.clipboardData.getData("text"));
-            if (!n) return;
-            e.preventDefault();
-            setNumber(n);
-          }}
-          onKeyDown={(e) => e.key === "Enter" && canCall && pressCall()}
-          className="w-full bg-transparent px-10 text-center text-[clamp(1.6rem,8vw,2.4rem)] font-light tracking-wide outline-none placeholder:text-muted/60 placeholder:text-xl"
-        />
-        {number && number !== DIAG_CODE && <FavoriteStar number={number} className="absolute right-0" />}
+      <div className="flex min-h-[10.5rem] flex-1 flex-col justify-center">
+        <div className="relative flex min-h-[4.5rem] items-center justify-center">
+          <input
+            aria-label="Number"
+            role="combobox"
+            aria-expanded={suggestions.length > 0}
+            aria-controls={SUGGESTION_LIST_ID}
+            aria-autocomplete="list"
+            aria-activedescendant={active >= 0 && suggestions[active] ? optionId(active) : undefined}
+            type="tel"
+            inputMode="tel"
+            placeholder="Enter a number"
+            value={number}
+            onChange={(e) => setNumber(e.target.value)}
+            onPaste={(e) => {
+              const n = cleanNumber(e.clipboardData.getData("text"));
+              if (!n) return;
+              e.preventDefault();
+              setNumber(n);
+            }}
+            onKeyDown={(e) => {
+              if ((e.key === "ArrowDown" || e.key === "ArrowUp") && suggestions.length) {
+                e.preventDefault();
+                const d = e.key === "ArrowDown" ? 1 : -1;
+                setActive((a) => (a + d < 0 ? suggestions.length - 1 : a + d >= suggestions.length ? 0 : a + d));
+              } else if (e.key === "Escape") setActive(-1);
+              else if (e.key === "Enter") {
+                const s = suggestions[active];
+                if (s) pickSuggestion(s);
+                else if (canCall) pressCall();
+              }
+            }}
+            className="w-full bg-transparent px-10 text-center text-[clamp(1.6rem,8vw,2.4rem)] font-light tracking-wide outline-none placeholder:text-muted/60 placeholder:text-xl"
+          />
+          {number && number !== DIAG_CODE && <FavoriteStar number={number} className="absolute right-0" />}
+        </div>
+        <DialerHint number={number} />
+        <div className="mt-1 h-[6.75rem] overflow-y-auto">
+          {number ? <DialSuggestions items={suggestions} active={active} onActive={setActive} /> : <CallBackChip />}
+        </div>
       </div>
 
       <Dialpad onKey={(k) => setNumber((n) => n + k)} />
