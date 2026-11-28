@@ -1,3 +1,4 @@
+import { parsePattern } from "./ringStyle";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   DEFAULT_INTERCOM,
@@ -5,6 +6,7 @@ import {
   type DecideInput,
   forgetHints,
   hintsFromHeaders,
+  PATTERN_MS,
   parseAlertInfo,
   rememberHints,
   ringOverrideFor,
@@ -108,11 +110,15 @@ describe("ringOverrideFor", () => {
   });
   it("maps internal calls to their own ringtone and pattern", () => {
     rememberHints("c1", parseAlertInfo(["<http://x>;info=alert-internal"]));
-    expect(ringOverrideFor({ id: "c1" })).toEqual({ pattern: "double", ringtone: "builtin:office" });
+    expect(ringOverrideFor({ id: "c1" })).toEqual({ pattern: PATTERN_MS.double, ringtone: "builtin:office" });
   });
   it("is silent for auto-answered calls and empty for unknown ones", () => {
     rememberHints("c1", parseAlertInfo(["<http://x>;info=alert-autoanswer"]), true);
     expect(ringOverrideFor({ id: "c1" })).toEqual({ silent: true });
     expect(ringOverrideFor({ id: "zzz" })).toBeUndefined();
+  });
+  it("emits patterns that ringStyle's parser accepts", () => {
+    for (const ms of Object.values(PATTERN_MS)) expect(parsePattern(ms)).toBeTruthy();
+    expect(parsePattern(PATTERN_MS.double)).toEqual([300, 150, 300]);
   });
 });

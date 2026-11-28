@@ -155,6 +155,14 @@ export function decideAutoAnswer(i: DecideInput): Decision {
 
 // ---- distinctive ring --------------------------------------------------------------------------------------------------
 
+/** Named cadences as vibrate/flash patterns in ms (the single place that maps them; ringStyle.parsePattern reads them). */
+export const PATTERN_MS: Record<NonNullable<AlertHints["pattern"]>, string> = {
+  single: "600",
+  double: "300,150,300",
+  triple: "200,100,200,100,200",
+};
+
+/** `pattern` is a comma-separated vibrate pattern in ms, the format `setRingOverride` (ringStyle.ts) expects. */
 export type RingOverride = { pattern?: string; silent?: boolean; ringtone?: string };
 export type RingMap = { internal: string; external: string }; // ringtone ids ("" = the default tone)
 const RING_KEY = "dialdeck.alertRing";
@@ -201,7 +209,7 @@ export function ringOverrideFor(call: Pick<Call, "id">): RingOverride | undefine
   const h = byCall.get(call.id);
   if (!h) return undefined;
   const out: RingOverride = {};
-  if (h.pattern) out.pattern = h.pattern;
+  if (h.pattern) out.pattern = PATTERN_MS[h.pattern];
   if (silentCalls.has(call.id)) out.silent = true;
   const tone = h.ring === "internal" ? ringMap.internal : h.ring === "external" ? ringMap.external : "";
   if (tone) out.ringtone = tone;

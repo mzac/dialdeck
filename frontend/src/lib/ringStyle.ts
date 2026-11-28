@@ -1,6 +1,5 @@
 // Per-device ring style (localStorage) and the ring override hook for interceptors.
 import { useSyncExternalStore } from "react";
-import type { Params } from "./i18n";
 
 export type RingMode = "ring" | "vibrate" | "silent" | "flash";
 export const RING_MODES: RingMode[] = ["ring", "vibrate", "silent", "flash"];

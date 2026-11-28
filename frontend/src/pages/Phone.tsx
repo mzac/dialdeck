@@ -12,6 +12,7 @@ import DesktopPane from "../components/DesktopPane";
 import FirstRunChecklist from "../components/FirstRunChecklist";
 import FavoritesStrip, { FavoriteStar } from "../components/FavoritesStrip";
 import PageButtonsStrip from "../components/PageButtonsStrip";
+import PrivacyToggle from "../components/PrivacyToggle";
 import { canCallNow, dialVoicemail, DIAG_CODE, lastDialled, pressCall, setDialGate, upstreamState, useDialer } from "../lib/dialer";
 import { sanitizePostDial, splitPostDial } from "../phone/dtmf";
 import { useMicCheck } from "../lib/mic";
@@ -84,7 +85,7 @@ function SanitySheet({ warnings, onCallAnyway, onFix, onClose }: { warnings: War
   useEffect(() => fixRef.current?.focus(), []);
   return (
     <div role="presentation" className="fixed inset-0 z-40 flex items-end justify-center bg-black/50 md:items-center" onClick={(e) => e.target === e.currentTarget && onClose()} onKeyDown={(e) => e.key === "Escape" && onClose()}>
-      <div role="alertdialog" aria-label={t("dialer.warn.title")} className="pb-safe w-full max-w-md space-y-3 rounded-t-2xl bg-surface p-4 md:rounded-2xl">
+      <div role="alertdialog" aria-label={t("dialer.warn.aria")} className="pb-safe w-full max-w-md space-y-3 rounded-t-2xl bg-surface p-4 md:rounded-2xl">
         <h2 className="font-semibold">{t("dialer.warn.title")}</h2>
         <ul className="space-y-1 text-sm">
           {warnings.map((w) => (
@@ -318,6 +319,7 @@ function Dialer() {
       {usable.length > 1 && (
         <LineChip />
       )}
+        {activeProfileId !== null && <PrivacyToggle profileId={activeProfileId} />}
         <VoicemailButton profileId={activeProfileId} className="ms-auto shrink-0" />
       </div>
 
@@ -359,6 +361,7 @@ function Dialer() {
             type="button"
             aria-label={t(textMode ? "dialer.numberKeyboard" : "dialer.textKeyboard")}
             aria-pressed={textMode}
+            title={t("dialer.textKeyboardHelp")}
             className={`absolute start-0 p-2 ${textMode ? "text-accent" : "text-muted"}`}
             onClick={() => {
               setTextMode((m) => !m);

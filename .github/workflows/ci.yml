@@ -113,10 +113,18 @@ jobs:
     needs: [backend, frontend]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: docker compose -f docker-compose.demo.yml up -d --build --wait
+      # Same stack as a local full run: the fixtures overlay (CardDAV + LDAP service) so those E2E modules run, not skip.
+      - run: |
+          docker compose -p dialdeck-e2e --profile fixtures -f docker-compose.demo.yml -f tools/docker-compose.e2e.yml \
+            -f tools/docker-compose.fixtures.yml up -d --build --wait
       - run: tools/e2e.sh
+        env:
+          BASE_URL: http://localhost:18080
+          DIALDECK_CONTAINER: dialdeck-e2e-dialdeck-1
+          PBX_CONTAINER: dialdeck-e2e-pbx-1
+          FIXTURES_CONTAINER: dialdeck-e2e-fixtures-1
       - if: failure()
-        run: docker compose -f docker-compose.demo.yml logs
+        run: docker compose -p dialdeck-e2e --profile fixtures -f docker-compose.demo.yml -f tools/docker-compose.e2e.yml -f tools/docker-compose.fixtures.yml logs
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -153,6 +153,24 @@ Guessing budget: wrong codes have their own bucket, **5 per 15 minutes per user*
 code) until the window passes. A correct password with *no* code does not count; a wrong code does; a success resets
 it. Password re-entry for sensitive actions (TOTP setup/disable, backup) is throttled separately (10 wrong per 5 minutes).
 
+## Intercom and auto-answer
+
+Auto-answer lets a call connect without anyone pressing a button, so treat it as an eavesdropping risk.
+
+- **Caller-ID spoofing.** Allow-lists ("only these numbers") match the caller number the PBX presents, which an
+  unauthenticated or hostile caller can often forge. An allow-list limits accidents, it is not authentication. Only
+  enable intercom on lines whose PBX you trust to set caller ID and `Alert-Info` itself.
+- **Opt-in at two levels.** The line must be set to Intercom mode (Account settings) and the user must allow it
+  (Settings > Intercom: all, only listed numbers/contacts, or nobody; default nobody). Per-contact auto-answer is separate.
+- **Defaults are safe.** A chime plays first, the microphone starts muted (Unmute is prominent, and "open" mode shows a
+  warning), and the call ends after a maximum duration (default 60 s).
+- **Never** auto-answered while another call is up, with Do Not Disturb or quiet hours on, or when the caller is blocked.
+  Such calls just ring (or are silenced) like any other.
+- Only the `Alert-Info` and `Call-Info` values the dialplan filtered to a safe charset reach the browser, and only on
+  lines whose Alert-Info mode is not off.
+- **Paging buttons** place an ordinary outbound call through the line's own outbound context and the dial policy; the
+  microphone is live only while the button is held.
+
 ## Releases and scanning
 
 | Tag | Built from |

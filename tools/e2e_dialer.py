@@ -74,7 +74,7 @@ def checks(browser, alice, bob, h) -> None:
         num.fill("")
         num.fill("+115551234567")
         alice.get_by_role("button", name="Call", exact=True).click()
-        sheet = alice.get_by_role("alertdialog", name="Check this number")
+        sheet = alice.get_by_role("alertdialog", name="Dialling warning")
         expect(sheet).to_be_visible(timeout=4000)
         check("+11… shows the doubled country code warning", "country code" in sheet.inner_text())
         sheet.get_by_role("button", name="Fix").click()
@@ -100,7 +100,7 @@ def checks(browser, alice, bob, h) -> None:
     try:
         alice.context.grant_permissions(["clipboard-read", "clipboard-write"])
         alice.evaluate("navigator.clipboard.writeText('+1 (555) 987-6543')")
-        alice.get_by_role("button", name="Paste number").click()
+        alice.get_by_role("button", name="Paste from clipboard").click()
         expect(num).to_have_value("+1 (555) 987-6543", timeout=3000)
         check("Paste chip fills the clipboard number", True)
         num.fill("")

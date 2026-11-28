@@ -69,6 +69,9 @@ sits in the middle instead:
 - **Notifications.** Calls show a system notification when DialDeck is in the background. If none of your devices is online, DialDeck sends a push and keeps the caller ringing for up to 30 s while your phone wakes up. On iPhone, add DialDeck to the Home Screen first; push needs a trusted HTTPS certificate.
 - **Built-in echo test.** Dial `*7979` from any account: DialDeck answers and echoes your voice back locally (nothing goes to your PBX), so you can test browser audio independently of the PBX. The code was picked to avoid clashing with PBX feature codes such as `*43`.
 - **Favorites** on the phone screen (tap to call), synced across your devices. **Ring sounds** for North America, UK, Europe, Australia/NZ or Japan.
+- **Faster dialling.** The number is formatted as you type (the raw digits are dialled), with caret editing, a paste chip, warnings for doubled country codes, and **speed dial** on long-press of keys 2 to 9. See [Speed dial, ringing and paging](docs/calls.md).
+- **Better incoming calls.** Slide to answer, escalating ring, vibrate/flash/silent modes, speak the caller's name, "Send to voicemail" (486) or "Remind me" (push to call back), and a toast when you are on another tab.
+- **Intercom and paging.** Distinctive rings from `Alert-Info`, opt-in intercom auto-answer (muted, chime first, never during a call), hide-my-number per call, and press-and-hold page buttons for a PBX paging group. Read the [risks](docs/security.md#intercom-and-auto-answer) before enabling auto-answer.
 - **One container** for Docker or Kubernetes. Runs as non-root and stores its data in SQLite.
 
 ## Quick start
@@ -198,7 +201,7 @@ Only tested against an Asterisk "PBX" so far. Real providers and FreePBX/3CX are
 
 ## Docs
 
-[Architecture](docs/architecture.md) · [Deployment, HTTPS & no-audio troubleshooting](docs/deployment.md) · [Privacy](PRIVACY.md) · [Security, SSO & backups](docs/security.md) · [Roadmap](docs/roadmap.md) · [Development](CLAUDE.md)
+[Architecture](docs/architecture.md) · [Deployment, HTTPS & no-audio troubleshooting](docs/deployment.md) · [Privacy](PRIVACY.md) · [Speed dial, ringing & paging](docs/calls.md) · [Security, SSO & backups](docs/security.md) · [Roadmap](docs/roadmap.md) · [Development](CLAUDE.md)
 
 ## License
 

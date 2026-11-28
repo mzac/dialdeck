@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { buttonsFor, keyOf, pagePress, pageRelease, usePageSession, usePaging } from "../lib/paging";
 import { useT } from "../lib/i18n";
 import { useApp } from "../store";
@@ -34,7 +35,7 @@ export default function PageButtonsStrip({ compact = false }: { compact?: boolea
   const t = useT();
   const profileId = useApp((s) => s.activeProfileId);
   const loaded = usePaging((s) => s.loaded);
-  const buttons = usePaging((s) => buttonsFor(s, profileId));
+  const buttons = usePaging(useShallow((s) => buttonsFor(s, profileId)));
   useEffect(() => {
     void usePaging.getState().load().catch(() => {});
   }, []);

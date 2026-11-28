@@ -1,8 +1,8 @@
 import { type ReactNode, useId } from "react";
-import { useT } from "../../lib/i18n";
+import { type MessageKey, useT } from "../../lib/i18n";
 import { RING_MODES, type RingMode, setRingStyle, useRingStyle } from "../../lib/ringStyle";
 
-const MODE_KEY: Record<RingMode, string> = {
+const MODE_KEY: Record<RingMode, MessageKey> = {
   ring: "ringing.modeRing",
   vibrate: "ringing.modeVibrate",
   silent: "ringing.modeSilent",
@@ -21,6 +21,7 @@ function Toggle({ label, help, on, onChange }: { label: string; help: string; on
         id={id}
         type="checkbox"
         role="switch"
+        aria-checked={on}
         className="h-6 w-6 shrink-0 accent-[var(--color-accent)]"
         checked={on}
         onChange={(e) => onChange(e.target.checked)}

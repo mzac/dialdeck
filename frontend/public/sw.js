@@ -154,6 +154,19 @@ self.addEventListener("push", (e) => {
         data: { url: rel("#settings") },
       }),
     );
+  } else if (d.type === "reminder") {
+    // I2 "Remind me": call this number back. Own tag so it never replaces a ringing call; the click opens ?dial=<n>.
+    e.waitUntil(
+      self.registration.showNotification(d.title || "Call back", {
+        body: d.body || "",
+        tag: "dialdeck-reminder",
+        renotify: true,
+        requireInteraction: false,
+        icon: rel("icon-192.png"),
+        badge: rel("icon-192.png"),
+        data: { url: rel(d.url || "") },
+      }),
+    );
   } else if (d.type === "call-ended") {
     // Answered elsewhere / declined: replace the sticky ringing notification (same tag) with a short, quiet one.
     // Browsers expect every push to show something, so this is not a silent push; it clears itself.
