@@ -1,7 +1,7 @@
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .auth import COOKIE_NAME, read_token, token_via
+from .auth import COOKIE_NAME, read_token, session_valid, token_sid, token_via
 from .database import get_db
 from .models import User
 from .sso import proxy_header_active, proxy_user, request_from_trusted_proxy
@@ -15,6 +15,9 @@ async def user_from_cookie(token: str | None, db: AsyncSession) -> User | None:
         return None
     user = await db.get(User, parsed[0])
     if not user or user.is_disabled or user.token_version != parsed[1]:
+        return None
+    sid = token_sid(token)  # tokens from before device sessions have none and stay valid until they expire
+    if sid and not await session_valid(sid, user.id):
         return None
     return user
 

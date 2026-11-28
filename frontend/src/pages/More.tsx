@@ -12,6 +12,7 @@ import { getRegion, getRingVolume, previewRingback, REGIONS, type Region, setRin
 import { useApp } from "../store";
 import TotpSetup from "../components/TotpSetup";
 import ChangePassword from "./ChangePassword";
+import Devices from "./Devices";
 
 export default function More() {
   const { user, theme, setTheme, setPage, logout } = useApp();
@@ -47,6 +48,7 @@ export default function More() {
       </section>
 
       <AccountSecurity />
+      <Devices />
       {user?.role === "admin" && <Backup />}
       <Notifications />
       <RingtoneSection />

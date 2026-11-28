@@ -21,6 +21,7 @@ from . import (
 from .api import (
     admin,
     auth,
+    devices,
     dialrules,
     contacts,
     favorites,
@@ -125,6 +126,7 @@ app.include_router(profiles.admin_router)
 app.include_router(profiles.status_router)
 app.include_router(phone.router)
 app.include_router(push.router)
+app.include_router(devices.router)
 app.include_router(favorites.router)
 app.include_router(contacts.router)
 app.include_router(history.router)

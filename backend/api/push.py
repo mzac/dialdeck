@@ -1,13 +1,15 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import push
 from ..database import get_db
+from ..auth import current_sid
 from ..deps import current_user
 from ..config import ASTERISK_ENABLED
 from ..models import PushSubscription, SipProfile, User
+from ..models_sessions import PushHealth, UserSession
 
 router = APIRouter(prefix="/api/push", tags=["push"])
 
@@ -32,7 +34,9 @@ async def key(_: User = Depends(current_user)):
 
 
 @router.post("/subscribe")
-async def subscribe(body: SubscriptionIn, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+async def subscribe(
+    body: SubscriptionIn, request: Request, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)
+):
     try:  # reject garbage keys now rather than at the first incoming call
         push.encrypt(b"x", body.keys.p256dh, body.keys.auth)
     except Exception:  # noqa: BLE001
@@ -42,6 +46,20 @@ async def subscribe(body: SubscriptionIn, user: User = Depends(current_user), db
         sub = PushSubscription(endpoint=body.endpoint)
         db.add(sub)
     sub.user_id, sub.p256dh, sub.auth = user.id, body.keys.p256dh, body.keys.auth
+    await db.flush()
+    # Bind it to this device's session (so Devices shows its health and signing the device out removes it).
+    sid = current_sid(request)
+    session = await db.get(UserSession, sid) if sid else None
+    if session and (session.user_id != user.id or session.revoked):
+        session = None
+    health = await db.get(PushHealth, sub.id)
+    if health is None:
+        health = PushHealth(subscription_id=sub.id, fail_count=0)
+        db.add(health)
+    health.session_id = session.id if session else None
+    health.fail_count, health.failing_since, health.last_error = 0, None, ""
+    if session:
+        session.push_expired_at = None
     await db.commit()
     return {"ok": True}
 
