@@ -42,6 +42,8 @@ Browser ──HTTPS + WebSocket──▶ [ DialDeck container ] ──plain SIP/
 - **Phone-first UI.** Big dial pad, full-screen incoming calls, hold, mute, keypad (DTMF), recents, dark/light, and "Add to Home Screen".
 - **Phone habits work.** Tap call on an empty number to bring back the last one. Dial `*3001#12345#*` and press call for a diagnostics screen (connection, live call stats, mic test, event log).
 - **Same account on several devices.** Phone and laptop both ring, and whichever you answer on wins.
+- **Notifications.** Calls show a system notification when DialDeck is in the background. If none of your devices is online, DialDeck sends a push and keeps the caller ringing for up to 30 s while your phone wakes up. On iPhone, add DialDeck to the Home Screen first; push needs a trusted HTTPS certificate.
+- **Favorites** on the phone screen (tap to call), synced across your devices. **Ring sounds** for North America, UK, Europe, Australia/NZ or Japan.
 - **One container** for Docker or Kubernetes. Runs as non-root and stores its data in SQLite.
 
 ## Quick start
@@ -107,6 +109,7 @@ Everything is optional.
 | `TURN_URL` / `TURN_USERNAME` / `TURN_PASSWORD` | — | A TURN server for browsers on restrictive networks |
 | `SIP_PORT` | `5060` | SIP port toward your PBX. Publish it 1:1 (`-p 5060:5060/udp`), or change both if 5060 is taken |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | Reverse proxy IP(s) whose `X-Forwarded-For` is trusted (comma-separated) |
+| `VAPID_SUBJECT` | project URL | Contact (`mailto:` or `https:`) sent to push services |
 | `LOG_LEVEL` | `INFO` | `DEBUG` also logs every Asterisk call step |
 
 ## What's tested
@@ -134,7 +137,7 @@ Only tested against an Asterisk "PBX" so far. Real providers and FreePBX/3CX are
 ## Limits (by design, for now)
 
 - Audio only. No video, voicemail, recording, transfers or conferencing. DialDeck is a phone, not a PBX.
-- Incoming calls ring only while DialDeck is open in a tab (no push notifications). Missed calls aren't stored as voicemail.
+- Push wakes a phone with a notification, not a full-screen native call screen (that needs a native app). Missed calls aren't stored as voicemail.
 - Upstream transport is UDP or TCP. TLS/SRTP to the PBX is planned.
 - Recents are kept per device in the browser.
 

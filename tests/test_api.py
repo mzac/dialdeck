@@ -223,3 +223,19 @@ async def test_cannot_remove_last_admin(admin):
 
 async def test_config_key_is_from_env():
     assert config.secret_key() == b"test-secret-key-not-for-production"
+
+
+async def test_favorites_are_private_and_validated(make_user):
+    alice = await make_user("alice")
+    bob = await make_user("bob")
+    r = await alice.post("/api/favorites", json={"name": "Mum", "number": "(555) 123-4567"})
+    assert r.status_code == 201 and r.json()["number"] == "5551234567"
+    fid = r.json()["id"]
+    assert [f["name"] for f in (await alice.get("/api/favorites")).json()] == ["Mum"]
+    assert (await bob.get("/api/favorites")).json() == []
+    assert (await bob.delete(f"/api/favorites/{fid}")).status_code == 404
+    assert (await bob.put(f"/api/favorites/{fid}", json={"name": "x", "number": "1"})).status_code == 404
+    assert (await alice.post("/api/favorites", json={"name": "Bad", "number": "12&PJSIP/9"})).status_code == 422
+    r = await alice.put(f"/api/favorites/{fid}", json={"name": "Mom", "number": "600"})
+    assert r.json() == {"id": fid, "name": "Mom", "number": "600"}
+    assert (await alice.delete(f"/api/favorites/{fid}")).status_code == 204

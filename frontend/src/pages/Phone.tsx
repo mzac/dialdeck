@@ -1,6 +1,7 @@
 import { Delete, Grid3x3, MicOff, Pause, Phone, PhoneOff, Play, Mic } from "lucide-react";
 import { useEffect, useState } from "react";
 import Dialpad from "../components/Dialpad";
+import FavoritesStrip, { FavoriteStar } from "../components/FavoritesStrip";
 import { type Call, phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
 
@@ -83,7 +84,9 @@ function Dialer() {
 
       {regError && <p className="mb-2 rounded-xl bg-danger/10 px-3 py-2 text-center text-sm text-danger">{regError}</p>}
 
-      <div className="flex min-h-[4.5rem] flex-1 items-center justify-center">
+      <FavoritesStrip />
+
+      <div className="relative flex min-h-[4.5rem] flex-1 items-center justify-center">
         <input
           aria-label="Number"
           type="tel"
@@ -92,8 +95,9 @@ function Dialer() {
           value={number}
           onChange={(e) => setNumber(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && canCall && onCall()}
-          className="w-full bg-transparent text-center text-[clamp(1.6rem,8vw,2.4rem)] font-light tracking-wide outline-none placeholder:text-muted/60 placeholder:text-xl"
+          className="w-full bg-transparent px-10 text-center text-[clamp(1.6rem,8vw,2.4rem)] font-light tracking-wide outline-none placeholder:text-muted/60 placeholder:text-xl"
         />
+        {number && number !== DIAG_CODE && <FavoriteStar number={number} className="absolute right-0" />}
       </div>
 
       <Dialpad onKey={(k) => setNumber((n) => n + k)} />

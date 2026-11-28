@@ -1,5 +1,8 @@
-import { Activity, ChevronRight, KeyRound, LogOut, Monitor, Moon, Sun, Users as UsersIcon } from "lucide-react";
-import { useState } from "react";
+import { Activity, Bell, ChevronRight, KeyRound, LogOut, Monitor, Moon, Play, Sun, Users as UsersIcon } from "lucide-react";
+import { useEffect, useState } from "react";
+import { api } from "../api";
+import { disablePush, enablePush, pushEnabled, pushSupport } from "../lib/push";
+import { getRegion, previewRingback, REGIONS, type Region, setRegion } from "../phone/tones";
 import { useApp } from "../store";
 import ChangePassword from "./ChangePassword";
 
@@ -35,6 +38,9 @@ export default function More() {
         {user?.role === "admin" && <Row icon={UsersIcon} label="Users" onClick={() => setPage("users")} />}
       </section>
 
+      <Notifications />
+      <RingSounds />
+
       <section className="card p-4">
         <div className="label">Theme</div>
         <div className="grid grid-cols-3 gap-2">
@@ -69,5 +75,97 @@ function Row({ icon: Icon, label, onClick }: { icon: typeof KeyRound; label: str
       <span className="flex-1">{label}</span>
       <ChevronRight size={18} className="text-muted" />
     </button>
+  );
+}
+
+function Notifications() {
+  const support = pushSupport();
+  const [on, setOn] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  useEffect(() => {
+    void pushEnabled().then(setOn);
+  }, []);
+
+  async function toggle() {
+    setBusy(true);
+    setMsg("");
+    try {
+      if (on) await disablePush();
+      else await enablePush();
+      setOn(await pushEnabled());
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card space-y-3 p-4">
+      <div className="flex items-center gap-2">
+        <Bell size={18} className="text-muted" />
+        <span className="flex-1 font-medium">Incoming call notifications</span>
+        {support === "ok" && (
+          <button className={`btn min-h-9 px-3 text-sm ${on ? "bg-surface-2" : "bg-accent text-accent-fg"}`} disabled={busy} onClick={toggle}>
+            {on ? "Turn off" : "Turn on"}
+          </button>
+        )}
+      </div>
+      <p className="text-xs text-muted">
+        {support === "ok" && "Get notified about calls when DialDeck is in the background or closed. Tap the notification to answer."}
+        {support === "ios-install" && "On iPhone/iPad, first add DialDeck to your Home Screen (Share → Add to Home Screen), open it from there, then turn this on."}
+        {support === "insecure" && "Needs HTTPS with a trusted certificate."}
+        {support === "unsupported" && "This browser doesn't support notifications."}
+      </p>
+      {on && (
+        <button
+          className="text-sm font-medium text-accent"
+          onClick={() =>
+            api
+              .post<{ delivered: number }>("/api/push/test")
+              .then((r) => setMsg(`Sent to ${r.delivered} device(s).`))
+              .catch((e) => setMsg(e.message))
+          }
+        >
+          Send a test notification
+        </button>
+      )}
+      {msg && <p className="text-sm text-muted">{msg}</p>}
+    </section>
+  );
+}
+
+function RingSounds() {
+  const [region, setR] = useState<Region>(getRegion());
+  return (
+    <section className="card space-y-2 p-4">
+      <label className="label" htmlFor="region">
+        Ring sounds
+      </label>
+      <div className="flex gap-2">
+        <select
+          id="region"
+          className="input"
+          value={region}
+          onChange={(e) => {
+            const r = e.target.value as Region;
+            setRegion(r);
+            setR(r);
+            previewRingback(r);
+          }}
+        >
+          {(Object.keys(REGIONS) as Region[]).map((r) => (
+            <option key={r} value={r}>
+              {REGIONS[r].label}
+            </option>
+          ))}
+        </select>
+        <button className="btn-ghost shrink-0" aria-label="Preview ring sound" onClick={() => previewRingback(region)}>
+          <Play size={18} />
+        </button>
+      </div>
+      <p className="text-xs text-muted">The ringing you hear while calling, and the ring for incoming calls. Saved on this device.</p>
+    </section>
   );
 }

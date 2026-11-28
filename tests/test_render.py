@@ -180,3 +180,10 @@ def test_base_config_runtime_values():
     assert "bindport = 8099" in files["http.conf"]
     assert "bindaddr = 127.0.0.1" in files["http.conf"] and "bindaddr = 127.0.0.1" in files["manager.conf"]
     assert "#include pjsip_profiles.conf" in files["pjsip.conf"]
+
+
+def test_inbound_waits_for_a_device_and_announces_it():
+    ctx = contexts(render_profiles([conf(4)])["extensions_profiles.conf"])["p4-in"]
+    assert "UserEvent(DialDeckIncomingOffline,Profile: 4," in ctx
+    assert "Ringing()" in ctx and "Wait(1)" in ctx
+    assert "PJSIP_DIAL_CONTACTS(p4-web)" in ctx and "p1-" not in ctx

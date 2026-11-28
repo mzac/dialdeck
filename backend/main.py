@@ -7,7 +7,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
 
 from . import config, database
-from .api import auth, phone, profiles, users
+from .api import auth, favorites, phone, profiles, push, users
 from .asterisk.manager import asterisk
 from .auth import hash_password
 from .models import User
@@ -42,6 +42,9 @@ async def lifespan(app: FastAPI):
     await database.create_all()
     await ensure_admin()
     if config.ASTERISK_ENABLED:
+        from .push import notify_incoming
+
+        asterisk.on_incoming_offline = notify_incoming
         async with database.SessionLocal() as db:
             await asterisk.start(await active_confs(db))
     yield
@@ -56,6 +59,8 @@ app.include_router(profiles.router)
 app.include_router(profiles.admin_router)
 app.include_router(profiles.status_router)
 app.include_router(phone.router)
+app.include_router(push.router)
+app.include_router(favorites.router)
 
 
 @app.middleware("http")
@@ -88,5 +93,7 @@ if (config.STATIC_DIR / "index.html").exists():
             return JSONResponse({"detail": "Not found"}, status_code=404)
         f = (config.STATIC_DIR / path).resolve()
         if path and f.is_file() and config.STATIC_DIR.resolve() in f.parents:
-            return FileResponse(f)
+            # the service worker must never be cached, or updates never reach phones
+            headers = {"Cache-Control": "no-cache"} if path in ("sw.js", "manifest.webmanifest") else None
+            return FileResponse(f, headers=headers)
         return FileResponse(config.STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})

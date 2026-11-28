@@ -15,6 +15,7 @@ import {
 } from "sip.js";
 import { create } from "zustand";
 import { api, type WebRtcSession } from "../api";
+import { closeCallNotifications, showCallNotification } from "../lib/push";
 import { startRingback, startRingtone, stopTones, unlockAudio } from "./tones";
 
 export type RegState = "off" | "connecting" | "registered" | "failed";
@@ -294,6 +295,10 @@ class PhoneEngine {
       state: "incoming",
     });
     startRingtone();
+    if (document.visibilityState !== "visible") {
+      const c = usePhone.getState().call;
+      void showCallNotification(c?.remoteName || c?.remote || "Incoming call", `Incoming call${c?.remoteName ? ` · ${c.remote}` : ""}. Tap to answer`);
+    }
   }
 
   async answer() {
@@ -329,6 +334,7 @@ class PhoneEngine {
     this.session = s;
     set({ call: { ...call, startedAt: null, muted: false, held: false } });
     s.stateChange.addListener((state) => {
+      if (state === SessionState.Established || state === SessionState.Terminated) void closeCallNotifications();
       if (state === SessionState.Established) {
         stopTones();
         this.attachAudio(s);

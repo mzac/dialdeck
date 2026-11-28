@@ -190,6 +190,22 @@ def main() -> int:
         alice.get_by_role("button", name="Call", exact=True).click()
         check("call button on empty number recalls last number", alice.get_by_label("Number").input_value() == "600")
 
+        # favorites: star a typed number, then call it from the strip on the phone screen
+        alice.once("dialog", lambda d: d.accept("Echo test"))
+        alice.get_by_label("Number").fill("600")
+        alice.get_by_role("button", name="Add to favorites").click()
+        expect(alice.get_by_role("button", name="Call Echo test")).to_be_visible(timeout=5000)
+        alice.get_by_label("Number").fill("")
+        shot(alice, "06b-favorites-strip")
+        alice.get_by_role("button", name="Call Echo test").click()
+        try:
+            expect(alice.get_by_role("button", name="Hang up")).to_be_visible(timeout=5000)
+            check("favorite shown on phone screen and calls on tap", wait_media(alice, 2).get("bytesReceived", 0) > 0)
+            alice.get_by_role("button", name="Hang up").click()
+            expect(alice.get_by_label("Number")).to_be_visible(timeout=5000)
+        except AssertionError as e:
+            check("favorite shown on phone screen and calls on tap", False, str(e).splitlines()[0])
+
         # field-test style diagnostics code
         alice.get_by_label("Number").fill("*3001#12345#*")
         alice.get_by_role("button", name="Call", exact=True).click()
@@ -316,6 +332,26 @@ def main() -> int:
             check("multi-device ringing", False, str(e).splitlines()[0])
         alice2.context.close()
         alice.get_by_role("button", name="Phone").click()
+
+        # ---- 6c. callee offline: the call keeps ringing until their phone comes online --------
+        bob.context.close()
+        time.sleep(2)
+        alice.get_by_label("Number").fill("1002")
+        alice.get_by_role("button", name="Call", exact=True).click()
+        time.sleep(4)  # bob is "asleep"; Asterisk holds the call and announces it (push)
+        bob = new_page(browser)
+        login(bob, "bob", "bob-temp-1")
+        try:
+            expect(bob.get_by_role("dialog", name="Incoming call")).to_be_visible(timeout=20000)
+            check("call to an offline user rings once their device comes online", True)
+            bob.get_by_role("button", name="Answer").click()
+            time.sleep(2)
+            bob.get_by_role("button", name="Hang up").click()
+        except AssertionError as e:
+            check("call to an offline user rings once their device comes online", False, str(e).splitlines()[0])
+        logs = subprocess.run(["docker", "logs", "--since", "60s", DD], capture_output=True, text=True)
+        check("app notified of the offline call (push hook)", "while offline: pushed to" in logs.stdout + logs.stderr)
+        expect(alice.get_by_label("Number")).to_be_visible(timeout=10000)
 
         # ---- 7. inbound call from the PBX side (e.g. someone calling the extension) ---------------------
         pbx("channel originate PJSIP/1001 application Milliwatt")

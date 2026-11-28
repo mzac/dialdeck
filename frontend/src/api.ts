@@ -83,3 +83,5 @@ export type WebRtcSession = {
   display_name: string;
   ice_servers: RTCIceServer[];
 };
+
+export type Favorite = { id: number; name: string; number: string };

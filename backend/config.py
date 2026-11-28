@@ -47,6 +47,9 @@ TURN_URL = os.getenv("TURN_URL", "").strip()
 TURN_USERNAME = os.getenv("TURN_USERNAME", "")
 TURN_PASSWORD = os.getenv("TURN_PASSWORD", "")
 
+# Contact for push services (VAPID "sub" claim): a mailto: or https: URL
+VAPID_SUBJECT = os.getenv("VAPID_SUBJECT", "https://github.com/mzac/dialdeck")
+
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
 
 

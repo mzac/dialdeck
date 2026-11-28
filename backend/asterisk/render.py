@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 BROWSER_DOMAIN = "dialdeck"
+WAKE_SECONDS = 30  # how long an incoming call waits for a pushed phone to come online
 TEMPLATES = Path(__file__).parent / "templates"
 
 
@@ -170,10 +171,20 @@ def render_profile_dialplan(p: ProfileConf) -> str:
 [{n['in']}]
 {specials}exten => {pattern},1,NoOp(DialDeck profile {p.id}: inbound from ${{CALLERID(all)}})
  same => n,Set(TARGETS=${{PJSIP_DIAL_CONTACTS({n['web']})}})
- same => n,GotoIf($["${{TARGETS}}"=""]?offline)
- same => n,Dial(${{TARGETS}},45)
+ same => n,GotoIf($["${{TARGETS}}"!=""]?dial)
+ ; No browser online: tell the app (it pushes a notification), keep the caller ringing
+ ; and wait up to {WAKE_SECONDS}s for a device to wake up and register.
+ same => n,UserEvent(DialDeckIncomingOffline,Profile: {p.id},CallerNum: ${{CALLERID(num)}},CallerName: ${{CALLERID(name)}})
+ same => n,Ringing()
+ same => n,Set(WAITED=0)
+ same => n(wait),Wait(1)
+ same => n,Set(TARGETS=${{PJSIP_DIAL_CONTACTS({n['web']})}})
+ same => n,GotoIf($["${{TARGETS}}"!=""]?dial)
+ same => n,Set(WAITED=$[${{WAITED}} + 1])
+ same => n,GotoIf($[${{WAITED}} < {WAKE_SECONDS}]?wait)
+ same => n,Hangup(20)
+ same => n(dial),Dial(${{TARGETS}},45)
  same => n,Hangup()
- same => n(offline),Hangup(20)
 """
 
 

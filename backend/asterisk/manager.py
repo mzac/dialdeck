@@ -71,6 +71,8 @@ class AsteriskManager:
         self._lock = asyncio.Lock()  # serialise config writes + reloads
         self._stopping = False
         self.last_error: str = ""
+        self.on_incoming_offline = None  # async (profile_id, caller_num, caller_name) -> None
+        self._events_task: asyncio.Task | None = None
 
     # ---- files ---------------------------------------------------------------------
 
@@ -108,6 +110,24 @@ class AsteriskManager:
     async def start(self, profiles: list[ProfileConf]) -> None:
         self.prepare(profiles)
         self._task = asyncio.create_task(self._supervise())
+        self._events_task = asyncio.create_task(self._listen())
+
+    async def _listen(self) -> None:
+        """Long-lived AMI connection for dialplan UserEvents (incoming call while offline → push)."""
+        while not self._stopping:
+            try:
+                async for ev in ami.events(self.ami_secret):
+                    if ev.get("UserEvent") == "DialDeckIncomingOffline" and self.on_incoming_offline:
+                        try:
+                            pid = int(ev.get("Profile", "0"))
+                        except ValueError:
+                            continue
+                        asyncio.create_task(
+                            self.on_incoming_offline(pid, ev.get("CallerNum", ""), ev.get("CallerName", ""))
+                        )
+            except (OSError, ami.AMIError, asyncio.IncompleteReadError):
+                pass
+            await asyncio.sleep(2)  # Asterisk starting/restarting
 
     async def _supervise(self) -> None:
         backoff = 1
@@ -144,8 +164,9 @@ class AsteriskManager:
                 await asyncio.wait_for(self.proc.wait(), 10)
             except TimeoutError:
                 self.proc.kill()
-        if self._task:
-            self._task.cancel()
+        for task in (self._task, self._events_task):
+            if task:
+                task.cancel()
 
     async def cli(self, command: str, timeout: float = 10) -> str:
         """Run an Asterisk CLI command through the local control socket."""

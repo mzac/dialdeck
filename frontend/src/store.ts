@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { api, type Profile, type Status, type User } from "./api";
+import { api, type Favorite, type Profile, type Status, type User } from "./api";
 
 export type Page = "phone" | "recents" | "profiles" | "more" | "users" | "status" | "diag";
 
@@ -30,6 +30,10 @@ type AppState = {
   page: Page;
   openNewProfile: boolean; // jump straight into the "add account" form
   profiles: Profile[];
+  favorites: Favorite[];
+  loadFavorites: () => Promise<void>;
+  addFavorite: (name: string, number: string) => Promise<void>;
+  removeFavorite: (id: number) => Promise<void>;
   status: Status | null;
   activeProfileId: number | null;
   theme: Theme;
@@ -48,6 +52,22 @@ export const useApp = create<AppState>((set, get) => ({
   page: "phone",
   openNewProfile: false,
   profiles: [],
+  favorites: [],
+  loadFavorites: async () => {
+    try {
+      set({ favorites: await api.get<Favorite[]>("/api/favorites") });
+    } catch {
+      /* ignore */
+    }
+  },
+  addFavorite: async (name, number) => {
+    await api.post("/api/favorites", { name, number });
+    await get().loadFavorites();
+  },
+  removeFavorite: async (id) => {
+    await api.del(`/api/favorites/${id}`);
+    await get().loadFavorites();
+  },
   status: null,
   activeProfileId: Number(safeGet("dialdeck.profile")) || null,
   theme: (safeGet("dialdeck.theme") as Theme) || "system",
@@ -95,6 +115,6 @@ export const useApp = create<AppState>((set, get) => ({
 
   logout: async () => {
     await api.post("/api/auth/logout").catch(() => {});
-    set({ user: null, profiles: [], status: null, page: "phone" });
+    set({ user: null, profiles: [], favorites: [], status: null, page: "phone" });
   },
 }));

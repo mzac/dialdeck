@@ -14,20 +14,32 @@ import Users from "./pages/Users";
 import { useApp } from "./store";
 
 export default function App() {
-  const { user, page, activeProfileId, loadMe, loadProfiles, loadStatus } = useApp();
+  const { user, page, activeProfileId, loadMe, loadProfiles, loadStatus, loadFavorites } = useApp();
   const ready = !!user && !user.must_change_password;
 
   useEffect(() => {
     void loadMe();
+    // Opened from a call notification: switch to the called account so the call reaches us.
+    const openFrom = (url: string) => {
+      const pid = Number(new URL(url, location.origin).searchParams.get("call"));
+      if (pid) useApp.getState().setActiveProfile(pid);
+      useApp.getState().setPage("phone");
+      history.replaceState(null, "", "/");
+    };
+    if (location.search.includes("call=")) openFrom(location.href);
+    const onMsg = (e: MessageEvent) => e.data?.type === "open" && openFrom(e.data.url);
+    navigator.serviceWorker?.addEventListener("message", onMsg);
+    return () => navigator.serviceWorker?.removeEventListener("message", onMsg);
   }, [loadMe]);
 
   useEffect(() => {
     if (!ready) return;
     void loadProfiles();
+    void loadFavorites();
     void loadStatus();
     const t = window.setInterval(loadStatus, 10000);
     return () => clearInterval(t);
-  }, [ready, loadProfiles, loadStatus]);
+  }, [ready, loadProfiles, loadStatus, loadFavorites]);
 
   // Keep the phone registered on the active profile, whatever page is showing.
   useEffect(() => {

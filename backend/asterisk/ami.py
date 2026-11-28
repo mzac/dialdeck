@@ -59,3 +59,20 @@ async def action(secret: str, name: str, event: str, timeout: float = 5) -> list
             writer.close()
 
     return await asyncio.wait_for(run(), timeout)
+
+
+async def events(secret: str):
+    """Yield AMI events (user class only) from a persistent connection until it drops."""
+    reader, writer = await asyncio.open_connection(HOST, config.ASTERISK_AMI_PORT)
+    try:
+        await reader.readline()  # banner
+        writer.write(_encode({"Action": "Login", "Username": USER, "Secret": secret, "Events": "user"}))
+        login = await _read_message(reader)
+        if login.get("Response") != "Success":
+            raise AMIError(login.get("Message", "login failed"))
+        while True:
+            msg = await _read_message(reader)
+            if "Event" in msg:
+                yield msg
+    finally:
+        writer.close()
