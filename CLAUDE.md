@@ -36,4 +36,5 @@ docker exec dialdeck-demo-dialdeck-1 ast -rx "pjsip show registrations"
 - Migrations: append a function to `MIGRATIONS` in `backend/migrations/` (use the `add_column` helper, keep it idempotent). Never edit or reorder old ones.
 - Settings: runtime-configurable values live in `backend/settings.py` `SPECS`; env wins and locks the field.
 - UI: mobile first. Use Tailwind theme tokens (`bg-surface-2`, `text-muted`, `accent`…) so both themes work. Test at 390px wide.
+- When adding or changing tests or CI jobs, update docs/testing.md.
 - Pin every dependency and image to an exact, current version. Dependabot groups updates weekly.
