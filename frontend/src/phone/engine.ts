@@ -17,6 +17,7 @@ import { create } from "zustand";
 import { transferSession } from "../components/TransferSheet";
 import { api, ApiError, type WebRtcSession } from "../api";
 import { getDevice, micConstraints, onDeviceChange, sinkTo } from "../lib/audioDevices";
+import { displayName } from "../lib/contacts";
 import { emitAuthLost } from "../lib/events";
 import { closeCallNotifications, showCallNotification } from "../lib/push";
 import { clearMediaSession, holdWake, releaseWake, setMediaSession } from "../lib/wake";
@@ -37,6 +38,7 @@ export type Call = {
   endReason?: string; // set when the call failed; the call screen stays up until dismissed
   profileId: number; // the account (line) this call is on
   line: string; // its label, e.g. "Office"
+  silenced?: boolean; // ringing stopped on this device only (other devices keep ringing)
 };
 
 export type Recent = {
@@ -466,7 +468,7 @@ class PhoneEngine {
       // Only one call at a time: tell the caller we're busy, but don't lose track of it.
       void inv.reject({ statusCode: 486 });
       this.addRecent({ ...missed, note: "Busy on another call" });
-      this.notify(`Missed call from ${remoteName || remote || "unknown"} while you were on a call`);
+      this.notify(`Missed call from ${displayName(remote, remoteName) || remote || "unknown"} while you were on a call`);
       return;
     }
     if (usePhone.getState().dnd) {
@@ -486,7 +488,8 @@ class PhoneEngine {
     startRingtone();
     if (document.visibilityState !== "visible") {
       const c = usePhone.getState().call;
-      void showCallNotification(c?.remoteName || c?.remote || "Incoming call", `Incoming call${c?.remoteName ? ` · ${c.remote}` : ""}. Tap to answer`);
+      const who = c ? displayName(c.remote, c.remoteName) : "";
+      void showCallNotification(who || c?.remote || "Incoming call", `Incoming call${who && c && who !== c.remote ? ` · ${c.remote}` : ""}. Tap to answer`);
     }
   }
 
@@ -501,6 +504,16 @@ class PhoneEngine {
         patchCall({ endReason: `Couldn't answer: ${micMessage(e)}` });
       }
     }
+  }
+
+  /** Stop the ringtone, vibration and notification on this device only. The call is not rejected: other devices keep
+   * ringing and it can still be answered or declined here. */
+  silence() {
+    if (usePhone.getState().call?.state !== "incoming") return;
+    stopTones();
+    void closeCallNotifications();
+    patchCall({ silenced: true });
+    logEvent("ringing silenced");
   }
 
   hangup() {
@@ -527,7 +540,7 @@ class PhoneEngine {
     this.localEnd = false;
     set({ call: { ...call, startedAt: null, muted: false, held: false, profileId, line: lineLabel(profileId) } });
     holdWake();
-    setMediaSession(call.remoteName || call.remote || "DialDeck call", { hangup: () => this.hangup(), mute: () => this.toggleMute() });
+    setMediaSession(displayName(call.remote, call.remoteName) || call.remote || "DialDeck call", { hangup: () => this.hangup(), mute: () => this.toggleMute() });
     s.stateChange.addListener((state) => {
       if (state === SessionState.Established || state === SessionState.Terminated) void closeCallNotifications();
       if (state === SessionState.Established) {

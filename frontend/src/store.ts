@@ -26,6 +26,19 @@ const safeSet = (k: string, v: string) => {
   }
 };
 
+const ORDER_KEY = "dialdeck.favorder";
+/** Fallback when the server can't store the order: sort by the order saved in this browser. */
+function applyLocalOrder(list: Favorite[]): Favorite[] {
+  try {
+    const ids: number[] = JSON.parse(safeGet(ORDER_KEY) || "[]");
+    if (!ids.length) return list;
+    const rank = (f: Favorite) => (ids.includes(f.id) ? ids.indexOf(f.id) : ids.length);
+    return [...list].sort((a, b) => rank(a) - rank(b));
+  } catch {
+    return list;
+  }
+}
+
 type Theme = "system" | "light" | "dark";
 
 export function applyTheme(theme: Theme) {
@@ -42,6 +55,8 @@ type AppState = {
   loadFavorites: () => Promise<void>;
   addFavorite: (name: string, number: string) => Promise<void>;
   removeFavorite: (id: number) => Promise<void>;
+  updateFavorite: (id: number, name: string, number: string) => Promise<void>;
+  moveFavorite: (id: number, delta: -1 | 1) => Promise<void>;
   authLost: boolean; // the login session expired; App signs out once any call in progress has ended
   dropSession: () => void;
   status: Status | null;
@@ -67,7 +82,7 @@ export const useApp = create<AppState>((set, get) => ({
   favorites: [],
   loadFavorites: async () => {
     try {
-      set({ favorites: await api.get<Favorite[]>("/api/favorites") });
+      set({ favorites: applyLocalOrder(await api.get<Favorite[]>("/api/favorites")) });
     } catch {
       /* ignore */
     }
@@ -79,6 +94,25 @@ export const useApp = create<AppState>((set, get) => ({
   removeFavorite: async (id) => {
     await api.del(`/api/favorites/${id}`);
     await get().loadFavorites();
+  },
+  updateFavorite: async (id, name, number) => {
+    await api.put(`/api/favorites/${id}`, { name, number });
+    await get().loadFavorites();
+  },
+  moveFavorite: async (id, delta) => {
+    const list = [...get().favorites];
+    const i = list.findIndex((f) => f.id === id);
+    const j = i + delta;
+    if (i < 0 || j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j]!, list[i]!];
+    set({ favorites: list });
+    const ids = list.map((f) => f.id);
+    try {
+      await api.put("/api/favorites/order", { ids });
+      safeSet(ORDER_KEY, "");
+    } catch {
+      safeSet(ORDER_KEY, JSON.stringify(ids)); // server has no reorder endpoint (yet): keep the order in this browser
+    }
   },
   status: null,
   activeProfileId: Number(safeGet("dialdeck.profile")) || null,

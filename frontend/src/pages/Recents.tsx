@@ -1,7 +1,9 @@
-import { Copy, MoreVertical, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronUp, Copy, MoreVertical, Pencil, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { api } from "../api";
+import { api, type Favorite } from "../api";
+import FavoriteSheet from "../components/FavoriteSheet";
 import { FavoriteStar, initials } from "../components/FavoritesStrip";
+import { displayName } from "../lib/contacts";
 import { phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
 
@@ -32,33 +34,75 @@ export default function Recents() {
 }
 
 function Favorites() {
-  const { favorites, addFavorite, removeFavorite } = useApp();
+  const { favorites, addFavorite, removeFavorite, updateFavorite, moveFavorite } = useApp();
   const reg = usePhone((s) => s.reg);
   const [name, setName] = useState("");
   const [number, setNumber] = useState("");
   const [error, setError] = useState("");
+  const [editing, setEditing] = useState<Favorite | null>(null);
+  const [confirming, setConfirming] = useState<number | null>(null);
 
   return (
     <>
       {favorites.length === 0 && <p className="py-8 text-center text-muted">No favorites yet. Add one below, or tap ☆ on a recent call or a typed number.</p>}
       {favorites.length > 0 && (
         <ul className="card mb-4 divide-y divide-border overflow-hidden">
-          {favorites.map((f) => (
-            <li key={f.id} className="flex items-center gap-3 px-4 py-3">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent/15 text-sm font-semibold text-accent">{initials(f.name)}</span>
-              <div className="min-w-0 flex-1">
-                <div className="truncate font-medium">{f.name}</div>
-                <div className="truncate text-xs text-muted">{f.number}</div>
+          {favorites.map((f, i) => (
+            <li key={f.id}>
+              <div className="flex items-center gap-2 px-3 py-2">
+                <div className="flex flex-col">
+                  <button aria-label={`Move ${f.name} up`} disabled={i === 0} onClick={() => void moveFavorite(f.id, -1)} className="p-0.5 text-muted disabled:opacity-30">
+                    <ChevronUp size={16} />
+                  </button>
+                  <button aria-label={`Move ${f.name} down`} disabled={i === favorites.length - 1} onClick={() => void moveFavorite(f.id, 1)} className="p-0.5 text-muted disabled:opacity-30">
+                    <ChevronDown size={16} />
+                  </button>
+                </div>
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent/15 text-sm font-semibold text-accent">{initials(f.name)}</span>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-medium">{f.name}</div>
+                  <div className="truncate text-xs text-muted">{f.number}</div>
+                </div>
+                <button aria-label={`Call ${f.name}`} disabled={reg !== "registered"} onClick={() => void phone.dial(f.number)} className="p-2 text-ok disabled:opacity-40">
+                  <Phone size={20} />
+                </button>
+                <button aria-label={`Edit ${f.name}`} onClick={() => setEditing(f)} className="p-2 text-muted">
+                  <Pencil size={18} />
+                </button>
+                <button aria-label={`Remove ${f.name}`} onClick={() => setConfirming(confirming === f.id ? null : f.id)} className="p-2 text-muted">
+                  <Trash2 size={18} />
+                </button>
               </div>
-              <button aria-label={`Call ${f.name}`} disabled={reg !== "registered"} onClick={() => void phone.dial(f.number)} className="p-2 text-ok disabled:opacity-40">
-                <Phone size={20} />
-              </button>
-              <button aria-label={`Remove ${f.name}`} onClick={() => confirm(`Remove ${f.name} from favorites?`) && void removeFavorite(f.id)} className="p-2 text-muted">
-                <Trash2 size={18} />
-              </button>
+              {confirming === f.id && (
+                <div className="flex items-center gap-2 bg-surface-2 px-4 py-2 text-sm">
+                  <span className="flex-1">Remove {f.name} from favorites?</span>
+                  <button className="btn-ghost min-h-9 px-3" onClick={() => setConfirming(null)}>
+                    Keep
+                  </button>
+                  <button
+                    className="btn-danger min-h-9 px-3"
+                    onClick={() => {
+                      setConfirming(null);
+                      void removeFavorite(f.id);
+                    }}
+                  >
+                    Remove
+                  </button>
+                </div>
+              )}
             </li>
           ))}
         </ul>
+      )}
+      {editing && (
+        <FavoriteSheet
+          title="Edit favorite"
+          initialName={editing.name}
+          initialNumber={editing.number}
+          numberEditable
+          onSave={(n, num) => updateFavorite(editing.id, n, num)}
+          onClose={() => setEditing(null)}
+        />
       )}
       <form
         className="card space-y-3 p-4"
@@ -208,7 +252,7 @@ function RecentList() {
                     <Icon size={18} className={missed ? "shrink-0 text-danger" : "shrink-0 text-muted"} />
                     <div className="min-w-0 flex-1">
                       <div className={`truncate font-medium ${missed ? "text-danger" : ""}`}>
-                        {r.remote_name || r.remote_number || "Unknown"}
+                        {displayName(r.remote_number, r.remote_name) || r.remote_number || "Unknown"}
                         {g.calls.length > 1 && <span className="font-normal text-muted"> ({g.calls.length})</span>}
                       </div>
                       <div className="truncate text-xs text-muted">

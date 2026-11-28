@@ -2,6 +2,8 @@ import { Delete, Grid3x3, Mic, MicOff, Pause, Phone, PhoneForwarded, PhoneOff, P
 import TransferSheet from "../components/TransferSheet";
 import { useEffect, useRef, useState } from "react";
 import Dialpad from "../components/Dialpad";
+import DesktopPane from "../components/DesktopPane";
+import { displayName } from "../lib/contacts";
 import FavoritesStrip, { FavoriteStar } from "../components/FavoritesStrip";
 import { canCallNow, DIAG_CODE, lastDialled, pressCall, upstreamState, useDialer } from "../lib/dialer";
 import { useMicCheck } from "../lib/mic";
@@ -12,7 +14,16 @@ export { DIAG_CODE };
 
 export default function PhonePage() {
   const call = usePhone((s) => s.call);
-  return call && call.state !== "incoming" ? <InCall call={call} /> : <Dialer />;
+  if (call && call.state !== "incoming") return <InCall call={call} />;
+  // Desktop: dialer on the left, favorites + recent calls on the right. Phones just get the dialer.
+  return (
+    <div className="mx-auto h-full md:flex md:max-w-4xl md:gap-8 md:px-4">
+      <div className="h-full min-w-0 md:w-96 md:shrink-0">
+        <Dialer />
+      </div>
+      <DesktopPane />
+    </div>
+  );
 }
 
 function Banner({ tone = "danger", children }: { tone?: "danger" | "warn"; children: React.ReactNode }) {
@@ -232,6 +243,7 @@ function InCall({ call }: { call: Call }) {
   const { quality, noAudio } = useCallQuality(call);
   const failed = call.state === "ended" && !!call.endReason;
 
+  const name = displayName(call.remote, call.remoteName);
   const status =
     call.state === "ended"
       ? call.endReason || "Call ended"
@@ -240,15 +252,15 @@ function InCall({ call }: { call: Call }) {
         : call.state === "ringing"
           ? "Ringing…"
           : call.held
-            ? `On hold · ${timer}`
-            : timer;
+            ? "On hold"
+            : "";
   const dot = quality === "good" ? "bg-green-400" : quality === "fair" ? "bg-yellow-400" : "bg-red-400";
 
   return (
     <div className="flex h-full flex-col bg-gradient-to-b from-slate-800 to-slate-950 px-6 pt-8 pb-6 text-white">
       <div className="text-center">
-        <div className="truncate text-3xl font-light">{call.remoteName || call.remote}</div>
-        {call.remoteName && <div className="mt-1 text-white/60">{call.remote}</div>}
+        <div className="truncate text-3xl font-light">{name || call.remote}</div>
+        {name && name !== call.remote && <div className="mt-1 text-white/60">{call.remote}</div>}
         {multi && call.line && (
           <div className="mt-1 text-sm text-white/50">
             {call.direction === "in" ? "to" : "via"} {call.line}
@@ -256,7 +268,9 @@ function InCall({ call }: { call: Call }) {
         )}
         <div className={`mt-2 flex items-center justify-center gap-2 tabular-nums ${failed ? "text-red-300" : "text-white/70"}`}>
           {failed && <TriangleAlert size={16} />}
-          <span>{status}</span>
+          {/* State changes are announced; the ticking timer is not. */}
+          <span aria-live="polite">{status}{call.state === "active" && !call.held && <span className="sr-only">Connected</span>}</span>
+          {call.state === "active" && <span>{call.held ? ` · ${timer}` : timer}</span>}
           {quality && (
             <span
               role="img"
@@ -288,13 +302,13 @@ function InCall({ call }: { call: Call }) {
           />
         ) : (
           <div className="grid w-full max-w-[19rem] grid-cols-3 gap-6">
-            <Ctl label={call.muted ? "Unmute" : "Mute"} active={call.muted} onClick={() => phone.toggleMute()} disabled={call.state !== "active"}>
+            <Ctl label={call.muted ? "Unmute" : "Mute"} active={call.muted} toggle onClick={() => phone.toggleMute()} disabled={call.state !== "active"}>
               {call.muted ? <MicOff /> : <Mic />}
             </Ctl>
             <Ctl label="Keypad" onClick={() => setPad(true)} disabled={call.state !== "active"}>
               <Grid3x3 />
             </Ctl>
-            <Ctl label={call.held ? "Resume" : "Hold"} active={call.held} onClick={() => void phone.toggleHold()} disabled={call.state !== "active"}>
+            <Ctl label={call.held ? "Resume" : "Hold"} active={call.held} toggle onClick={() => void phone.toggleHold()} disabled={call.state !== "active"}>
               {call.held ? <Play /> : <Pause />}
             </Ctl>
             <span />
@@ -348,18 +362,20 @@ function InCall({ call }: { call: Call }) {
 function Ctl({
   label,
   active,
+  toggle,
   disabled,
   onClick,
   children,
 }: {
   label: string;
   active?: boolean;
+  toggle?: boolean;
   disabled?: boolean;
   onClick: () => void;
   children: React.ReactNode;
 }) {
   return (
-    <button onClick={onClick} disabled={disabled} className="flex flex-col items-center gap-2 disabled:opacity-40">
+    <button onClick={onClick} disabled={disabled} aria-pressed={toggle ? !!active : undefined} className="flex flex-col items-center gap-2 disabled:opacity-40">
       <span
         className={`flex aspect-square w-full max-w-[4.5rem] items-center justify-center rounded-full transition active:scale-95 ${active ? "bg-white text-slate-900" : "bg-white/15"}`}
       >
