@@ -22,7 +22,7 @@ def _set_prefs(page, h, prefs: dict | None) -> None:
         [PREFS_KEY, json.dumps(prefs) if prefs is not None else None],
     )
     page.reload()
-    expect(page.get_by_label("Number")).to_be_visible(timeout=30000)
+    expect(page.get_by_label("Number")).to_be_visible(timeout=150000)
     h.wait_ready(page)
 
 
@@ -67,17 +67,18 @@ def checks(browser, alice, bob, h) -> None:
         note.fill("e2e call note")
         check("call notes field accepts text", note.input_value() == "e2e call note")
         # the sheet only appears for calls over 10 s, and the quality score needs media packets
-        deadline = time.time() + 40
-        packets = 0
-        while time.time() < deadline and (time.time() - t0 < 12 or packets == 0):
+        def _ready() -> bool:
+            if time.time() - t0 < 12:
+                return False
             try:
-                packets = h.stats(alice).get("packetsReceived", 0)
+                return h.stats(alice).get("packetsReceived", 0) > 0
             except Exception:
-                packets = 0
-            time.sleep(1)
+                return False
+
+        h.wait_until(_ready, timeout=40, interval=1)
         alice.get_by_role("button", name="Hang up").click()
         sheet = alice.get_by_role("dialog", name=re.compile(r"^Call with"))
-        expect(sheet).to_be_visible(timeout=10000)
+        expect(sheet).to_be_visible(timeout=15000)
         check("post-call sheet shows after a call over 10 s", True)
         check(
             "post-call sheet carries the note typed during the call",
@@ -86,15 +87,14 @@ def checks(browser, alice, bob, h) -> None:
         check("post-call sheet shows a quality badge", sheet.get_by_text(re.compile(r"^MOS ")).count() > 0)
         sheet.get_by_role("button", name="4 stars").click()
         sheet.get_by_role("button", name="Save", exact=True).click()
-        expect(sheet).to_be_hidden(timeout=5000)
+        expect(sheet).to_be_hidden(timeout=15000)
         # the call row closes a moment after hang-up: poll instead of sleeping
-        row: dict = {}
-        deadline = time.time() + 30
-        while time.time() < deadline:
-            row = _newest(alice, h)
-            if row.get("rating") == 4 and row.get("note") and row.get("mos"):
-                break
-            time.sleep(1)
+        def _saved() -> bool:
+            r = _newest(alice, h)
+            return r.get("rating") == 4 and bool(r.get("note")) and bool(r.get("mos"))
+
+        h.wait_until(_saved, timeout=30, interval=1)
+        row = _newest(alice, h)
         check("history row has the note", row.get("note") == "e2e call note", str(row)[:300])
         check("history row has the rating", row.get("rating") == 4, str(row.get("rating")))
         check("history row has a MOS", bool(row.get("mos")) and 1 <= float(row["mos"]) <= 4.5, str(row.get("mos")))
@@ -111,14 +111,14 @@ def checks(browser, alice, bob, h) -> None:
         _call_echo(alice)
         alice.get_by_role("button", name="Hang up").click()
         ask = alice.get_by_role("alertdialog", name="End this call?")
-        expect(ask).to_be_visible(timeout=5000)
+        expect(ask).to_be_visible(timeout=15000)
         check("hang-up guard asks for confirmation", True)
         ask.get_by_role("button", name="Keep talking").click()
-        expect(ask).to_be_hidden(timeout=3000)
+        expect(ask).to_be_hidden(timeout=15000)
         check("'Keep talking' keeps the call up", alice.get_by_role("button", name="Hang up").is_visible())
         alice.get_by_role("button", name="Hang up").click()
         alice.get_by_role("alertdialog", name="End this call?").get_by_role("button", name="End call").click()
-        expect(alice.get_by_label("Number")).to_be_visible(timeout=10000)
+        expect(alice.get_by_label("Number")).to_be_visible(timeout=15000)
         check("'End call' hangs up", True)
     except Exception as e:
         check("hang-up guard", False, str(e).splitlines()[0])

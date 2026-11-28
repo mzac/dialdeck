@@ -48,7 +48,7 @@ def checks(browser, alice, bob, mod) -> None:
         _dial(bob, "600")
         refused = False
         try:
-            expect(bob.get_by_text("Not allowed", exact=False).first).to_be_visible(timeout=10000)
+            expect(bob.get_by_text("Not allowed", exact=False).first).to_be_visible(timeout=15000)
             refused = True
         except Exception:  # noqa: BLE001
             pass

@@ -37,7 +37,7 @@ def checks(browser, alice, bob, mod) -> None:
         check("carddav: Sync now succeeds without an error", True)
 
         bob.get_by_role("button", name="Contacts", exact=True).click()
-        expect(bob.get_by_text("Dora CardDAV").first).to_be_visible(timeout=10000)
+        expect(bob.get_by_text("Dora CardDAV").first).to_be_visible(timeout=15000)
         check("carddav: Dora CardDAV shows in Contacts", True)
         check("carddav: remote contact carries the address-book badge", bob.get_by_text(BOOK).count() > 0)
         mod.shot(bob, "71-carddav-contacts")

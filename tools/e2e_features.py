@@ -8,9 +8,11 @@ FeatureStrip on the phone screen and in the call screen.
 
 import re
 import subprocess
-import time
 
 from playwright.sync_api import expect
+
+
+_h = None  # the e2e module, set by checks(): wait_until lives there
 
 
 def _heard(h) -> list[str]:
@@ -19,12 +21,7 @@ def _heard(h) -> list[str]:
 
 
 def _wait(cond, timeout: float = 20.0, step: float = 0.5) -> bool:
-    end = time.time() + timeout
-    while time.time() < end:
-        if cond():
-            return True
-        time.sleep(step)
-    return cond()
+    return bool(_h.wait_until(cond, timeout=timeout, interval=step))
 
 
 def _hangup(page) -> None:
@@ -39,6 +36,8 @@ def _clear(h, page) -> None:
 
 
 def checks(browser, alice, bob, h) -> None:
+    global _h
+    _h = h
     check = h.check
     alice.get_by_role("button", name="Phone", exact=True).click()
     if alice.get_by_role("button", name="Hang up").count():

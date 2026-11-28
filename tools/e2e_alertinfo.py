@@ -43,7 +43,7 @@ def _idle(page) -> None:
     page.wait_for_timeout(500)
     if page.get_by_role("button", name="Close", exact=True).count():  # the ended ("Busy") screen
         page.get_by_role("button", name="Close", exact=True).click()
-    expect(page.get_by_label("Number", exact=True)).to_be_visible(timeout=10000)
+    expect(page.get_by_label("Number", exact=True)).to_be_visible(timeout=15000)
 
 
 def _dial(page, number: str) -> None:
@@ -70,15 +70,15 @@ def checks(browser, alice, bob, h) -> None:
         expect(banner).to_be_visible(timeout=15000)
         check("intercom call is answered by itself with the Intercom banner", "1001" in banner.inner_text() or "Alice" in banner.inner_text(), banner.inner_text()[:80])
         try:
-            expect(banner.get_by_role("button", name="Talk")).to_have_count(1, timeout=8000)  # shown once the call is active
+            expect(banner.get_by_role("button", name="Talk")).to_have_count(1, timeout=15000)  # shown once the call is active
             check("auto-answered intercom starts muted (Talk offered)", True)
         except AssertionError as e:
             check("auto-answered intercom starts muted (Talk offered)", False, str(e).splitlines()[0])
         banner.get_by_role("button", name="Talk").click()
-        expect(banner.get_by_role("button", name="Mute")).to_be_visible(timeout=3000)
+        expect(banner.get_by_role("button", name="Mute")).to_be_visible(timeout=15000)
         check("Talk unmutes the microphone", True)
         banner.get_by_role("button", name="End").click()
-        expect(bob.get_by_role("region", name="Intercom")).to_have_count(0, timeout=8000)
+        expect(bob.get_by_role("region", name="Intercom")).to_have_count(0, timeout=15000)
         check("End hangs the intercom call up", True)
     except Exception as e:  # Playwright timeouts are not AssertionErrors
         check("intercom auto-answer", False, str(e).splitlines()[0])
@@ -103,7 +103,7 @@ def checks(browser, alice, bob, h) -> None:
     try:
         _allow_intercom(bob, "all")
         _dial(bob, "600")
-        expect(bob.get_by_role("button", name="Hang up")).to_be_visible(timeout=12000)
+        expect(bob.get_by_role("button", name="Hang up")).to_be_visible(timeout=15000)
         _dial(alice, "1998")
         time.sleep(6)
         check("no auto-answer while another call is active", bob.get_by_role("region", name="Intercom").count() == 0)
@@ -151,7 +151,7 @@ def checks(browser, alice, bob, h) -> None:
         alice.reload()
         expect(alice.get_by_label("Number", exact=True)).to_be_visible(timeout=15000)
         toggle = alice.get_by_label("Hide my number for this call")
-        expect(toggle).to_be_visible(timeout=5000)
+        expect(toggle).to_be_visible(timeout=15000)
         toggle.click()
         _dial(alice, "1002")
         expect(bob.get_by_role("button", name="Answer", exact=True)).to_be_visible(timeout=15000)

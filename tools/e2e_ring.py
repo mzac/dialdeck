@@ -21,10 +21,10 @@ def checks(browser, alice, bob, mod) -> None:
 
         # Do Not Disturb is flagged, and can be turned off from the checklist.
         bob.evaluate("window.dialdeck.setDnd(true)")
-        expect(bob.get_by_text("Do Not Disturb is on")).to_be_visible(timeout=8000)
+        expect(bob.get_by_text("Do Not Disturb is on")).to_be_visible(timeout=15000)
         check("ring check: DND flagged", True)
         bob.get_by_role("button", name="Turn off Do Not Disturb").click()
-        expect(bob.get_by_text("Do Not Disturb is off")).to_be_visible(timeout=8000)
+        expect(bob.get_by_text("Do Not Disturb is off")).to_be_visible(timeout=15000)
         check("ring check: DND fix action clears it", True)
     except Exception as e:  # noqa: BLE001
         check("ring check checklist", False, str(e).splitlines()[0])

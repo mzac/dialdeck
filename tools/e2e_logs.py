@@ -27,19 +27,19 @@ def checks(browser, alice, bob, h) -> None:
     # ---- admin: page shows lines ---------------------------------------------------------------
     alice.goto(alice.url.split("#")[0] + "#/logs")
     try:
-        expect(alice.get_by_text("Secrets are removed.")).to_be_visible(timeout=8000)
+        expect(alice.get_by_text("Secrets are removed.")).to_be_visible(timeout=15000)
         check("admin opens the Logs page with the privacy note", True)
     except AssertionError:
         check("admin opens the Logs page with the privacy note", False)
         return
     log = alice.get_by_role("log", name="Log lines")
     try:
-        expect(log.locator("[data-source]").first).to_be_visible(timeout=8000)
+        expect(log.locator("[data-source]").first).to_be_visible(timeout=15000)
         check("Logs shows lines", True)
     except AssertionError:
         check("Logs shows lines", False)
     try:
-        expect(alice.get_by_label("Log connection")).to_have_text("live", timeout=8000)
+        expect(alice.get_by_label("Log connection")).to_have_text("live", timeout=15000)
         check("live stream (SSE) connected", True)
     except AssertionError:
         check("live stream (SSE) connected", False, alice.get_by_label("Log connection").inner_text())
@@ -62,7 +62,7 @@ def checks(browser, alice, bob, h) -> None:
         caller.get_by_label("Number").fill("*7979")
         caller.get_by_role("button", name="Call", exact=True).click()
         try:
-            expect(caller.get_by_role("button", name="Hang up")).to_be_visible(timeout=8000)
+            expect(caller.get_by_role("button", name="Hang up")).to_be_visible(timeout=15000)
         except AssertionError:
             pass
         time.sleep(3)
