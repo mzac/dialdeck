@@ -69,7 +69,7 @@ export default function Users() {
                 <button
                   className="btn-ghost min-h-9 px-3 text-sm"
                   onClick={() => {
-                    const pw = prompt(`New temporary password for ${u.username} (8+ characters). They'll be asked to change it.`);
+                    const pw = prompt(`New temporary password for ${u.username}. They'll be asked to change it.`);
                     if (pw) void act(() => api.patch(`/api/users/${u.id}`, { password: pw }));
                   }}
                 >
@@ -111,10 +111,9 @@ function AddUser({ onDone }: { onDone: () => void }) {
       <input className="input" placeholder="Username" autoCapitalize="none" value={username} onChange={(e) => setUsername(e.target.value)} required />
       <input
         className="input"
-        placeholder="Temporary password (8+)"
+        placeholder="Temporary password"
         type="password"
         autoComplete="new-password"
-        minLength={8}
         value={password}
         onChange={(e) => setPassword(e.target.value)}
         required

@@ -16,7 +16,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   const { page, setPage, profiles, activeProfileId } = useApp();
   const active = profiles.find((p) => p.id === activeProfileId);
   const inCall = usePhone((s) => !!s.call && s.call.state !== "ended");
-  const current = page === "users" || page === "status" ? "more" : page;
+  const current = page === "users" || page === "status" ? "more" : page === "diag" ? "phone" : page;
 
   return (
     <div className="flex h-full flex-col">

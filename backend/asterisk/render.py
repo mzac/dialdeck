@@ -43,6 +43,7 @@ class Runtime:
     ami_secret: str
     external_ip: str = ""
     local_ips: tuple[str, ...] = ()
+    local_nets: tuple[str, ...] = ()  # container subnets, e.g. "172.18.0.0/16"
     stun_host: str = ""
     http_port: int = 8088
     ami_port: int = 5038
@@ -68,7 +69,9 @@ def render_profile_pjsip(p: ProfileConf) -> str:
     n = endpoint_names(p.id)
     domain = p.domain or p.server_host
     auth_user = p.auth_username or p.username
-    server = _host_port(p.server_host, p.server_port)
+    server = esc(_host_port(p.server_host, p.server_port))
+    if p.transport == "tcp":
+        server += ";transport=tcp"  # added after escaping: this ';' is a real URI parameter
     transport = f"transport-{p.transport}"
     codecs = ",".join(p.codecs)
     callerid = f'"{esc(p.display_name)}" <{esc(p.username)}>' if p.display_name else f"<{esc(p.username)}>"
@@ -82,11 +85,14 @@ password={esc(p.password)}
 
 [{n['up']}]
 type=aor
-contact=sip:{esc(server)}
+contact=sip:{server}
 qualify_frequency=60
 
 [{n['up']}]
 type=endpoint
+; Inbound requests reach this endpoint only via the registration's line= parameter,
+; never by From-user, so nobody can pose as this user's PBX.
+identify_by=ip
 transport={transport}
 context={n['in']}
 disallow=all
@@ -106,7 +112,7 @@ send_rpid=yes
 type=registration
 transport={transport}
 outbound_auth={n['up']}
-server_uri=sip:{esc(server)}
+server_uri=sip:{server}
 client_uri=sip:{esc(p.username)}@{esc(domain)}
 contact_user={n['up']}
 expiration={p.expiry}
@@ -155,8 +161,11 @@ def render_profile_dialplan(p: ProfileConf) -> str:
     return f"""
 [{n['out']}]
 {specials}exten => {pattern},1,NoOp(DialDeck profile {p.id}: outbound to ${{EXTEN}})
- same => n,Dial(PJSIP/${{EXTEN}}@{n['up']},120)
+ same => n,Set(NUMBER=${{FILTER(0-9A-Za-z+*#,${{EXTEN}})}})
+ same => n,GotoIf($["${{NUMBER}}"!="${{EXTEN}}"]?bad)
+ same => n,Dial(PJSIP/${{NUMBER}}@{n['up']},120)
  same => n,Hangup()
+ same => n(bad),Hangup(21)
 
 [{n['in']}]
 {specials}exten => {pattern},1,NoOp(DialDeck profile {p.id}: inbound from ${{CALLERID(all)}})
@@ -200,5 +209,13 @@ def render_base(rt: Runtime) -> dict[str, str]:
         )
     files["rtp.conf"] = rtp
 
-    files["pjsip.conf"] = files["pjsip.conf"].replace("@SIP_PORT@", str(rt.sip_port))
+    pjsip = files["pjsip.conf"].replace("@SIP_PORT@", str(rt.sip_port))
+    if rt.external_ip:
+        # Behind Docker/NAT: tell the PBX to send audio to the host's address (the published
+        # RTP range), not the container's internal IP. Peers on the container network stay direct.
+        nat = f"external_media_address = {rt.external_ip}\n" + "".join(
+            f"local_net = {net}\n" for net in ("127.0.0.0/8", *rt.local_nets)
+        )
+        pjsip = pjsip.replace(";@NAT@\n", nat)
+    files["pjsip.conf"] = pjsip.replace(";@NAT@\n", "")
     return files

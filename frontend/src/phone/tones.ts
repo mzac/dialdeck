@@ -32,6 +32,7 @@ function play(freqs: number[], seconds: number, gain = 0.08, at = 0) {
 }
 
 export function keyBeep(key: string) {
+  unlockAudio();
   const f = DTMF[key];
   if (f) play(f, 0.12, 0.05);
 }

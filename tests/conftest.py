@@ -14,10 +14,11 @@ from backend import database  # noqa: E402
 @pytest.fixture
 async def app(tmp_path):
     database.init_engine(f"sqlite+aiosqlite:///{tmp_path / 'test.db'}")
-    from backend.auth import throttle
+    from backend.auth import throttle, user_throttle
     from backend.main import app, lifespan
 
     throttle.failures.clear()
+    user_throttle.failures.clear()
 
     async with lifespan(app):
         yield app

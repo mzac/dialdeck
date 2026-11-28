@@ -36,6 +36,25 @@ def _local_ips() -> tuple[str, ...]:
     return tuple(sorted(ips))
 
 
+def _local_nets() -> tuple[str, ...]:
+    """IPv4 subnets of the container's interfaces, from `ip -o -4 addr`."""
+    import ipaddress
+    import subprocess
+
+    try:
+        out = subprocess.run(["ip", "-o", "-4", "addr"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ()
+    nets = set()
+    for line in out.splitlines():
+        parts = line.split()
+        if "inet" in parts:
+            iface = ipaddress.ip_interface(parts[parts.index("inet") + 1])
+            if not iface.ip.is_loopback:
+                nets.add(str(iface.network))
+    return tuple(sorted(nets))
+
+
 def _stun_host(url: str) -> str:
     # "stun:stun.example.com:3478" → "stun.example.com:3478"
     return url.split(":", 1)[1] if url.startswith("stun:") else ""
@@ -75,6 +94,7 @@ class AsteriskManager:
             ami_secret=self.ami_secret,
             external_ip=config.EXTERNAL_IP,
             local_ips=_local_ips(),
+            local_nets=_local_nets(),
             stun_host=_stun_host(config.STUN_URL),
             http_port=config.ASTERISK_HTTP_PORT,
             ami_port=config.ASTERISK_AMI_PORT,
@@ -112,6 +132,13 @@ class AsteriskManager:
     async def stop(self) -> None:
         self._stopping = True
         if self.proc and self.proc.returncode is None:
+            # Unregister from PBXs first, so restarts don't leave stale contacts behind
+            # (PBXs with a contact limit would otherwise refuse the next registration).
+            try:
+                await self.cli("pjsip send unregister *all", timeout=3)
+                await asyncio.sleep(1.5)
+            except Exception:  # noqa: BLE001
+                pass
             self.proc.terminate()
             try:
                 await asyncio.wait_for(self.proc.wait(), 10)
@@ -150,6 +177,11 @@ class AsteriskManager:
                 log.error("config reload failed, restoring previous config: %s", exc)
                 for name, content in backups.items():
                     self._write(name, content)
+                try:  # make the running Asterisk match the restored files again
+                    await self.cli("module reload res_pjsip.so")
+                    await self.cli("dialplan reload")
+                except Exception:  # noqa: BLE001
+                    pass
                 raise
 
     # ---- status --------------------------------------------------------------------

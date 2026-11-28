@@ -1,4 +1,4 @@
-FROM python:3.15-alpine3.24
+FROM python:3.15.2-alpine3.24
 COPY requirements.txt requirements-dev.txt /tmp/
 RUN pip install --no-cache-dir --root-user-action=ignore -r /tmp/requirements-dev.txt
 WORKDIR /src

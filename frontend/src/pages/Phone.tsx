@@ -9,9 +9,12 @@ export default function PhonePage() {
   return call && call.state !== "incoming" ? <InCall call={call} /> : <Dialer />;
 }
 
+/** Like a phone's field-test code: dial this and press call to open diagnostics. */
+export const DIAG_CODE = "*3001#12345#*";
+
 function Dialer() {
   const { profiles, activeProfileId, setActiveProfile, setPage } = useApp();
-  const { reg, regError } = usePhone();
+  const { reg, regError, recents } = usePhone();
   const [number, setNumber] = useState("");
   const usable = profiles.filter((p) => p.is_enabled);
 
@@ -44,7 +47,22 @@ function Dialer() {
     );
   }
 
-  const canCall = reg === "registered" && number.length > 0;
+  const lastDialled = recents.find((r) => r.direction === "out")?.remote ?? "";
+
+  /** Call button: empty → bring back the last number (like iPhone); diag code → diagnostics. */
+  const onCall = () => {
+    if (number === DIAG_CODE) {
+      setNumber("");
+      setPage("diag");
+      return;
+    }
+    if (!number) {
+      setNumber(lastDialled);
+      return;
+    }
+    void phone.dial(number);
+  };
+  const canCall = number === DIAG_CODE || (!number ? !!lastDialled : reg === "registered");
 
   return (
     <div className="mx-auto flex h-full max-w-sm flex-col px-4 pt-3 pb-4">
@@ -73,7 +91,7 @@ function Dialer() {
           placeholder="Enter a number"
           value={number}
           onChange={(e) => setNumber(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && canCall && void phone.dial(number)}
+          onKeyDown={(e) => e.key === "Enter" && canCall && onCall()}
           className="w-full bg-transparent text-center text-[clamp(1.6rem,8vw,2.4rem)] font-light tracking-wide outline-none placeholder:text-muted/60 placeholder:text-xl"
         />
       </div>
@@ -85,7 +103,7 @@ function Dialer() {
         <button
           aria-label="Call"
           disabled={!canCall}
-          onClick={() => void phone.dial(number)}
+          onClick={onCall}
           className="mx-auto flex aspect-square w-full max-w-[4.75rem] items-center justify-center rounded-full bg-ok text-white shadow-lg transition active:scale-95 disabled:opacity-40"
         >
           <Phone size={30} fill="currentColor" />

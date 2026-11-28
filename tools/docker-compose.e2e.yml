@@ -1,0 +1,12 @@
+# Isolated stack for tools/e2e.sh so it never touches a running demo:
+#   docker compose -p dialdeck-e2e -f docker-compose.demo.yml -f tools/docker-compose.e2e.yml up -d --build --wait
+#   BASE_URL=http://localhost:18080 DIALDECK_CONTAINER=dialdeck-e2e-dialdeck-1 PBX_CONTAINER=dialdeck-e2e-pbx-1 tools/e2e.sh
+services:
+  dialdeck:
+    ports: !override
+      - "18080:8000"
+      - "11000-11099:11000-11099/udp"
+    environment:
+      RTP_START: "11000"
+      RTP_END: "11099"
+      EXTERNAL_IP: ""

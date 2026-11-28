@@ -1,4 +1,5 @@
-import { keyBeep } from "../phone/tones";
+import { useRef } from "react";
+import { keyBeep, unlockAudio } from "../phone/tones";
 
 const KEYS: [string, string][] = [
   ["1", ""], ["2", "ABC"], ["3", "DEF"],
@@ -9,25 +10,30 @@ const KEYS: [string, string][] = [
 
 /** Phone-style keypad. Long-press 0 for "+". Sized to stay thumb-friendly on small phones. */
 export default function Dialpad({ onKey, dark = false }: { onKey: (k: string) => void; dark?: boolean }) {
-  let pressTimer: number | null = null;
-  let longPressed = false;
+  const timer = useRef<number | null>(null);
+  const handled = useRef(true); // true once this press has produced its key
 
-  const down = (k: string) => {
-    longPressed = false;
+  // Beep and register the key on touch-down, like a real phone. Only "0" waits for
+  // release, because a long press on it means "+".
+  const down = (e: React.PointerEvent, k: string) => {
+    e.preventDefault();
+    keyBeep(k);
     if (k === "0") {
-      pressTimer = window.setTimeout(() => {
-        longPressed = true;
+      handled.current = false;
+      timer.current = window.setTimeout(() => {
+        handled.current = true;
         onKey("+");
       }, 500);
+    } else {
+      onKey(k);
     }
   };
   const up = (k: string) => {
-    if (pressTimer) clearTimeout(pressTimer);
-    pressTimer = null;
-    if (!longPressed) {
-      keyBeep(k);
-      onKey(k);
-    }
+    unlockAudio(); // iOS only starts audio from tap-release gestures
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    if (k === "0" && !handled.current) onKey("0");
+    handled.current = true;
   };
 
   return (
@@ -37,9 +43,9 @@ export default function Dialpad({ onKey, dark = false }: { onKey: (k: string) =>
           key={k}
           type="button"
           aria-label={k}
-          onPointerDown={() => down(k)}
+          onPointerDown={(e) => down(e, k)}
           onPointerUp={() => up(k)}
-          onPointerLeave={() => pressTimer && clearTimeout(pressTimer)}
+          onPointerCancel={() => up(k)}
           onContextMenu={(e) => e.preventDefault()}
           className={`mx-auto flex aspect-square w-full max-w-[4.75rem] touch-manipulation flex-col items-center justify-center rounded-full transition active:scale-95 ${
             dark ? "bg-white/10 text-white active:bg-white/25" : "bg-surface-2 active:bg-surface-3"

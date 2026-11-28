@@ -1,5 +1,5 @@
 # ── Stage 1: build the React frontend ─────────────────────────────────────────
-FROM node:26-alpine AS frontend
+FROM node:26.13.1-alpine3.24 AS frontend
 WORKDIR /app/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -7,7 +7,7 @@ COPY frontend/ ./
 RUN npm run build            # → /app/static
 
 # ── Stage 2: Python + Asterisk runtime ────────────────────────────────────────
-FROM python:3.15-alpine3.24 AS runtime
+FROM python:3.15.2-alpine3.24 AS runtime
 
 ARG VERSION=dev
 LABEL org.opencontainers.image.title="DialDeck" \
@@ -16,6 +16,8 @@ LABEL org.opencontainers.image.title="DialDeck" \
       org.opencontainers.image.version="${VERSION}"
 
 # Asterisk is the hidden media engine: WebRTC (browser) <-> plain SIP/RTP (your PBX).
+# Package versions come from the pinned Alpine 3.24 release (Asterisk 22 LTS). apk can't pin
+# exact versions reliably: Alpine drops superseded builds from its mirrors.
 RUN apk add --no-cache tini asterisk asterisk-opus asterisk-srtp
 
 WORKDIR /app
@@ -33,7 +35,8 @@ RUN adduser -D -u 1000 dialdeck \
 ENV DIALDECK_VERSION=${VERSION} \
     DATA_DIR=/data \
     PYTHONUNBUFFERED=1 \
-    PYTHONDONTWRITEBYTECODE=1
+    PYTHONDONTWRITEBYTECODE=1 \
+    FORWARDED_ALLOW_IPS=127.0.0.1
 
 USER dialdeck
 VOLUME ["/data"]
@@ -45,4 +48,5 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
 
 # tini reaps Asterisk and forwards signals so calls hang up cleanly on stop.
 ENTRYPOINT ["/sbin/tini", "--"]
-CMD ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
+# X-Forwarded-* headers are trusted only from FORWARDED_ALLOW_IPS (set it to your reverse proxy's IP).
+CMD ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]

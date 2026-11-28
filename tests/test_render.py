@@ -77,6 +77,28 @@ def test_profile_a_cannot_reach_profile_b_trunk():
     assert eps["p2-up"]["context"] == "p2-in"
 
 
+def test_outbound_dial_only_uses_filtered_number():
+    """`&` or `,` in the dialled extension must never reach Dial() (extra targets / options)."""
+    ctx = contexts(render_profiles([conf(1)])["extensions_profiles.conf"])["p1-out"]
+    assert "FILTER(0-9A-Za-z+*#,${EXTEN})" in ctx
+    assert "Dial(PJSIP/${NUMBER}@p1-up" in ctx and "Dial(PJSIP/${EXTEN}" not in ctx
+    assert '"${NUMBER}"!="${EXTEN}"]?bad' in ctx
+
+
+def test_upstream_endpoint_not_identified_by_username():
+    eps = {
+        n: kv for n, kv in sections(render_profiles([conf(1)])["pjsip_profiles.conf"]) if kv.get("type") == "endpoint"
+    }
+    assert eps["p1-up"]["identify_by"] == "ip"
+
+
+def test_tcp_profile_uses_tcp_uris():
+    out = render_profiles([conf(1, transport="tcp")])["pjsip_profiles.conf"]
+    assert "server_uri=sip:pbx1.example.com:5060;transport=tcp" in out
+    assert "contact=sip:pbx1.example.com:5060;transport=tcp" in out
+    assert "transport=transport-tcp" in out
+
+
 def test_hangup_extension_never_dials():
     """`h` would match the catch-all pattern and re-run Dial() on hang-up without an exact match."""
     ctx = contexts(render_profiles([conf(1)])["extensions_profiles.conf"])
@@ -136,6 +158,7 @@ def test_base_config_runtime_values():
         ami_secret="s3",
         external_ip="203.0.113.5",
         local_ips=("172.18.0.2",),
+        local_nets=("172.18.0.0/16",),
         stun_host="stun.example.com:3478",
         http_port=8099,
         ami_port=5039,
@@ -146,6 +169,11 @@ def test_base_config_runtime_values():
     assert "172.18.0.2 => 203.0.113.5,include_local_address" in files["rtp.conf"]
     assert "stunaddr=stun.example.com:3478" in files["rtp.conf"]
     assert "bind = 0.0.0.0:5070" in files["pjsip.conf"]
+    # PBX side also learns the external address, except for peers on the container network
+    assert files["pjsip.conf"].count("external_media_address = 203.0.113.5") == 2
+    assert "local_net = 172.18.0.0/16" in files["pjsip.conf"]
+    no_nat = render_base(Runtime(run_dir=Path("/tmp/x"), sip_port=5060, rtp_start=1, rtp_end=2, ami_secret="s"))
+    assert "external_media_address" not in no_nat["pjsip.conf"] and ";@NAT@" not in no_nat["pjsip.conf"]
     assert "secret = s3" in files["manager.conf"] and "port = 5039" in files["manager.conf"]
     assert "bindport = 8099" in files["http.conf"]
     assert "bindaddr = 127.0.0.1" in files["http.conf"] and "bindaddr = 127.0.0.1" in files["manager.conf"]

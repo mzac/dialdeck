@@ -46,7 +46,6 @@ async def _save(p: SipProfile, user: User, db: AsyncSession) -> dict:
         p.is_default = True
         await _clear_other_defaults(db, user, p.id)
     await db.commit()
-    web_password(p.id, rotate=True)
     error = await sync_asterisk(db)
     return {**to_out(p).model_dump(), "apply_error": error}
 

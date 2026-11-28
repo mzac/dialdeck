@@ -126,10 +126,44 @@ async def test_rejects_config_injection(make_user):
         {"domain": "a b"},
         {"transport": "tls; foo"},
         {"codecs": ["ulaw", "all"]},
+        {"server_host": "10.0.0.5:5060"},
+        {"server_host": "::::"},
     ]
     for patch in bad:
         r = await alice.post("/api/profiles", json={**PROFILE, **patch})
         assert r.status_code == 422, (patch, r.text)
+
+
+async def test_ipv6_server_accepted(make_user):
+    alice = await make_user("alice")
+    r = await alice.post("/api/profiles", json={**PROFILE, "server_host": "[2001:db8::1]"})
+    assert r.status_code == 201 and r.json()["server_host"] == "2001:db8::1"
+
+
+async def test_short_passwords_allowed(admin):
+    r = await admin.post("/api/users", json={"username": "kid", "password": "1"})
+    assert r.status_code == 201
+    r = await admin.post("/api/auth/change-password", json={"current_password": "admin-pass-1", "new_password": "x"})
+    assert r.status_code == 200
+
+
+async def test_login_throttle_per_username_ignores_ip(app):
+    from httpx import ASGITransport, AsyncClient
+
+    codes = []
+    for i in range(31):
+        # a different client IP every time
+        t = ASGITransport(app=app, client=(f"10.0.{i // 250}.{i % 250}", 1234))
+        async with AsyncClient(transport=t, base_url="http://test") as c:
+            codes.append((await c.post("/api/auth/login", json={"username": "admin", "password": "x"})).status_code)
+    assert codes[-1] == 429
+
+
+async def test_hint_hidden_after_admin_reset_by_other_admin(admin):
+    """Hint only shows while the admin password is literally still 'admin'."""
+    r = await admin.post("/api/users", json={"username": "boss", "password": "boss1", "role": "admin"})
+    assert r.status_code == 201
+    assert (await admin.get("/api/auth/hint")).json()["default_login"] is None
 
 
 async def test_disabled_user_is_signed_out(make_user, admin):

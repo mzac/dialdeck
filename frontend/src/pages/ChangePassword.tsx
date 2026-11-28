@@ -37,15 +37,15 @@ export default function ChangePassword({ forced = false, onDone }: { forced?: bo
       </div>
       <div>
         <label className="label" htmlFor="new">
-          New password (8+ characters)
+          New password
         </label>
-        <input id="new" className="input" type="password" autoComplete="new-password" minLength={8} value={next} onChange={(e) => setNext(e.target.value)} required />
+        <input id="new" className="input" type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} required />
       </div>
       <div>
         <label className="label" htmlFor="confirm">
           Confirm new password
         </label>
-        <input id="confirm" className="input" type="password" autoComplete="new-password" minLength={8} value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
+        <input id="confirm" className="input" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
       </div>
       {error && <p className="text-sm text-danger">{error}</p>}
       <button className="btn-primary w-full" disabled={busy}>

@@ -8,6 +8,7 @@ import More from "./pages/More";
 import PhonePage from "./pages/Phone";
 import Profiles from "./pages/Profiles";
 import Recents from "./pages/Recents";
+import Diagnostics from "./pages/Diagnostics";
 import StatusPage from "./pages/Status";
 import Users from "./pages/Users";
 import { useApp } from "./store";
@@ -59,6 +60,7 @@ export default function App() {
       {page === "more" && <More />}
       {page === "users" && user.role === "admin" && <Users />}
       {page === "status" && <StatusPage />}
+      {page === "diag" && <Diagnostics />}
       <IncomingCall />
     </Layout>
   );

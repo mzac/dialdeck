@@ -1,5 +1,6 @@
 """Request/response models. Anything that ends up in an Asterisk config file is validated strictly here."""
 
+import ipaddress
 import re
 from typing import Literal
 
@@ -8,7 +9,6 @@ from pydantic import BaseModel, Field, field_validator
 HOST_RE = re.compile(
     r"^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$"
 )
-IPV6_RE = re.compile(r"^[0-9A-Fa-f:.]+$")
 SIP_USER_RE = re.compile(r"^[A-Za-z0-9._~+\-!$%*]{1,64}$")
 DISPLAY_RE = re.compile(r"^[\w .,'()\-]{0,64}$")
 USERNAME_RE = re.compile(r"^[a-z0-9._-]{2,32}$")
@@ -16,8 +16,13 @@ CODECS = ("ulaw", "alaw", "g722", "opus")
 
 
 def _host(v: str) -> str:
-    v = v.strip()
-    if len(v) > 253 or not (HOST_RE.match(v) or (":" in v and IPV6_RE.match(v))):
+    v = v.strip().strip("[]")
+    if ":" in v:  # only a bare IPv6 literal may contain colons (put ports in the Port field)
+        try:
+            return str(ipaddress.IPv6Address(v))
+        except ValueError:
+            raise ValueError("hostname or IP only; put the port in the Port field") from None
+    if len(v) > 253 or not HOST_RE.match(v):
         raise ValueError("must be a hostname or IP address")
     return v
 
@@ -40,7 +45,7 @@ class LoginIn(BaseModel):
 
 class ChangePasswordIn(BaseModel):
     current_password: str = Field(max_length=256)
-    new_password: str = Field(min_length=8, max_length=256)
+    new_password: str = Field(min_length=1, max_length=256)
 
 
 class UserOut(BaseModel):
@@ -55,7 +60,7 @@ class UserOut(BaseModel):
 
 class UserCreate(BaseModel):
     username: str
-    password: str = Field(min_length=8, max_length=256)
+    password: str = Field(min_length=1, max_length=256)
     role: Literal["admin", "user"] = "user"
 
     @field_validator("username")
@@ -70,7 +75,7 @@ class UserCreate(BaseModel):
 class UserUpdate(BaseModel):
     role: Literal["admin", "user"] | None = None
     is_disabled: bool | None = None
-    password: str | None = Field(default=None, min_length=8, max_length=256)
+    password: str | None = Field(default=None, min_length=1, max_length=256)
 
 
 # ---- SIP profiles -------------------------------------------------------------------

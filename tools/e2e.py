@@ -82,7 +82,7 @@ def login(page: Page, user: str, pw: str, new_pw: str | None = None, use_hint: b
     if new_pw:
         expect(page.get_by_text("Choose your own password")).to_be_visible()
         page.get_by_label("Current password").fill(pw)
-        page.get_by_label("New password (8+ characters)").fill(new_pw)
+        page.get_by_label("New password", exact=True).fill(new_pw)
         page.get_by_label("Confirm new password").fill(new_pw)
         page.get_by_role("button", name="Change password").click()
 
@@ -185,6 +185,24 @@ def main() -> int:
         alice.get_by_role("button", name="Hang up").click()
         expect(alice.get_by_label("Number")).to_be_visible(timeout=5000)
 
+        # redial: call button on an empty number brings back the last one (like iPhone)
+        alice.get_by_label("Number").fill("")
+        alice.get_by_role("button", name="Call", exact=True).click()
+        check("call button on empty number recalls last number", alice.get_by_label("Number").input_value() == "600")
+
+        # field-test style diagnostics code
+        alice.get_by_label("Number").fill("*3001#12345#*")
+        alice.get_by_role("button", name="Call", exact=True).click()
+        try:
+            expect(alice.get_by_role("heading", name="Diagnostics")).to_be_visible(timeout=3000)
+            time.sleep(1.5)
+            shot(alice, "08b-diagnostics")
+            check("*3001#12345#* opens diagnostics", "registered" in alice.inner_text("body"))
+        except AssertionError as e:
+            check("*3001#12345#* opens diagnostics", False, str(e).splitlines()[0])
+        alice.get_by_role("button", name="Back").click()
+        alice.get_by_label("Number").fill("")
+
         # ---- 3. DTMF to the PBX's IVR ----------------------------------------------------------
         alice.get_by_label("Number").fill("602")
         alice.get_by_role("button", name="Call", exact=True).click()
@@ -209,7 +227,7 @@ def main() -> int:
         alice.get_by_role("button", name="Users").click()
         alice.get_by_role("button", name="Add", exact=True).click()
         alice.get_by_placeholder("Username").fill("bob")
-        alice.get_by_placeholder("Temporary password (8+)").fill("bob-temp-1")
+        alice.get_by_placeholder("Temporary password").fill("bob-temp-1")
         alice.get_by_role("button", name="Create user").click()
         expect(alice.get_by_text("bob", exact=True)).to_be_visible()
         shot(alice, "10-users")
@@ -257,6 +275,33 @@ def main() -> int:
             check("alice → bob call", False, str(e).splitlines()[0])
             print(ast("pjsip show contacts"))
             print("bob reg:", bob.evaluate("window.dialdeck && JSON.stringify(Object.fromEntries(Object.entries({reg: document.querySelector('header')?.innerText})))"))
+
+        # ---- 6b. same account on a second device: both ring, either can answer --------------------
+        alice2 = new_page(browser)
+        login(alice2, "admin", "admin-pass-1")
+        check("same account signed in on a second device", wait_ready(alice2))
+        # renaming the account on device 1 must not knock device 2 offline
+        alice.get_by_role("button", name="Accounts").click()
+        alice.get_by_role("button", name="Edit").click()
+        alice.locator("form input").first.fill("Demo PBX (renamed)")
+        alice.get_by_role("button", name="Save").click()
+        time.sleep(2)
+        bob.get_by_label("Number").fill("1001")
+        bob.get_by_role("button", name="Call", exact=True).click()
+        try:
+            expect(alice.get_by_role("dialog", name="Incoming call")).to_be_visible(timeout=15000)
+            expect(alice2.get_by_role("dialog", name="Incoming call")).to_be_visible(timeout=5000)
+            check("incoming call rings both devices on the account", True)
+            alice2.get_by_role("button", name="Answer").click()
+            expect(alice.get_by_role("dialog", name="Incoming call")).not_to_be_visible(timeout=5000)
+            s2 = wait_media(alice2, 3)
+            check("answer on device 2 stops ringing on device 1 + audio", s2.get("bytesReceived", 0) > 5000, f"recv={s2.get('bytesReceived')}B")
+            alice2.get_by_role("button", name="Hang up").click()
+            expect(bob.get_by_label("Number")).to_be_visible(timeout=5000)
+        except AssertionError as e:
+            check("multi-device ringing", False, str(e).splitlines()[0])
+        alice2.context.close()
+        alice.get_by_role("button", name="Phone").click()
 
         # ---- 7. inbound call from the PBX side (e.g. someone calling the extension) ---------------------
         pbx("channel originate PJSIP/1001 application Milliwatt")

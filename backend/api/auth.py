@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import config
-from ..auth import COOKIE_NAME, hash_password, make_token, throttle, verify_password
+from ..auth import COOKIE_NAME, hash_password, make_token, throttle, user_throttle, verify_password
 from ..database import get_db
 from ..deps import current_user_any
 from ..models import User
@@ -32,20 +32,32 @@ async def login_hint(db: AsyncSession = Depends(get_db)):
     if config.ADMIN_PASSWORD:
         return {"default_login": None}
     admin = await db.scalar(select(User).where(User.username == config.ADMIN_USERNAME))
-    if admin and admin.must_change_password:
+    if admin and admin.must_change_password and _is_default_password(admin.password_hash):
         return {"default_login": {"username": config.ADMIN_USERNAME, "password": "admin"}}
     return {"default_login": None}
+
+
+_default_checked: dict[str, bool] = {}
+
+
+def _is_default_password(password_hash: str) -> bool:
+    """Cached per hash so this unauthenticated endpoint can't be used to burn CPU on bcrypt."""
+    if password_hash not in _default_checked:
+        _default_checked.clear()
+        _default_checked[password_hash] = verify_password("admin", password_hash)
+    return _default_checked[password_hash]
 
 
 @router.post("/login", response_model=UserOut)
 async def login(body: LoginIn, request: Request, response: Response, db: AsyncSession = Depends(get_db)):
     username = body.username.strip().lower()
     key = f"{request.client.host if request.client else '?'}|{username}"
-    if throttle.blocked(key):
+    if throttle.blocked(key) or user_throttle.blocked(username):
         raise HTTPException(429, "Too many failed sign-ins. Try again in a few minutes.")
     user = await db.scalar(select(User).where(User.username == username))
     if not user or user.is_disabled or not verify_password(body.password, user.password_hash):
         throttle.fail(key)
+        user_throttle.fail(username)
         raise HTTPException(401, "Wrong username or password")
     throttle.reset(key)
     user.last_login_at = datetime.now(timezone.utc)

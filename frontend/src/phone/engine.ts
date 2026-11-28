@@ -41,12 +41,15 @@ export type Recent = {
   profileId: number;
 };
 
+export type LogEntry = { t: number; msg: string };
+
 type PhoneState = {
   profileId: number | null;
   reg: RegState;
   regError: string;
   call: Call | null;
   recents: Recent[];
+  log: LogEntry[]; // recent phone events, shown in the diagnostics screen
 };
 
 const RECENTS_KEY = "dialdeck.recents";
@@ -64,9 +67,19 @@ export const usePhone = create<PhoneState>(() => ({
   regError: "",
   call: null,
   recents: loadRecents(),
+  log: [],
 }));
 
-const set = (s: Partial<PhoneState>) => usePhone.setState(s);
+export function logEvent(msg: string) {
+  usePhone.setState((s) => ({ log: [...s.log.slice(-199), { t: Date.now(), msg }] }));
+}
+
+const set = (s: Partial<PhoneState>) => {
+  const prev = usePhone.getState();
+  if (s.reg && s.reg !== prev.reg) logEvent(`registration: ${prev.reg} → ${s.reg}${s.regError ? ` (${s.regError})` : ""}`);
+  if (s.call && s.call.state !== prev.call?.state) logEvent(`call ${s.call.direction} ${s.call.remote}: ${s.call.state}${s.call.endReason ? ` (${s.call.endReason})` : ""}`);
+  usePhone.setState(s);
+};
 const patchCall = (c: Partial<Call>) => {
   const call = usePhone.getState().call;
   if (call) set({ call: { ...call, ...c } });
@@ -89,6 +102,7 @@ class PhoneEngine {
   private reconnectTimer: number | null = null;
   private reconnectDelay = 1000;
   private audio: HTMLAudioElement;
+  private lastCredsFetch = 0;
 
   constructor() {
     this.audio = document.createElement("audio");
@@ -105,12 +119,15 @@ class PhoneEngine {
 
   // ---- registration ----------------------------------------------------------------------
 
-  async connect(profileId: number) {
-    if (this.ua && usePhone.getState().profileId === profileId && usePhone.getState().reg !== "failed") return;
+  /** Register on a profile. `force` re-fetches credentials (after a 401, a server restart, or a profile save). */
+  async connect(profileId: number, force = false) {
+    if (!force && this.ua && usePhone.getState().profileId === profileId && usePhone.getState().reg !== "failed") return;
+    if (this.session) return; // never tear down a live call
     await this.disconnect();
     this.wanted = true;
     set({ profileId, reg: "connecting", regError: "" });
     try {
+      this.lastCredsFetch = Date.now();
       this.creds = await api.get<WebRtcSession>(`/api/profiles/${profileId}/webrtc`);
     } catch (e) {
       set({ reg: "failed", regError: `Couldn't start the phone: ${(e as Error).message}` });
@@ -162,11 +179,18 @@ class PhoneEngine {
       requestDelegate: {
         onReject: (res) => {
           const code = res.message.statusCode;
+          const pid = usePhone.getState().profileId;
+          if ((code === 401 || code === 403) && pid && Date.now() - this.lastCredsFetch > 15000) {
+            // Credentials changed (server restart / profile saved elsewhere): fetch fresh ones.
+            logEvent(`registration ${code}: refreshing credentials`);
+            void this.connect(pid, true);
+            return;
+          }
           set({
             reg: "failed",
             regError:
               code === 401 || code === 403
-                ? "The phone server refused this browser (credentials expired). Reload the page."
+                ? "The phone server refused this browser. Reload the page."
                 : `Registration failed: ${code} ${res.message.reasonPhrase}`,
           });
         },
@@ -185,6 +209,7 @@ class PhoneEngine {
 
   private async reconnectNow() {
     if (!this.ua || !this.wanted) return;
+    logEvent("reconnecting websocket");
     try {
       if (!this.ua.isConnected()) await this.ua.reconnect();
       await this.register();
@@ -214,6 +239,18 @@ class PhoneEngine {
   }
 
   // ---- calls -------------------------------------------------------------------------------
+
+  get wsUrl() {
+    return this.creds ? `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${this.creds.ws_path}` : "";
+  }
+
+  get iceServers() {
+    return this.creds?.ice_servers ?? [];
+  }
+
+  get uaConnected() {
+    return this.ua?.isConnected() ?? false;
+  }
 
   async dial(input: string) {
     unlockAudio();
@@ -393,15 +430,34 @@ class PhoneEngine {
   async stats() {
     const pc = this.pc();
     if (!pc) return null;
-    const out = { bytesSent: 0, bytesReceived: 0, packetsReceived: 0, codec: "" };
+    const out = {
+      bytesSent: 0,
+      bytesReceived: 0,
+      packetsReceived: 0,
+      packetsLost: 0,
+      jitterMs: 0,
+      rttMs: 0,
+      codec: "",
+      localCandidate: "",
+      remoteCandidate: "",
+    };
     const report = await pc.getStats();
     report.forEach((r) => {
       if (r.type === "outbound-rtp" && r.kind === "audio") out.bytesSent += r.bytesSent ?? 0;
       if (r.type === "inbound-rtp" && r.kind === "audio") {
         out.bytesReceived += r.bytesReceived ?? 0;
         out.packetsReceived += r.packetsReceived ?? 0;
+        out.packetsLost += r.packetsLost ?? 0;
+        out.jitterMs = Math.round((r.jitter ?? 0) * 1000);
         const codec = r.codecId ? report.get(r.codecId) : null;
-        if (codec) out.codec = codec.mimeType;
+        if (codec) out.codec = `${codec.mimeType} ${codec.clockRate / 1000} kHz`;
+      }
+      if (r.type === "candidate-pair" && r.nominated && r.state === "succeeded") {
+        out.rttMs = Math.round((r.currentRoundTripTime ?? 0) * 1000);
+        const l = report.get(r.localCandidateId);
+        const rem = report.get(r.remoteCandidateId);
+        if (l) out.localCandidate = `${l.candidateType} ${l.address ?? ""}:${l.port}`;
+        if (rem) out.remoteCandidate = `${rem.candidateType} ${rem.address ?? ""}:${rem.port}`;
       }
     });
     return out;

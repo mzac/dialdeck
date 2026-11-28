@@ -1,6 +1,16 @@
 import { usePhone } from "../phone/engine";
 import { useApp } from "../store";
 
+function label(reg: string, upstream?: string) {
+  if (reg === "off") return "Offline";
+  if (reg === "failed") return "Phone error";
+  if (reg === "connecting") return "Connecting";
+  if (upstream === "Registered") return "Ready";
+  if (upstream === "Rejected") return "PBX refused";
+  if (!upstream || upstream === "Unknown") return "Checking PBX";
+  return "PBX offline";
+}
+
 /** Two dots: this browser → DialDeck, and DialDeck → your PBX. They fail for different reasons. */
 export default function RegBadge() {
   const reg = usePhone((s) => s.reg);
@@ -10,7 +20,6 @@ export default function RegBadge() {
   const browserColor =
     reg === "registered" ? "bg-ok" : reg === "connecting" ? "bg-warn animate-pulse" : reg === "failed" ? "bg-danger" : "bg-muted";
   const upColor = upstream === "Registered" ? "bg-ok" : upstream === "Rejected" ? "bg-danger" : upstream ? "bg-warn" : "bg-muted";
-  const ready = reg === "registered" && upstream === "Registered";
 
   return (
     <span
@@ -19,7 +28,7 @@ export default function RegBadge() {
     >
       <span className={`h-2 w-2 rounded-full ${browserColor}`} />
       <span className={`h-2 w-2 rounded-full ${upColor}`} />
-      <span className="text-muted">{ready ? "Ready" : reg === "off" ? "Offline" : reg === "failed" ? "Error" : "Connecting"}</span>
+      <span className="text-muted">{label(reg, upstream)}</span>
     </span>
   );
 }

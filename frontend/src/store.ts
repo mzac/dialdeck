@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { api, type Profile, type Status, type User } from "./api";
 
-export type Page = "phone" | "recents" | "profiles" | "more" | "users" | "status";
+export type Page = "phone" | "recents" | "profiles" | "more" | "users" | "status" | "diag";
 
 const safeGet = (k: string) => {
   try {

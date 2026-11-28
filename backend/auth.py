@@ -44,21 +44,34 @@ class LoginThrottle:
         self.limit, self.window = limit, window
         self.failures: dict[str, deque[float]] = defaultdict(deque)
 
-    def _trim(self, key: str) -> deque[float]:
-        q = self.failures[key]
+    MAX_KEYS = 10000
+
+    def _trim(self, key: str) -> int:
+        q = self.failures.get(key)
+        if q is None:
+            return 0
         cutoff = time.monotonic() - self.window
         while q and q[0] < cutoff:
             q.popleft()
-        return q
+        if not q:
+            del self.failures[key]
+            return 0
+        return len(q)
 
     def blocked(self, key: str) -> bool:
-        return len(self._trim(key)) >= self.limit
+        return self._trim(key) >= self.limit
 
     def fail(self, key: str) -> None:
-        self._trim(key).append(time.monotonic())
+        self._trim(key)
+        if len(self.failures) >= self.MAX_KEYS:  # drop the stalest entry rather than grow forever
+            oldest = min(self.failures, key=lambda k: self.failures[k][-1])
+            del self.failures[oldest]
+        self.failures[key].append(time.monotonic())
 
     def reset(self, key: str) -> None:
         self.failures.pop(key, None)
 
 
 throttle = LoginThrottle()
+# Per-username, whatever the source IP (stops IP-rotating guessers).
+user_throttle = LoginThrottle(limit=30)

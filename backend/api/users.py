@@ -52,8 +52,9 @@ async def update_user(
             user.token_version += 1
     if body.password:
         user.password_hash = hash_password(body.password)
-        user.must_change_password = user.id != admin.id
-        user.token_version += 1
+        if user.id != admin.id:  # resetting your own password here shouldn't sign you out
+            user.must_change_password = True
+            user.token_version += 1
     await db.commit()
     if body.is_disabled is not None:
         await sync_asterisk(db)  # disabled users' profiles stop registering

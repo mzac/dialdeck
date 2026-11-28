@@ -40,6 +40,8 @@ Browser ──HTTPS + WebSocket──▶ [ DialDeck container ] ──plain SIP/
 - **Your SIP password never reaches the browser.** It's encrypted on the server, and the browser only gets a throwaway credential for its own leg.
 - **Accounts with roles.** *Admins* manage users; *users* manage their own SIP accounts. Many people can be signed in and on calls at once.
 - **Phone-first UI.** Big dial pad, full-screen incoming calls, hold, mute, keypad (DTMF), recents, dark/light, and "Add to Home Screen".
+- **Phone habits work.** Tap call on an empty number to bring back the last one. Dial `*3001#12345#*` and press call for a diagnostics screen (connection, live call stats, mic test, event log).
+- **Same account on several devices.** Phone and laptop both ring, and whichever you answer on wins.
 - **One container** for Docker or Kubernetes. Runs as non-root and stores its data in SQLite.
 
 ## Quick start
@@ -102,6 +104,7 @@ Everything is optional.
 | `STUN_URL` | — | e.g. `stun:stun.l.google.com:19302`, handed to browsers |
 | `TURN_URL` / `TURN_USERNAME` / `TURN_PASSWORD` | — | A TURN server for browsers on restrictive networks |
 | `SIP_PORT` | `5060` | Local port Asterisk uses toward your PBX |
+| `FORWARDED_ALLOW_IPS` | `127.0.0.1` | Reverse proxy IP(s) whose `X-Forwarded-For` is trusted (comma-separated) |
 | `LOG_LEVEL` | `INFO` | `DEBUG` also logs every Asterisk call step |
 
 ## What's tested

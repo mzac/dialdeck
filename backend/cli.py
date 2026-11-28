@@ -17,8 +17,8 @@ app = typer.Typer(help="DialDeck admin commands")
 def reset_password(username: str):
     """Set a new password for a user (and re-enable them)."""
     pw = getpass.getpass("New password: ")
-    if len(pw) < 8:
-        raise typer.BadParameter("at least 8 characters")
+    if not pw:
+        raise typer.BadParameter("password can't be empty")
 
     async def run():
         database.init_engine()
