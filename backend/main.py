@@ -14,6 +14,7 @@ from . import (
     database,
     models_contacts,
     models_ops,
+    models_provision,
     models_prefs,
     models_settings,
     sso,
@@ -28,6 +29,7 @@ from .api import (
     phone,
     prefs,
     profiles,
+    provision,
     push,
     ringtones,
     settings,
@@ -136,6 +138,7 @@ app.include_router(settings.router)
 app.include_router(settings.client_router)
 app.include_router(prefs.router)
 app.include_router(ringtones.router)
+app.include_router(provision.router)
 
 
 CSP = "; ".join(

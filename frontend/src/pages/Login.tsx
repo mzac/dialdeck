@@ -2,8 +2,19 @@ import { type FormEvent, useEffect, useState } from "react";
 import { api, type User } from "../api";
 import Logo from "../components/Logo";
 import { useApp } from "../store";
+import Provision, { provisionToken } from "./Provision";
 
 export default function Login() {
+  const [token, setToken] = useState(provisionToken());
+  useEffect(() => {
+    const h = () => setToken(provisionToken());
+    window.addEventListener("hashchange", h);
+    return () => window.removeEventListener("hashchange", h);
+  }, []);
+  return token ? <Provision token={token} /> : <LoginForm />;
+}
+
+function LoginForm() {
   const setUser = useApp((s) => s.setUser);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
