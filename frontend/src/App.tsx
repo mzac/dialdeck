@@ -100,9 +100,12 @@ export default function App() {
     if (owner) announceCall(inCall);
   }, [owner, inCall]);
   const updateAvailable = useUpdateAvailable();
-  const [provisionTokenValue, setProvisionTokenValue] = useState(provisionToken());
+  // Read the URL on every render (not cached in state): redeeming clears the hash before the user is set, so the
+  // freshly signed-in app must not remount <Provision> with the spent token.
+  const provisionTokenValue = provisionToken();
+  const [, bumpHash] = useState(0);
   useEffect(() => {
-    const h = () => setProvisionTokenValue(provisionToken());
+    const h = () => bumpHash((n) => n + 1);
     window.addEventListener("hashchange", h);
     return () => window.removeEventListener("hashchange", h);
   }, []);

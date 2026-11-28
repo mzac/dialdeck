@@ -15,7 +15,7 @@ ALL_DAY = {"days": [0, 1, 2, 3, 4, 5, 6], "start": "00:00", "end": "23:59"}
 
 
 def _alice_calls_bob(alice):
-    alice.get_by_role("button", name="Phone").click()
+    alice.get_by_role("button", name="Phone", exact=True).click()
     alice.get_by_label("Number").fill("1002")
     alice.get_by_role("button", name="Call", exact=True).click()
 
@@ -67,7 +67,7 @@ def checks(browser, alice, bob, h) -> None:
         check("screening: bob's Recents shows a Blocked row", bob.get_by_text("Blocked", exact=True).first.is_visible())
         st, rows = api(bob, "GET", "/api/history?limit=5")
         check("screening: blocked row is not counted as missed", st == 200 and any(r["disposition"] == "blocked" for r in rows))
-        bob.get_by_role("button", name="Phone").click()
+        bob.get_by_role("button", name="Phone", exact=True).click()
 
         # ---- unblock restores ----
         st, scr = api(bob, "GET", "/api/screening")
@@ -106,4 +106,4 @@ def checks(browser, alice, bob, h) -> None:
         for b in (scr or {}).get("blocked", []):
             api(bob, "DELETE", f"/api/screening/blocked/{b['id']}")
         time.sleep(3)
-        bob.get_by_role("button", name="Phone").click()
+        bob.get_by_role("button", name="Phone", exact=True).click()

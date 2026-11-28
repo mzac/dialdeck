@@ -132,8 +132,26 @@ def call_and_check_echo(page: Page, number: str, name: str) -> None:
 
 def main() -> int:
     with sync_playwright() as p:
+        # A continuous tone as the fake microphone (Chromium's default is a short beep once a second, too sparse for the
+        # D3 level-meter / muted-reminder checks, which need ~1.5 s of sustained "speech").
+        import math
+        import struct
+        import tempfile
+        import wave
+
+        tone = os.path.join(tempfile.gettempdir(), "dialdeck-e2e-tone.wav")
+        with wave.open(tone, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(48000)
+            w.writeframes(b"".join(struct.pack("<h", int(9000 * math.sin(2 * math.pi * 440 * i / 48000))) for i in range(48000)))
         browser = p.chromium.launch(
-            args=["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required"]
+            args=[
+                "--use-fake-ui-for-media-stream",
+                "--use-fake-device-for-media-stream",
+                f"--use-file-for-fake-audio-capture={tone}",
+                "--autoplay-policy=no-user-gesture-required",
+            ]
         )
 
         # ---- 1. admin first run on a phone ---------------------------------------------------
@@ -160,7 +178,7 @@ def main() -> int:
         check("Asterisk registered upstream to PBX", "Registered" in regs, regs.strip().splitlines()[-3].strip())
 
         # ---- 2. echo test: outbound call with two-way audio ----------------------------------------
-        alice.get_by_role("button", name="Phone").click()
+        alice.get_by_role("button", name="Phone", exact=True).click()
         try:
             expect(alice.get_by_label("Getting started")).to_be_visible(timeout=5000)
             check("first-run checklist visible on the phone page", True)
@@ -208,7 +226,7 @@ def main() -> int:
             check("hold / resume (re-INVITE)", False, str(e).splitlines()[0])
 
         # navigate away and back mid-call: call must survive
-        alice.get_by_role("button", name="Recents", exact=True).click()
+        alice.get_by_role("button", name=re.compile(r"(^|\s)Recents$")).click()
         expect(alice.get_by_text("Call in progress")).to_be_visible()
         before = stats(alice).get("bytesReceived", 0)
         time.sleep(2)
@@ -313,10 +331,10 @@ def main() -> int:
         alice.get_by_role("button", name="More", exact=True).click()
         alice.get_by_role("button", name="Users").click()
         alice.get_by_role("button", name="Add", exact=True).click()
-        alice.get_by_placeholder("Username").fill("bob")
+        alice.get_by_placeholder("Username", exact=True).fill("bob")
         alice.get_by_placeholder("Password").fill("bob-temp-1")
         alice.get_by_role("button", name="Create user").click()
-        expect(alice.get_by_text("bob", exact=True)).to_be_visible()
+        expect(alice.get_by_role("list").get_by_text("bob", exact=True)).to_be_visible()
         shot(alice, "10-users")
         check("admin creates user", True)
 
@@ -350,7 +368,7 @@ def main() -> int:
             alice.get_by_label("Session length (hours)", exact=True).fill("168")
             alice.get_by_role("button", name="Save settings").click()
             expect(alice.get_by_text("Saved 1 change")).to_be_visible(timeout=5000)
-            alice.get_by_role("button", name="Phone").click()
+            alice.get_by_role("button", name="Phone", exact=True).click()
         except AssertionError as e:
             check("admin server settings", False, str(e).splitlines()[0])
 
@@ -380,7 +398,7 @@ def main() -> int:
             expect(bob.get_by_role("button", name=re.compile("Delete ringtone"))).to_have_count(0, timeout=10000)
             check("ringtone: custom ringtone deleted", True)
             bob.get_by_role("radiogroup", name="Ringtone").get_by_role("radio", name="Marimba").check()  # uploading selected the custom one; deleting reset it
-            bob.get_by_role("button", name="Phone").click()
+            bob.get_by_role("button", name="Phone", exact=True).click()
         except AssertionError as e:
             check("ringtones", False, str(e).splitlines()[0])
 
@@ -397,7 +415,7 @@ def main() -> int:
         e2e_screening.checks(browser, alice, bob, sys.modules[__name__])
 
         # ---- 6. alice calls bob: browser → DialDeck → PBX → DialDeck → browser ---------------------------
-        alice.get_by_role("button", name="Phone").click()
+        alice.get_by_role("button", name="Phone", exact=True).click()
         alice.get_by_label("Number").fill("1002")
         alice.get_by_role("button", name="Call", exact=True).click()
         try:
@@ -495,7 +513,7 @@ def main() -> int:
         except AssertionError as e:
             check("multi-device ringing", False, str(e).splitlines()[0])
         alice2.context.close()
-        alice.get_by_role("button", name="Phone").click()
+        alice.get_by_role("button", name="Phone", exact=True).click()
 
         # ---- 6c. callee offline: the call keeps ringing until their phone comes online --------
         bob.context.close()
@@ -537,7 +555,7 @@ def main() -> int:
 
         # ---- 7c. tabs are in the URL: reload keeps the page, back button goes back ----------------
         alice.get_by_role("button", name="Phone", exact=True).click()
-        alice.get_by_role("button", name="Recents", exact=True).click()
+        alice.get_by_role("button", name=re.compile(r"(^|\s)Recents$")).click()
         alice.reload()
         try:
             expect(alice.get_by_role("button", name="Favorites")).to_be_visible(timeout=10000)
@@ -566,14 +584,17 @@ def main() -> int:
 
         # ---- 8. remaining screens -------------------------------------------------------------------
         time.sleep(2)
-        alice.get_by_role("button", name="Recents", exact=True).click()
+        if not alice.get_by_role("button", name=re.compile(r"(^|\s)Recents$")).count():
+            print("DEBUG alice page:", alice.url, alice.inner_text("body")[:400].replace("\n", " | "))
+            shot(alice, "99-alice-stuck")
+        alice.get_by_role("button", name=re.compile(r"(^|\s)Recents$")).click()
         shot(alice, "14-recents")
         alice.get_by_role("button", name="More", exact=True).click()
         shot(alice, "15-more")
         alice.get_by_role("button", name="Connection status", exact=True).click()
         time.sleep(1)
         shot(alice, "16-status")
-        bob.get_by_role("button", name="Phone").click()
+        bob.get_by_role("button", name="Phone", exact=True).click()
         bob.evaluate("document.documentElement.classList.remove('dark')")
         time.sleep(0.5)  # let the colour transition finish
         shot(bob, "17-dialer-light")

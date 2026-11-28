@@ -33,7 +33,7 @@ def checks(browser, alice, bob, h) -> None:
     bob.get_by_text("Alice Demo").first.click()
     check("contact detail shows a call button for 1001", bob.get_by_label("Call mobile 1001").is_visible())
     bob.get_by_label("Back to contacts").click()
-    bob.get_by_role("button", name="Phone").click()
+    bob.get_by_role("button", name="Phone", exact=True).click()
 
     # alice calls bob: bob's incoming screen resolves the number to his contact name
     h.wait_ready(alice, 20)
@@ -53,4 +53,4 @@ def checks(browser, alice, bob, h) -> None:
     bob.get_by_label("Delete contact").click()
     bob.get_by_role("alertdialog").get_by_role("button", name="Delete").click()
     expect(bob.get_by_text("Alice Demo")).to_have_count(0, timeout=5000)
-    bob.get_by_role("button", name="Phone").click()
+    bob.get_by_role("button", name="Phone", exact=True).click()

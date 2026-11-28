@@ -27,7 +27,7 @@ def _set_video(h, page, on: bool = True) -> bool:
     box.set_checked(on)
     time.sleep(3)  # PUT settings re-renders pjsip; the browser re-reads /webrtc
     ok = box.is_checked() == on
-    page.get_by_role("button", name="Phone").click()
+    page.get_by_role("button", name="Phone", exact=True).click()
     return ok and h.wait_ready(page, 20)
 
 

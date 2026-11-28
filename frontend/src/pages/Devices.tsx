@@ -1,6 +1,6 @@
 // Signed-in devices (More → Devices) and the "new sign-in" banner (mount <SignInBanner /> in Layout).
 import { AlertTriangle, BellRing, Laptop, Pencil, ShieldAlert, Smartphone, X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { useApp } from "../store";
 
@@ -175,11 +175,18 @@ export function SignInBanner() {
   const { setPage } = useApp();
   const [items, setItems] = useState<{ id: string; name: string; created_at: string }[]>([]);
 
+  // A check in flight when the banner is dismissed (focus fires on the click) must not bring it back with stale data:
+  // checks wait for the pending ack, and a result is dropped if the user dismissed meanwhile.
+  const gen = useRef(0);
+  const acked = useRef<Promise<unknown>>(Promise.resolve());
   const check = useCallback(() => {
-    api
-      .get<{ new: { id: string; name: string; created_at: string }[] }>("/api/devices/alerts/new")
-      .then((r) => setItems(r.new))
-      .catch(() => {});
+    const g = gen.current;
+    void acked.current.then(() =>
+      api
+        .get<{ new: { id: string; name: string; created_at: string }[] }>("/api/devices/alerts/new")
+        .then((r) => g === gen.current && setItems(r.new))
+        .catch(() => {}),
+    );
   }, []);
   useEffect(() => {
     check();
@@ -197,7 +204,8 @@ export function SignInBanner() {
   if (items.length === 0) return null;
   const dismiss = () => {
     setItems([]);
-    void api.post("/api/devices/alerts/ack").catch(() => {});
+    gen.current++;
+    acked.current = api.post("/api/devices/alerts/ack").catch(() => {});
   };
   return (
     <div role="status" aria-label="New sign-in" className="mx-auto flex max-w-2xl items-start gap-3 bg-surface-2 p-3 text-sm">

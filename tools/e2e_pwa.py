@@ -45,7 +45,7 @@ def checks(browser, alice, bob, mod):
         pass
     check("pwa: tab title shows in call", "In call" in alice.title(), alice.title())
 
-    alice.get_by_role("button", name="Recents", exact=True).click()
+    alice.get_by_role("button", name=re.compile(r"(^|\s)Recents$")).click()
     bar = alice.get_by_role("group", name="Return to call")
     try:
         expect(bar).to_be_visible(timeout=5000)
@@ -54,7 +54,7 @@ def checks(browser, alice, bob, mod):
         alice.get_by_role("button", name="Phone", exact=True).click()
         expect(alice.get_by_role("button", name="Unmute", exact=True)).to_be_visible(timeout=5000)
         check("pwa: return bar Mute toggles the call", True)
-        alice.get_by_role("button", name="Recents", exact=True).click()
+        alice.get_by_role("button", name=re.compile(r"(^|\s)Recents$")).click()
         bar.get_by_role("button", name="Hang up").click()
         expect(bob.get_by_role("button", name="Hang up")).to_have_count(0, timeout=10000)
         check("pwa: return bar Hang up ends the call", True)
