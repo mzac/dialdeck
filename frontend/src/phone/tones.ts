@@ -395,6 +395,27 @@ export function startCallWaitingTone() {
   }, 10000);
 }
 
+/** #63: a soft, short beep (the hold reminder). Never stops other tones. */
+export function holdBeep() {
+  try {
+    unlockAudio();
+    play([520], 0.18, 0.03);
+  } catch {
+    /* audio blocked: skip the reminder */
+  }
+}
+
+/** #68: a two-note chime at a minute mark. */
+export function markChime() {
+  try {
+    unlockAudio();
+    play([660], 0.14, 0.05, 0);
+    play([880], 0.2, 0.05, 0.18);
+  } catch {
+    /* ignore */
+  }
+}
+
 export { setRingOverride } from "../lib/ringStyle";
 
 export function stopTones() {

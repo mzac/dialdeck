@@ -1,5 +1,5 @@
 import { haptic } from "../lib/haptics";
-import { Grid3x3, Mic, MicOff, Pause, Phone, PhoneForwarded, PhoneOff, Play, TriangleAlert, UserPlus, VolumeX, X } from "lucide-react";
+import { Grid3x3, Mic, MicOff, Pause, Phone, PhoneForwarded, PhoneOff, Play, StickyNote, TriangleAlert, UserPlus, Volume2, VolumeX, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import Dialpad from "./Dialpad";
 import TransferSheet from "./TransferSheet";
@@ -7,11 +7,14 @@ import CallList from "./CallList";
 import { PopOutButton } from "./MiniCallWindow";
 import AudioUx from "./MuteReminder"; // D3: mic meter, push-to-talk chip, muted reminder
 import VideoStage, { INCALL_ROOT_ID, VideoControls } from "./VideoStage";
-import { openAddContact, useContacts } from "../lib/contactsStore";
-import { displayName, matchContact } from "../lib/contacts";
+import InCallContactCard from "./InCallContactCard";
+import { displayName } from "../lib/contacts";
 import { toneMs } from "../phone/dtmf";
 import { type Call, cleanNumber, phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
+import { installInCallTools } from "../lib/callSession";
+import { canPickOutput, getDevice, setDevice } from "../lib/audioDevices";
+import { getInCallPrefs, getNote, needsHangupConfirm, setNote } from "../lib/incallPrefs";
 import { useT } from "../lib/i18n";
 
 export function useTimer(startedAt: number | null) {
@@ -73,10 +76,28 @@ export default function InCall({ call }: { call: Call }) {
   const multi = useApp((s) => s.profiles.filter((p) => p.is_enabled).length > 1);
   const { quality, noAudio } = useCallQuality(call);
   const failed = call.state === "ended" && !!call.endReason;
+  const [card, setCard] = useState(false);
+  const [confirmEnd, setConfirmEnd] = useState<{ held: boolean; minutes: number } | null>(null);
+  const [speaker, setSpeaker] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(() => getNote(call.id) !== "");
+  const [, bump] = useState(0);
+  const note = getNote(call.id);
+  useEffect(() => {
+    installInCallTools();
+  }, []);
+  const hangUp = () => {
+    haptic("success");
+    if (merged) liveCalls.forEach((c) => phone.hangup(c.id)); // leaves the whole conference
+    else phone.hangup();
+  };
+  const tryHangUp = () => {
+    const elapsed = call.startedAt ? (Date.now() - call.startedAt) / 1000 : 0;
+    const held = allCalls.some((c) => c.held && c.state !== "ended");
+    if (needsHangupConfirm(getInCallPrefs(), elapsed, held)) setConfirmEnd({ held, minutes: Math.floor(elapsed / 60) });
+    else hangUp();
+  };
 
   const name = displayName(call.remote, call.remoteName);
-  const contacts = useContacts((s) => s.contacts);
-  const canAdd = !!call.remote && !matchContact(call.remote, contacts);
   const status =
     call.state === "ended"
       ? call.endReason || t("call.ended")
@@ -103,12 +124,12 @@ export default function InCall({ call }: { call: Call }) {
       <VideoStage call={call} />
       <div className="relative z-10 flex h-full flex-col px-6 pt-8 pb-6">
       <div className="text-center">
-        {canAdd ? (
-          <button aria-label={t("call.saveAsContact")} title={t("call.addToContacts")} className="max-w-full truncate text-3xl font-light" onClick={() => openAddContact({ number: call.remote, name: call.remoteName || "" })}>
+        {call.remote ? (
+          <button aria-label={t("incall.contactOpen", { name: name || call.remote })} className="max-w-full truncate text-3xl font-light" onClick={() => setCard(true)}>
             {name || call.remote}
           </button>
         ) : (
-          <div className="truncate text-3xl font-light">{name || call.remote}</div>
+          <div className="truncate text-3xl font-light">{name}</div>
         )}
         {name && name !== call.remote && <div className="mt-1 text-white/60">{call.remote}</div>}
         {multi && call.line && (
@@ -160,6 +181,28 @@ export default function InCall({ call }: { call: Call }) {
             Send {call.postDialWait}
           </button>
         )}
+        {call.state === "active" && !failed && !pad && (
+          <div className="mx-auto mt-3 w-full max-w-xs">
+            <button className="mx-auto flex items-center gap-1.5 text-sm text-white/70" aria-expanded={notesOpen} onClick={() => setNotesOpen((o) => !o)}>
+              <StickyNote size={14} /> {notesOpen ? t("incall.hideNotes") : t("incall.showNotes")}
+              {!notesOpen && note && <span className="h-1.5 w-1.5 rounded-full bg-white/70" aria-hidden="true" />}
+            </button>
+            {notesOpen && (
+              <textarea
+                aria-label={t("incall.notes")}
+                placeholder={t("incall.notesPlaceholder")}
+                maxLength={1000}
+                rows={3}
+                value={note}
+                onChange={(e) => {
+                  setNote(call.id, e.target.value);
+                  bump((n) => n + 1);
+                }}
+                className="mt-2 w-full resize-none rounded-xl bg-white/10 px-3 py-2 text-start text-sm text-white outline-none placeholder:text-white/40"
+              />
+            )}
+          </div>
+        )}
         {pad && (
           <div aria-label="Sent tones" role="status" className="mt-2 h-7 truncate font-mono text-xl tracking-widest">
             {digits}
@@ -192,12 +235,43 @@ export default function InCall({ call }: { call: Call }) {
             <Ctl label={t("call.transfer")} onClick={() => setXfer(true)} disabled={call.state !== "active" || merged}>
               <PhoneForwarded />
             </Ctl>
+            {speakerSupported() && (
+              <Ctl label={t("incall.speaker")} onClick={() => setSpeaker(true)}>
+                <Volume2 />
+              </Ctl>
+            )}
           </div>
         )}
       </div>
 
       {!failed && !pad && !merged && <VideoControls call={call} />}
 
+      {card && call.remote && <InCallContactCard number={call.remote} name={call.remoteName} onClose={() => setCard(false)} />}
+      {speaker && <SpeakerSheet onClose={() => setSpeaker(false)} />}
+      {confirmEnd && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-6">
+          <div role="alertdialog" aria-modal="true" aria-label={t("incall.confirmTitle")} className="w-full max-w-xs rounded-2xl bg-slate-800 p-5 text-white">
+            <div className="text-lg font-medium">{t("incall.confirmTitle")}</div>
+            <p className="mt-1 text-sm text-white/70">
+              {confirmEnd.held ? t("incall.confirmHeld") : t("incall.confirmLong", { minutes: confirmEnd.minutes })}
+            </p>
+            <div className="mt-4 flex gap-3">
+              <button className="btn flex-1 bg-white/15 text-white" onClick={() => setConfirmEnd(null)}>
+                {t("incall.confirmKeep")}
+              </button>
+              <button
+                className="btn flex-1 bg-red-500 text-white"
+                onClick={() => {
+                  setConfirmEnd(null);
+                  hangUp();
+                }}
+              >
+                {t("incall.confirmEnd")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {adding && call.state === "active" && <AddCallSheet call={call} onCancel={cancelAdd} onPlaced={() => setAdding(false)} />}
       {xfer && (
         <TransferSheet
@@ -223,11 +297,7 @@ export default function InCall({ call }: { call: Call }) {
           <span className="justify-self-center">{!pad && <PopOutButton className="!bg-white/15 !text-white" />}</span>
           <button
             aria-label={t("call.hangUp")}
-            onClick={() => {
-              haptic("success");
-              if (merged) liveCalls.forEach((c) => phone.hangup(c.id)); // leaves the whole conference
-              else phone.hangup();
-            }}
+            onClick={tryHangUp}
             disabled={call.state === "ended"}
             className="mx-auto flex h-[4.75rem] w-[4.75rem] items-center justify-center rounded-full bg-red-500 shadow-lg transition active:scale-95 disabled:opacity-50"
           >
@@ -240,6 +310,57 @@ export default function InCall({ call }: { call: Call }) {
           )}
         </div>
       )}
+      </div>
+    </div>
+  );
+}
+
+/** #74: output picking needs setSinkId (Chromium) or selectAudioOutput; otherwise the button is hidden. */
+const speakerSupported = () => canPickOutput() || (typeof navigator !== "undefined" && !!(navigator.mediaDevices as { selectAudioOutput?: unknown } | undefined)?.selectAudioOutput);
+
+/** Bottom sheet: choose where the call audio plays. Applies at once (the engine re-routes every call). */
+function SpeakerSheet({ onClose }: { onClose: () => void }) {
+  const t = useT();
+  const [outs, setOuts] = useState<MediaDeviceInfo[]>([]);
+  const [cur, setCur] = useState(getDevice("speaker"));
+  useEffect(() => {
+    void navigator.mediaDevices?.enumerateDevices().then((d) => setOuts(d.filter((x) => x.kind === "audiooutput" && x.deviceId !== "default")));
+  }, []);
+  const pick = (id: string) => {
+    setDevice("speaker", id);
+    setCur(id);
+  };
+  const choose = async () => {
+    const m = navigator.mediaDevices as { selectAudioOutput?: () => Promise<MediaDeviceInfo> };
+    try {
+      const d = await m.selectAudioOutput?.();
+      if (d) pick(d.deviceId);
+    } catch {
+      /* dismissed */
+    }
+  };
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50">
+      <button aria-hidden="true" tabIndex={-1} className="absolute inset-0 cursor-default" onClick={onClose} />
+      <div role="dialog" aria-modal="true" aria-label={t("incall.speakerTitle")} className="relative w-full max-w-md rounded-t-2xl bg-slate-800 p-5 pb-8 text-white">
+        <div className="mb-3 flex items-center justify-between">
+          <div className="text-lg font-medium">{t("incall.speakerTitle")}</div>
+          <button aria-label={t("incall.contactClose")} className="p-2 text-white/70" onClick={onClose}>
+            <X size={20} />
+          </button>
+        </div>
+        <div className="space-y-1">
+          {[{ deviceId: "", label: t("incall.speakerDefault") }, ...outs].map((d) => (
+            <button key={d.deviceId} aria-pressed={cur === d.deviceId} className={`block w-full rounded-xl px-3 py-2.5 text-start text-sm ${cur === d.deviceId ? "bg-white text-slate-900" : "bg-white/10"}`} onClick={() => pick(d.deviceId)}>
+              {d.label || d.deviceId.slice(0, 8)}
+            </button>
+          ))}
+        </div>
+        {outs.length === 0 && typeof (navigator.mediaDevices as { selectAudioOutput?: unknown })?.selectAudioOutput === "function" && (
+          <button className="btn mt-3 w-full bg-white/15 text-white" onClick={() => void choose()}>
+            {t("incall.speakerChoose")}
+          </button>
+        )}
       </div>
     </div>
   );
