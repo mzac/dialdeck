@@ -178,3 +178,108 @@ class ProfileOut(BaseModel):
     expiry: int
     has_password: bool
     needs_password: bool = False  # saved password can't be decrypted (SECRET_KEY changed): re-enter it
+
+
+# ---- admin settings (values that reach Asterisk config or other trust decisions) -------------------------------------
+
+
+def validate_external_ip(v: str) -> str:
+    """EXTERNAL_IP: an IPv4/IPv6 literal (what browsers and the PBX use to reach RTP), or empty."""
+    v = v.strip()
+    if not v:
+        return ""
+    try:
+        return str(ipaddress.ip_address(v))
+    except ValueError:
+        raise ValueError("must be an IPv4 or IPv6 address (e.g. 203.0.113.10)") from None
+
+
+_STUN_RE = re.compile(r"^stun:(?P<host>[A-Za-z0-9.-]{1,253})(?::(?P<port>\d{1,5}))?$")
+
+
+def validate_stun_url(v: str) -> str:
+    """STUN_URL: stun:host[:port] (hostname charset only: the host is written into rtp.conf)."""
+    v = v.strip()
+    if not v:
+        return ""
+    m = _STUN_RE.match(v)
+    if not m or not HOST_RE.match(m["host"]):
+        raise ValueError("must look like stun:stun.example.com:3478")
+    if m["port"] is not None and not 1 <= int(m["port"]) <= 65535:
+        raise ValueError("port must be 1-65535")
+    return v
+
+
+_TURN_RE = re.compile(r"^turns?:[A-Za-z0-9.\[\]:-]{1,253}(\?transport=(udp|tcp))?$")
+
+
+def validate_turn_url(v: str) -> str:
+    v = v.strip()
+    if not v:
+        return ""
+    if not _TURN_RE.match(v):
+        raise ValueError("must look like turn:turn.example.com:3478 or turns:turn.example.com:5349?transport=tcp")
+    return v
+
+
+def validate_port(v: int) -> int:
+    if not 1024 <= v <= 65535:
+        raise ValueError("must be between 1024 and 65535")
+    return v
+
+
+def validate_rtp_range(start: int, end: int, sip_port: int) -> str | None:
+    """Cross-field check for the media port range. Returns an error message or None."""
+    if start >= end:
+        return "RTP start must be lower than RTP end"
+    if end - start + 1 > 10000:
+        return "RTP range may cover at most 10000 ports"
+    if start <= sip_port <= end:
+        return "RTP range must not include the SIP port"
+    return None
+
+
+def validate_http_url(v: str, *, schemes: tuple[str, ...] = ("https", "http")) -> str:
+    from urllib.parse import urlparse
+
+    v = v.strip()
+    if not v:
+        return ""
+    if any(ord(c) < 33 or ord(c) == 127 for c in v) or len(v) > 512:
+        raise ValueError("must be a URL without spaces")
+    u = urlparse(v)
+    if u.scheme not in schemes or not u.hostname:
+        raise ValueError("must be a full URL starting with " + " or ".join(s + "://" for s in schemes))
+    return v
+
+
+EMAIL_RE = re.compile(r"^[^\s@:]{1,64}@[A-Za-z0-9.-]{1,253}$")
+
+
+def validate_vapid_subject(v: str) -> str:
+    """Contact for push services: a mailto: address or an https: URL."""
+    v = v.strip()
+    if v.startswith("mailto:"):
+        if not EMAIL_RE.match(v[7:]):
+            raise ValueError("mailto: needs a valid email address, e.g. mailto:admin@example.com")
+        return v
+    if v.startswith("https://"):
+        return validate_http_url(v, schemes=("https",))
+    raise ValueError("must start with mailto: or https://")
+
+
+HEADER_RE = re.compile(r"^[A-Za-z0-9-]{1,64}$")
+
+
+def validate_header_name(v: str) -> str:
+    v = v.strip()
+    if v and not HEADER_RE.match(v):
+        raise ValueError("must be an HTTP header name such as Remote-User")
+    return v
+
+
+def validate_label(v: str, *, max_len: int = 64) -> str:
+    v = v.strip()
+    if len(v) > max_len or any(ord(c) < 32 or ord(c) == 127 for c in v):
+        raise ValueError(f"at most {max_len} characters, no control characters")
+    return v

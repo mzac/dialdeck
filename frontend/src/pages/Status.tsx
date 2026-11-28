@@ -2,12 +2,14 @@ import { ChevronLeft } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { usePhone } from "../phone/engine";
+import { CHECK_SETTING, openSettings } from "../lib/settingsApi";
 import { useApp } from "../store";
 
 type Check = { id: string; level: "ok" | "info" | "warn" | "error"; title: string; detail: string; fix: string };
 
 /** Admin-only setup checks: common misconfigurations with a suggested fix. */
 function SetupChecks() {
+  const user = useApp((s) => s.user);
   const [checks, setChecks] = useState<Check[] | null>(null);
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -34,6 +36,11 @@ function SetupChecks() {
             </div>
             {c.detail && <p className="mt-1 text-sm text-muted">{c.detail}</p>}
             {c.fix && c.level !== "ok" && <p className="mt-1 text-sm">Fix: {c.fix}</p>}
+            {c.level !== "ok" && user?.role === "admin" && CHECK_SETTING[c.id] && (
+              <button className="mt-2 text-sm text-accent" aria-label={`Open settings: ${c.title}`} onClick={() => openSettings(CHECK_SETTING[c.id])}>
+                Open server settings
+              </button>
+            )}
           </li>
         ))}
       </ul>

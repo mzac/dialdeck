@@ -27,59 +27,29 @@ STATIC_DIR = Path(os.getenv("STATIC_DIR", Path(__file__).resolve().parent.parent
 ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "admin").strip().lower() or "admin"
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")  # empty → "admin", shown on login page until changed
 
-# true forces the Secure flag; false means "auto": Secure whenever the request is HTTPS
-# (X-Forwarded-Proto from a trusted proxy counts), so it just works behind an HTTPS proxy.
-COOKIE_SECURE = _bool("COOKIE_SECURE", False)
-SESSION_HOURS = _int("SESSION_HOURS", 168)
-
-# Asterisk / media
+# Everything below is environment-only (read once). GUI-editable values (SESSION_HOURS, COOKIE_SECURE, EXTERNAL_IP,
+# RTP_START/RTP_END, SIP_PORT, STUN_URL, TURN_*, VAPID_SUBJECT, AUTH_PROXY_*, OIDC_*, ADMIN_BACKUP_HTTP, LOG_LEVEL,
+# DEFAULT_RING_REGION, DEFAULT_RINGTONE) are resolved live by backend/settings.py (env var > database > default):
+# `config.NAME` still works for them through the module-level __getattr__ at the bottom of this file.
 ASTERISK_ENABLED = _bool("ASTERISK_ENABLED", True)
 ASTERISK_RUN_DIR = Path(os.getenv("ASTERISK_RUN_DIR", "/tmp/dialdeck-asterisk"))
-EXTERNAL_IP = os.getenv("EXTERNAL_IP", "").strip()  # public/LAN IP browsers use to reach RTP
-RTP_START = _int("RTP_START", 10000)
-RTP_END = _int("RTP_END", 10099)
-SIP_PORT = _int("SIP_PORT", 5060)  # local port Asterisk uses toward PBXs/providers
 # Asterisk-internal ports on 127.0.0.1 (change only if they clash, e.g. with Kubernetes hostNetwork)
 ASTERISK_HTTP_PORT = _int("ASTERISK_HTTP_PORT", 8088)
 ASTERISK_AMI_PORT = _int("ASTERISK_AMI_PORT", 5038)
 
-# ICE servers handed to the browser (optional)
-STUN_URL = os.getenv("STUN_URL", "").strip()
-TURN_URL = os.getenv("TURN_URL", "").strip()
-TURN_USERNAME = os.getenv("TURN_USERNAME", "")
-TURN_PASSWORD = os.getenv("TURN_PASSWORD", "")
+# true freezes the Admin Settings page (GitOps / Kubernetes: configuration only through the environment)
+SETTINGS_LOCKED = _bool("DIALDECK_SETTINGS_LOCKED", False)
 
-# Contact for push services (VAPID "sub" claim): a mailto: or https: URL
-VAPID_SUBJECT = os.getenv("VAPID_SUBJECT", "https://github.com/mzac/dialdeck")
 
-# Reverse-proxy (forward-auth) sign-in: trust a username header set by Authelia, Authentik, oauth2-proxy...
-AUTH_PROXY_HEADER = os.getenv("AUTH_PROXY_HEADER", "").strip()  # e.g. Remote-User
-AUTH_PROXY_AUTOCREATE = _bool("AUTH_PROXY_AUTOCREATE", False)
-AUTH_PROXY_GROUPS_HEADER = os.getenv("AUTH_PROXY_GROUPS_HEADER", "").strip()  # e.g. Remote-Groups
-AUTH_PROXY_ADMIN_GROUP = os.getenv("AUTH_PROXY_ADMIN_GROUP", "").strip()
-# Direct peers allowed to set the header: comma-separated IPs/CIDRs. Required when AUTH_PROXY_HEADER is set, never
-# inherited from FORWARDED_ALLOW_IPS, and "*" / 0.0.0.0/0 / ::/0 are refused (header auth stays off, see sso.py).
-AUTH_PROXY_TRUSTED_IPS = os.getenv("AUTH_PROXY_TRUSTED_IPS", "").strip()
+def __getattr__(name: str):
+    """PEP 562: live, GUI-editable settings. Only called for names not defined above."""
+    from . import settings
 
-# OpenID Connect login (authorization code + PKCE)
-OIDC_ISSUER = os.getenv("OIDC_ISSUER", "").strip().rstrip("/")
-OIDC_CLIENT_ID = os.getenv("OIDC_CLIENT_ID", "").strip()
-OIDC_CLIENT_SECRET = os.getenv("OIDC_CLIENT_SECRET", "").strip()
-OIDC_REDIRECT_URL = os.getenv("OIDC_REDIRECT_URL", "").strip()  # default: <request origin>/api/auth/oidc/callback
-OIDC_LABEL = os.getenv("OIDC_LABEL", "SSO").strip() or "SSO"
-OIDC_ADMIN_GROUP = os.getenv("OIDC_ADMIN_GROUP", "").strip()
-OIDC_GROUPS_CLAIM = os.getenv("OIDC_GROUPS_CLAIM", "groups").strip() or "groups"
-OIDC_AUTOCREATE = _bool("OIDC_AUTOCREATE", False)
-# Link a *pre-existing* local account to the first OIDC subject that claims its username. Off by default (account
-# takeover risk). Even when on: never admin accounts; an email fallback needs email_verified=true.
-OIDC_LINK_BY_USERNAME = _bool("OIDC_LINK_BY_USERNAME", False)
-OIDC_SESSION_HOURS = _int("OIDC_SESSION_HOURS", 24)  # lifetime of sessions created by an OIDC sign-in
-OIDC_ENABLED = bool(OIDC_ISSUER and OIDC_CLIENT_ID)
-
-# GET/POST /api/admin/backup hands out a copy of the master secret: off unless explicitly enabled (use the CLI)
-ADMIN_BACKUP_HTTP = _bool("ADMIN_BACKUP_HTTP", False)
-
-LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
+    if name == "OIDC_ENABLED":
+        return bool(settings.get("OIDC_ISSUER") and settings.get("OIDC_CLIENT_ID"))
+    if name in settings.SPECS:
+        return settings.get(name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def secret_key() -> bytes:
