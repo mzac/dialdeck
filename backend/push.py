@@ -19,7 +19,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import delete, select, update
 
@@ -181,6 +181,11 @@ async def _deliver(db, sub: PushSubscription, body: bytes, ttl: int) -> tuple[bo
     return False, status
 
 
+def _session_cutoff() -> datetime:
+    """Sessions idle longer than this are expired (same horizon auth._prune_sessions uses)."""
+    return datetime.now(timezone.utc) - timedelta(hours=max(config.SESSION_HOURS, config.OIDC_SESSION_HOURS) + 24)
+
+
 async def send_to_user(user_id: int, message: dict, ttl: int = 30, exclude_session: str | None = None) -> int:
     """Push to all of a user's subscribed devices. Returns how many accepted it."""
     async with database.SessionLocal() as db:
@@ -188,6 +193,11 @@ async def send_to_user(user_id: int, message: dict, ttl: int = 30, exclude_sessi
         if exclude_session:
             skip = select(PushHealth.subscription_id).where(PushHealth.session_id == exclude_session)
             q = q.where(PushSubscription.id.not_in(skip))
+        # Skip devices whose bound session is gone, revoked or long expired (a signed-out browser must not ring).
+        live = select(PushHealth.subscription_id).join(UserSession, UserSession.id == PushHealth.session_id)
+        live = live.where(UserSession.revoked.is_(False), UserSession.last_seen_at >= _session_cutoff())
+        bound = select(PushHealth.subscription_id).where(PushHealth.session_id.is_not(None))
+        q = q.where(PushSubscription.id.not_in(bound) | PushSubscription.id.in_(live))
         subs = (await db.scalars(q)).all()
         body = json.dumps(message).encode()
         delivered = 0

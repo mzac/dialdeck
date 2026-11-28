@@ -122,7 +122,7 @@ self.addEventListener("push", (e) => {
           { action: "answer", title: "Answer" },
           { action: "decline", title: "Decline" },
         ],
-        data: { url: rel(`?call=${d.profile}`), profile: d.profile, uid: d.uid || "" },
+        data: { url: rel(`?call=${d.profile}`), profile: d.profile, uid: d.uid || "", caller: d.caller || "" },
       }),
     );
   } else if (d.type === "missed") {
@@ -204,7 +204,8 @@ self.addEventListener("notificationclick", (e) => {
     return;
   }
   const answer = e.action === "answer";
-  const url = data.url || SCOPE;
+  // Defense in depth: only ever open or steer pages inside our own scope (the payload is server-built, but be sure).
+  const url = typeof data.url === "string" && data.url.startsWith(SCOPE) ? data.url : SCOPE;
   e.waitUntil(
     (async () => {
       const all = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
@@ -218,7 +219,8 @@ self.addEventListener("notificationclick", (e) => {
         /* no Web Locks in workers: fall back to the first window */
       }
       target = target || wins[0] || null;
-      const msg = { type: "open", url, answer, ts: Date.now() };
+      // `caller` limits Answer to the call that was notified (not any call that rings in the next seconds).
+      const msg = { type: "open", url, answer, caller: String(data.caller || ""), ts: Date.now() };
       if (target) {
         target.postMessage(msg);
         if ("focus" in target) return target.focus();

@@ -197,11 +197,19 @@ app.include_router(contactflags.router)
 app.include_router(paging.router)
 
 
+# Only the microphone and camera are used (plus PiP, fullscreen, wake lock and autoplay, which stay at their defaults).
+PERMISSIONS_POLICY = ", ".join(
+    ["microphone=(self)", "camera=(self)"]
+    + [f"{f}=()" for f in ("geolocation", "display-capture", "usb", "payment", "serial", "hid", "bluetooth", "midi")]
+    + [f"{f}=()" for f in ("accelerometer", "gyroscope", "magnetometer", "idle-detection", "browsing-topics")]
+)
+
 CSP = "; ".join(
     [
         "default-src 'self'",
         "script-src 'self'",
-        "style-src 'self' 'unsafe-inline'",  # a few inline style="" attributes (level meters)
+        # 'unsafe-inline': MiniCallWindow injects <style> elements into the PiP window (React style={} needs no allowance)
+        "style-src 'self' 'unsafe-inline'",
         "img-src 'self' data:",
         "connect-src 'self'",  # same-origin ws/wss: the explicit origin is added per request, see below
         "media-src 'self' blob:",
@@ -237,7 +245,7 @@ async def security_headers(request, call_next):
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     resp.headers.setdefault("Referrer-Policy", "same-origin")
     resp.headers.setdefault("X-Frame-Options", "DENY")
-    resp.headers.setdefault("Permissions-Policy", "microphone=(self), camera=(self)")
+    resp.headers.setdefault("Permissions-Policy", PERMISSIONS_POLICY)
     return resp
 
 

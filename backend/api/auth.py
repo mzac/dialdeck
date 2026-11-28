@@ -310,8 +310,9 @@ def _oidc_redirect_uri(request: Request) -> str:
     return config.OIDC_REDIRECT_URL or str(request.base_url).rstrip("/") + config.under_base("/api/auth/oidc/callback")
 
 
-def _oidc_fail(message: str) -> RedirectResponse:
-    resp = RedirectResponse(config.under_base("/?") + urllib.parse.urlencode({"sso_error": message}), status_code=303)
+# The login page maps these short codes to translated messages (Login.tsx); never put free text or names here.
+def _oidc_fail(code: str) -> RedirectResponse:
+    resp = RedirectResponse(config.under_base("/?") + urllib.parse.urlencode({"sso_error": code}), status_code=303)
     resp.delete_cookie(OIDC_COOKIE, path=config.under_base("/api/auth/oidc"))
     return resp
 
@@ -321,7 +322,7 @@ async def _oidc_redirect(request: Request, connect_user: int | None):
         endpoint = (await sso.discovery())["authorization_endpoint"]
     except (sso.OIDCError, KeyError) as exc:
         sso.log.warning("OIDC discovery failed: %s", exc)
-        return _oidc_fail("The sign-in provider is unreachable")
+        return _oidc_fail("unreachable")
     state, nonce = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
     verifier, challenge = sso.pkce_pair()
     params = {
@@ -375,9 +376,9 @@ async def oidc_callback(
         raise HTTPException(404, "OIDC is not configured")
     saved = sso.unpack_state(request.cookies.get(OIDC_COOKIE, ""))
     if error:
-        return _oidc_fail("Sign-in was cancelled or refused")
+        return _oidc_fail("refused")
     if not saved or not code or not secrets.compare_digest(saved["s"], state):
-        return _oidc_fail("Sign-in expired. Please try again")
+        return _oidc_fail("expired")
     issuer, client_id = config.OIDC_ISSUER, config.OIDC_CLIENT_ID
     try:
         tokens = await sso.exchange_code(code, saved["v"], _oidc_redirect_uri(request))
@@ -388,7 +389,7 @@ async def oidc_callback(
             claims = sso.validate_id_token(id_token, await sso.jwks(force=True), issuer, client_id, saved["n"])
     except (sso.OIDCError, KeyError) as exc:
         sso.log.warning("OIDC sign-in failed: %s", exc)
-        return _oidc_fail("Sign-in failed")
+        return _oidc_fail("failed")
 
     subject = str(claims["sub"])[:255]
     link = await db.scalar(select(OidcLink).where(OidcLink.issuer == issuer, OidcLink.subject == subject))
@@ -397,18 +398,18 @@ async def oidc_callback(
     if saved.get("c") is not None:
         me_user = await user_from_cookie(request.cookies.get(COOKIE_NAME), db)
         if not me_user or me_user.id != saved["c"]:
-            return _oidc_fail("Sign in again before connecting SSO")
+            return _oidc_fail("signin_required")
         if link and link.user_id != me_user.id:
-            return _oidc_fail("That identity is already connected to another account")
+            return _oidc_fail("identity_taken")
         if not link:
             if await db.scalar(select(OidcLink).where(OidcLink.issuer == issuer, OidcLink.user_id == me_user.id)):
-                return _oidc_fail("Your account is already connected to a different identity")
+                return _oidc_fail("account_linked")
             db.add(OidcLink(issuer=issuer, subject=subject, user_id=me_user.id))
             try:
                 await db.commit()
             except IntegrityError:
                 await db.rollback()
-                return _oidc_fail("That identity is already connected")
+                return _oidc_fail("identity_connected")
         resp = RedirectResponse(config.under_base("/?sso_connected=1"), status_code=303)
         resp.delete_cookie(OIDC_COOKIE, path=config.under_base("/api/auth/oidc"))
         return resp
@@ -421,7 +422,7 @@ async def oidc_callback(
     if not user:
         username = sso.username_from_claims(claims)
         if not username:
-            return _oidc_fail("Your account has no usable username")
+            return _oidc_fail("no_username")
         existing = await db.scalar(select(User).where(User.username == username))
         if existing:
             # Never link by name by default: whoever controls a username at the provider must not get that local
@@ -435,10 +436,7 @@ async def oidc_callback(
             )
             if not linkable:
                 sso.log.warning("OIDC sign-in refused: a local account %r exists and is not linked", username)
-                return _oidc_fail(
-                    f"A local account named {username!r} already exists. Sign in with its password, "
-                    "then use Connect SSO in your settings"
-                )
+                return _oidc_fail("local_exists")
             user = existing
         elif config.OIDC_AUTOCREATE:
             user = User(username=username, password_hash=hash_password(secrets.token_urlsafe(32)), role="user")
@@ -450,21 +448,21 @@ async def oidc_callback(
                 link = await db.scalar(select(OidcLink).where(OidcLink.issuer == issuer, OidcLink.subject == subject))
                 user = await db.get(User, link.user_id) if link else None
                 if not user:
-                    return _oidc_fail("Sign-in conflicted with another request. Please try again")
+                    return _oidc_fail("conflict")
         else:
-            return _oidc_fail(f"No DialDeck account for {username!r}. Ask an admin to create it")
+            return _oidc_fail("no_account")
         if not link:
             db.add(OidcLink(issuer=issuer, subject=subject, user_id=user.id))
     if user.is_disabled:
         await db.rollback()
-        return _oidc_fail("This account is disabled")
+        return _oidc_fail("disabled")
     await sso.sync_admin_role(db, user, sso.claims_are_admin(claims), bool(config.OIDC_ADMIN_GROUP), "OIDC")
     user.last_login_at = datetime.now(timezone.utc)
     try:
         await db.commit()
     except IntegrityError:
         await db.rollback()
-        return _oidc_fail("Sign-in conflicted with another request. Please try again")
+        return _oidc_fail("conflict")
     resp = RedirectResponse(config.under_base("/"), status_code=303)
     await issue_session(db, request, resp, user, hours=config.OIDC_SESSION_HOURS)
     resp.delete_cookie(OIDC_COOKIE, path=config.under_base("/api/auth/oidc"))

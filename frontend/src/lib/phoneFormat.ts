@@ -199,3 +199,10 @@ export function sanityWarnings(input: string, family: Family): Warning[] {
   }
   return out;
 }
+
+/** Does a call from `remote` match the notified `caller`? Undefined caller = no restriction. Compared as dialled digits. */
+export function callerMatches(caller: string | undefined, remote: string | undefined): boolean {
+  if (caller === undefined) return true;
+  const norm = (n: string | undefined) => (n ?? "").replace(/[^0-9+*#]/g, "");
+  return norm(caller) === norm(remote);
+}
