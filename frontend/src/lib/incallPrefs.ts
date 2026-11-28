@@ -91,6 +91,10 @@ export function setNote(callId: string, text: string) {
     /* ignore */
   }
 }
+/** Sign-out: drop every in-memory draft (the sessionStorage copies are wiped by lib/storage.ts). */
+export function resetNotes() {
+  notes.clear();
+}
 export function clearNote(callId: string) {
   notes.delete(callId);
   try {

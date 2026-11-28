@@ -4,13 +4,15 @@
  * DEVICE-WIDE preferences (survive sign-out, shared by whoever uses this browser; nothing personal in them):
  *   dialdeck.theme, dialdeck.region, dialdeck.ringvol, dialdeck.haptics, dialdeck.muteReminder, dialdeck.ringstyle,
  *   dialdeck.paging.delay, dialdeck.dev.* (audio/camera device ids), dialdeck.primed.* (permission primers shown),
- *   the cached UI language (lib/i18n.ts), dialdeck.settingsGroup (session, a one-shot hint).
+ *   the cached UI language (lib/i18n.ts), dialdeck.settingsGroup (session, a one-shot hint),
+ *   dialdeck.incall (in-call tool settings: beep, chimes, hang-up guard, post-call sheet).
  *
  * USER DATA (names, numbers, per-account choices): must never leak to the next person on a shared device.
  *   Keyed per user (`userKey`) where the owner is known, and wiped by `clearUserData()` on logout / dropSession:
  *   dialdeck.recents.<uid> (call history), dialdeck.recentsSeen, dialdeck.favorder, dialdeck.profile,
  *   dialdeck.intercom, dialdeck.alertRing, dialdeck.ringtones (cache with custom tone labels), dialdeck.dnd,
- *   dialdeck.checklist.hidden, and the sessionStorage number hand-off dialdeck.dial.
+ *   dialdeck.checklist.hidden, dialdeck.forwarding (last forwarding action per line), and the sessionStorage
+ *   number hand-off dialdeck.dial and the call-note drafts dialdeck.callnote.<callId>.
  *
  * A new key holding anything user-specific goes in USER_KEYS (or under a USER_PREFIXES prefix).
  */
@@ -27,9 +29,11 @@ export const USER_KEYS = [
   "dialdeck.ringtones",
   "dialdeck.dnd",
   "dialdeck.checklist.hidden",
+  "dialdeck.forwarding",
 ];
 const USER_PREFIXES = ["dialdeck.recents."];
 const USER_SESSION_KEYS = ["dialdeck.dial"];
+const USER_SESSION_PREFIXES = ["dialdeck.callnote."];
 
 function wipe(store: Storage, keys: string[], prefixes: string[]) {
   try {
@@ -46,5 +50,5 @@ function wipe(store: Storage, keys: string[], prefixes: string[]) {
 /** Remove everything user-specific from this browser (sign-out, lost session). Device-wide preferences stay. */
 export function clearUserData() {
   wipe(localStorage, USER_KEYS, USER_PREFIXES);
-  wipe(sessionStorage, USER_SESSION_KEYS, []);
+  wipe(sessionStorage, USER_SESSION_KEYS, USER_SESSION_PREFIXES);
 }
