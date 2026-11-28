@@ -74,6 +74,8 @@ async def handle_event(ev: dict[str, str]) -> None:
     direction = ev.get("Direction", "")
     if pid is None or not uid or direction not in ("in", "out"):
         return
+    if kind == "DialDeckCallStart" and direction == "out" and not _text(ev.get("Number")):
+        return  # no dialled number = nothing to log (the built-in echo test shows up this way); it would never get an End
     for attempt in (1, 2):
         try:
             await _record(kind, pid, uid, direction, ev)
@@ -103,6 +105,10 @@ async def _record_screened(ev: dict[str, str]) -> None:
             owner = await db.scalar(select(SipProfile.owner_id).where(SipProfile.id == pid))
             if owner is None:
                 return
+            if await db.scalar(
+                select(CallRecord.id).where(CallRecord.uniqueid == uid, CallRecord.owner_id == owner).limit(1)
+            ):
+                return  # the same event delivered twice: one closed row is enough
             t = now()
             db.add(
                 CallRecord(

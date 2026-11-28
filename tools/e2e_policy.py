@@ -23,6 +23,9 @@ def _hang_up(*pages):
             if p.get_by_role("button", name="Hang up").count():
                 p.get_by_role("button", name="Hang up").click()
                 time.sleep(1)
+            elif p.get_by_role("button", name="Close", exact=True).count():  # a refused call leaves the failed-call screen
+                p.get_by_role("button", name="Close", exact=True).click()
+                time.sleep(0.5)
         except Exception:  # noqa: BLE001
             pass
 

@@ -35,11 +35,11 @@ def checks(browser, alice, bob, mod) -> None:
         lvl = int(meter.get_attribute("aria-valuenow") or "0")
         check("mic level meter shows activity while unmuted", lvl > 0, f"level={lvl}")
         check("analyser is live during the call", alice.evaluate("window.dialdeckAudio.liveAnalysers()") == 1)
-        check("no muted reminder while unmuted", alice.get_by_label("Muted reminder").count() == 0)
+        check("no muted reminder while unmuted", alice.get_by_label("Muted reminder", exact=True).count() == 0)
 
         # muted reminder
         alice.get_by_role("button", name="Mute", exact=True).click()
-        reminder = alice.get_by_label("Muted reminder")
+        reminder = alice.get_by_label("Muted reminder", exact=True)
         expect(reminder).to_be_visible(timeout=6000)
         check("muted reminder appears while muted and speaking", True)
         check("sender track disabled while muted", alice.evaluate(SENDER_ENABLED) is False)
@@ -61,8 +61,8 @@ def checks(browser, alice, bob, mod) -> None:
         # Unmute from the reminder
         if reminder.count() == 0:
             time.sleep(0.1)
-        if alice.get_by_label("Muted reminder").count():
-            alice.get_by_label("Muted reminder").get_by_label("Unmute").click()
+        if alice.get_by_label("Muted reminder", exact=True).count():
+            alice.get_by_label("Muted reminder", exact=True).get_by_label("Unmute", exact=True).click()
         else:
             alice.get_by_role("button", name="Unmute", exact=True).click()
         expect(alice.get_by_role("button", name="Mute", exact=True)).to_be_visible(timeout=3000)

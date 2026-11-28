@@ -22,7 +22,7 @@ def checks(browser, alice, bob, mod) -> None:
         fresh.goto(link)
         expect(fresh.get_by_role("button", name="Sign in on this device")).to_be_visible(timeout=10000)
         fresh.get_by_role("button", name="Sign in on this device").click()
-        expect(fresh.get_by_role("button", name="Phone")).to_be_visible(timeout=15000)
+        expect(fresh.get_by_role("button", name="Phone", exact=True)).to_be_visible(timeout=15000)
         st, me = mod.api(fresh, "GET", "/api/auth/me")
         check("the link signs the new device in as alice", st == 200 and me["username"] == "admin", str(me))
         check("the token is gone from the URL", "provision" not in fresh.url)
@@ -51,7 +51,7 @@ def checks(browser, alice, bob, mod) -> None:
         invitee.get_by_label("New password", exact=True).fill("dave-pass-123")
         invitee.get_by_label("Confirm new password").fill("dave-pass-123")
         invitee.get_by_role("button", name="Set password and sign in").click()
-        expect(invitee.get_by_role("button", name="Phone")).to_be_visible(timeout=15000)
+        expect(invitee.get_by_role("button", name="Phone", exact=True)).to_be_visible(timeout=15000)
         st, me = mod.api(invitee, "GET", "/api/auth/me")
         check("the invite sets the password and signs in", st == 200 and me["username"] == "dave", str(me))
     finally:

@@ -15,7 +15,7 @@ from playwright.sync_api import expect
 
 def checks(browser, alice, bob, mod):
     check = mod.check
-    alice.get_by_role("button", name="Recents", exact=True).click()
+    alice.get_by_role("button", name=re.compile(r"(^|\s)Recents$")).click()
     time.sleep(1)
     rows = alice.locator("ul.card > li")
     try:
@@ -49,7 +49,7 @@ def checks(browser, alice, bob, mod):
         alice.get_by_role("button", name=re.compile("^Delete")).first.click()
         time.sleep(6.5)
         alice.reload()
-        alice.get_by_role("button", name="Recents", exact=True).click()
+        alice.get_by_role("button", name=re.compile(r"(^|\s)Recents$")).click()
         time.sleep(1)
         check("recents: delete is committed after the Undo window", alice.locator("ul.card > li").count() == n - 1 or n == 1)
 

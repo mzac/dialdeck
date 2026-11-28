@@ -15,10 +15,12 @@ from playwright.sync_api import expect
 
 def checks(browser, alice, bob, h) -> None:
     check = h.check
+    _, before = h.api(alice, "GET", "/api/devices")  # earlier checks left sessions behind
+    n0 = len(before or [])
     second = h.new_page(browser)
     try:
         h.login(second, "admin", "admin-pass-1")
-        expect(second.get_by_role("button", name="Phone")).to_be_visible(timeout=15000)
+        expect(second.get_by_role("button", name="Phone", exact=True)).to_be_visible(timeout=15000)
 
         # alice's first page notices the new sign-in (the banner polls; focus triggers an immediate check)
         alice.evaluate("window.dispatchEvent(new Event('focus'))")
@@ -36,15 +38,15 @@ def checks(browser, alice, bob, h) -> None:
         alice.get_by_role("button", name="More").click()
         devices = alice.get_by_label("Devices", exact=True)
         expect(devices).to_be_visible(timeout=5000)
-        expect(devices.locator("li")).to_have_count(2, timeout=5000)
-        check("Devices lists 2 sessions", devices.locator("li").count() == 2)
+        expect(devices.locator("li")).to_have_count(n0 + 1, timeout=5000)
+        check("Devices lists the new session", devices.locator("li").count() == n0 + 1)
         check("one of them is flagged 'This device'", devices.get_by_text("This device").count() == 1)
 
         # Revoke the second device from the first
         devices.get_by_role("button", name="Sign out", exact=False).first.click()
         devices.get_by_role("button", name="Sign out", exact=False).first.click()  # confirm
-        expect(devices.locator("li")).to_have_count(1, timeout=5000)
-        check("revoked device disappears from the list", devices.locator("li").count() == 1)
+        expect(devices.locator("li")).to_have_count(n0, timeout=5000)
+        check("revoked device disappears from the list", devices.locator("li").count() == n0)
 
         # the second device's next API call bounces it to the login page; the first stays signed in
         time.sleep(0.5)
@@ -57,4 +59,4 @@ def checks(browser, alice, bob, h) -> None:
         check("alice's first device stays signed in", status == 200, f"status={status}")
     finally:
         second.context.close()
-        alice.get_by_role("button", name="Phone").click()
+        alice.get_by_role("button", name="Phone", exact=True).click()
