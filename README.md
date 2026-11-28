@@ -110,7 +110,7 @@ and call between them.
 <details>
 <summary><b>Kubernetes</b></summary>
 
-Recommended: the Helm chart (`helm install dialdeck ./deploy/helm/dialdeck -f deploy/helm/dialdeck/examples/<platform>.yaml`, works on Talos/AKS/EKS/GKE/k3s; see [its README](deploy/helm/dialdeck/README.md)). Plain manifests:
+Recommended: the Helm chart, published at `oci://ghcr.io/mzac/charts/dialdeck` (`helm install dialdeck oci://ghcr.io/mzac/charts/dialdeck --devel -f <platform>.yaml` for the edge build, using an example from `deploy/helm/dialdeck/examples/`; works on Talos/AKS/EKS/GKE/k3s; see [its README](deploy/helm/dialdeck/README.md)). Plain manifests:
 
 ```bash
 kubectl apply -k deploy/kubernetes          # hostNetwork (simplest for VoIP)

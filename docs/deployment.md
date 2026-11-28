@@ -192,8 +192,9 @@ browsers that Service's IP (`EXTERNAL_IP`). The default `networking.mode: loadBa
 3. **Install**:
 
 ```bash
-helm install dialdeck ./deploy/helm/dialdeck -n dialdeck --create-namespace \
-  -f deploy/helm/dialdeck/examples/talos-metallb.yaml      # or aks / eks / gke / k3s / nodeport / hostnetwork
+# Published chart (edge until v1.0.0; then --version X.Y.Z). Or use ./deploy/helm/dialdeck from a checkout.
+helm install dialdeck oci://ghcr.io/mzac/charts/dialdeck --devel -n dialdeck --create-namespace \
+  -f talos-metallb.yaml      # copy from deploy/helm/dialdeck/examples/: aks / eks / gke / k3s / nodeport / hostnetwork
 kubectl -n dialdeck get svc dialdeck-rtp                   # wait for EXTERNAL-IP
 ```
 

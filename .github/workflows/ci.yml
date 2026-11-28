@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels its older, still-running checks. Runs on main always finish.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   backend:
     runs-on: ubuntu-latest
@@ -40,8 +45,67 @@ jobs:
         working-directory: frontend
       - run: npm test
         working-directory: frontend
+      - run: npm run i18n:check
+        working-directory: frontend
       - run: npm run build
         working-directory: frontend
+
+  chart:
+    # The Helm chart must lint and render valid Kubernetes objects for every platform example, unchanged.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.2
+      - name: Install kubeconform
+        env:
+          KUBECONFORM_VERSION: v0.8.0
+        run: |
+          curl -fsSL -o /tmp/kc.tgz "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
+          tar -xzf /tmp/kc.tgz -C /usr/local/bin kubeconform
+      - name: Lint and validate (defaults + every example)
+        run: |
+          chart=deploy/helm/dialdeck
+          helm lint --strict "$chart"
+          helm template t "$chart" | kubeconform -strict -summary -kubernetes-version 1.27.0
+          for f in "$chart"/examples/*.yaml; do
+            echo "::group::$f"
+            helm lint --strict "$chart" -f "$f"
+            helm template t "$chart" -f "$f" | kubeconform -strict -summary -kubernetes-version 1.27.0
+            echo "::endgroup::"
+          done
+      - name: Kustomize manifests render
+        run: |
+          for d in deploy/kubernetes deploy/kubernetes-loadbalancer; do
+            [ -f "$d/kustomization.yaml" ] && kubectl kustomize "$d" | kubeconform -strict -summary -kubernetes-version 1.27.0
+          done
+
+  image:
+    # Pull requests: the image must build, and must not ship a CRITICAL vulnerability that has a fix.
+    # (Pushes to main build, scan and publish in docker-publish.yml.)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker build --build-arg VERSION=pr-${{ github.event.pull_request.number }} -t dialdeck:pr .
+      - name: Gate on fixable CRITICAL
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: dialdeck:pr
+          format: table
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+  dependency-review:
+    # Flags newly added dependencies with known vulnerabilities or incompatible licences.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
 
   e2e:
     # Full stack: DialDeck + demo PBX + two headless Chromium phones placing real calls.

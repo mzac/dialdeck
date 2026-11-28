@@ -17,10 +17,28 @@ so the chart publishes them with a **LoadBalancer** Service and DialDeck must te
 
 ## Quick start
 
+The chart is published as an OCI artifact next to the image:
+
+| Channel | Chart | Image it runs |
+|---|---|---|
+| Stable (from v1.0.0) | `oci://ghcr.io/mzac/charts/dialdeck --version X.Y.Z` | `ghcr.io/mzac/dialdeck:X.Y.Z` |
+| Edge (every push to `main`) | `oci://ghcr.io/mzac/charts/dialdeck --devel` | `ghcr.io/mzac/dialdeck:edge` |
+
 ```bash
-# Talos / bare metal with MetalLB (edit the IP in the file first)
+# Grab an example values file and edit the IP/host in it first
+curl -fsSLO https://raw.githubusercontent.com/mzac/dialdeck/main/deploy/helm/dialdeck/examples/talos-metallb.yaml
+
+# Edge build (until v1.0.0 is out); for a release use --version X.Y.Z instead of --devel
+helm install dialdeck oci://ghcr.io/mzac/charts/dialdeck --devel \
+  -n dialdeck --create-namespace -f talos-metallb.yaml
+
+# Or straight from a checkout of this repository
 helm install dialdeck ./deploy/helm/dialdeck -n dialdeck --create-namespace -f deploy/helm/dialdeck/examples/talos-metallb.yaml
 ```
+
+Edge charts are versioned `0.1.0-edge.<build>` and run the moving `:edge` tag, so add `--set image.pullPolicy=Always`
+to get the newest image whenever the pod restarts. `helm upgrade dialdeck oci://ghcr.io/mzac/charts/dialdeck --devel
+--reuse-values` moves to the newest edge chart.
 
 Examples (copy one, edit the IP/host): `aks.yaml`, `eks.yaml`, `gke.yaml`, `talos-metallb.yaml`, `k3s.yaml`,
 `nodeport.yaml`, `hostnetwork.yaml`. Each header explains how to reserve the IP.

@@ -3,6 +3,9 @@ name: Publish image
 # Release channels (ghcr.io/<owner>/dialdeck):
 #   :latest, :X.Y.Z, :X.Y   built from a v* tag (stable releases; :latest skips pre-releases)
 #   :edge, :sha-xxxxxxx     built from every push to main
+# Helm chart (oci://ghcr.io/<owner>/charts/dialdeck), pushed after the image is promoted:
+#   X.Y.Z                   from a v* tag, appVersion X.Y.Z (pulls image :X.Y.Z)
+#   <chart>-edge.<run>      from main, appVersion "edge" (pulls image :edge); install with --devel
 #
 # Flow: build -> scan -> promote. The build pushes the multi-arch image by digest only (no tag), the scan runs on
 # that digest, and the public tags are applied in the last job only if the scan passed.
@@ -129,3 +132,35 @@ jobs:
           args=()
           while read -r t; do [ -n "$t" ] && args+=(-t "$t"); done <<< "$TAGS"
           docker buildx imagetools create "${args[@]}" "$SOURCE"
+
+  chart:
+    # Publish the Helm chart as an OCI artifact once the image it points at is tagged.
+    needs: promote
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.2
+      - name: Package and push
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          RUN_NUMBER: ${{ github.run_number }}
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          chart=deploy/helm/dialdeck
+          base=$(sed -n 's/^version: *//p' "$chart/Chart.yaml")
+          if [ "$REF_TYPE" = tag ]; then
+            version="${REF_NAME#v}"; app="$version"
+          else
+            version="${base}-edge.${RUN_NUMBER}"; app=edge
+          fi
+          helm package "$chart" --version "$version" --app-version "$app" -d /tmp/chart
+          echo "$TOKEN" | helm registry login ghcr.io -u "$ACTOR" --password-stdin
+          helm push /tmp/chart/dialdeck-"$version".tgz "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts"
+          echo "Pushed chart $version (appVersion $app)" >> "$GITHUB_STEP_SUMMARY"
