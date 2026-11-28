@@ -48,7 +48,8 @@ export class Emitter<E extends Record<string, unknown[]>> {
 
 /** What an incoming-call interceptor may ask for. */
 export type IncomingVerdict = {
-  autoAnswer?: { afterMs: number; muted: boolean };
+  /** `stillOk` is asked again when a delayed answer fires (DND, quiet hours, another call may have started since). */
+  autoAnswer?: { afterMs: number; muted: boolean; stillOk?: () => boolean };
   silent?: boolean; // no ringtone / call-waiting tone
   ringPattern?: string; // stored on the call (as ringPattern) for the ringtone code
   badge?: string; // stored on the call (as badge), e.g. "Intercom"

@@ -51,7 +51,7 @@ def forget_web_password(profile_id: int) -> None:
 
 def _decryptable(p: SipProfile) -> bool:
     try:
-        crypto.decrypt(p.secret_ciphertext)
+        crypto.decrypt(p.secret_ciphertext, crypto.ctx_profile(p.owner_id))
         return True
     except Exception:  # noqa: BLE001
         return False
@@ -102,7 +102,7 @@ def to_out(p: SipProfile, color: str = "") -> ProfileOut:
 
 def to_conf(p: SipProfile) -> ProfileConf | None:
     try:
-        password = crypto.decrypt(p.secret_ciphertext)
+        password = crypto.decrypt(p.secret_ciphertext, crypto.ctx_profile(p.owner_id))
     except Exception:  # noqa: BLE001  wrong SECRET_KEY or corrupt row
         log.error("profile %s: cannot decrypt SIP password (was SECRET_KEY changed?); skipping", p.id)
         return None

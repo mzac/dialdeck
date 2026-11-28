@@ -1,3 +1,9 @@
+# ======================================================================================================
+#  DEMO ONLY. NOT FOR PRODUCTION.
+#  This stack ships a known admin login (admin / admin), a throwaway demo PBX with published passwords and
+#  no TLS. Anyone who can reach port 8080 can sign in. Use docker-compose.yml (with a real SECRET_KEY and
+#  ADMIN_PASSWORD in .env, HTTPS in front) for anything real.
+# ======================================================================================================
 # Try DialDeck with no real phone system:
 #   docker compose -f docker-compose.demo.yml up --build
 # then open http://localhost:8080 (admin / admin) and add an account. DEMO ONLY: it sets ADMIN_PASSWORD=admin,

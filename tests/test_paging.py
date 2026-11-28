@@ -107,3 +107,31 @@ async def test_requires_login(app):
     c = await _client(app)
     assert (await c.get("/api/paging")).status_code == 401
     await c.aclose()
+
+
+@pytest.mark.parametrize("target", ["911", "112", "999", "000", "110", "119", "+911", "*67911", "911#", "#31#112"])
+async def test_rejects_emergency_targets(admin, target):
+    pid = await _line(admin)
+    r = await admin.post("/api/paging", json={"profile_id": pid, "label": "x", "target": target})
+    assert r.status_code == 422, target
+    r = await admin.post("/api/paging/household", json={"label": "x", "target": target})
+    assert r.status_code == 422, target
+    ok = await admin.post("/api/paging", json={"profile_id": pid, "label": "x", "target": "7000"})
+    assert (await admin.put(f"/api/paging/{ok.json()['id']}", json={"label": "x", "target": target})).status_code == 422
+
+
+async def test_emergency_follows_the_owners_policy_list(admin, make_user):
+    from backend.api.paging import is_emergency_target
+
+    assert is_emergency_target("15", {"15"}) and not is_emergency_target("15")
+    assert not is_emergency_target("9115") and not is_emergency_target("7000")
+    bob = await make_user("bob")
+    uid = next(u["id"] for u in (await admin.get("/api/users")).json() if u["username"] == "bob")
+    r = await admin.put(f"/api/users/{uid}/policy", json={"mode": "open", "emergency_numbers": ["911", "15"]})
+    assert r.status_code == 200, r.text
+    pid = await _line(bob)
+    assert (await bob.post("/api/paging", json={"profile_id": pid, "label": "x", "target": "15"})).status_code == 422
+    # another user's list does not apply to my own buttons, but household buttons honour everybody's
+    pa = await _line(admin)
+    assert (await admin.post("/api/paging", json={"profile_id": pa, "label": "x", "target": "15"})).status_code == 201
+    assert (await admin.post("/api/paging/household", json={"label": "x", "target": "15"})).status_code == 422

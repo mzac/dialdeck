@@ -1,0 +1,8 @@
+# Dev/test dependencies on top of the runtime lock. Lock: requirements-dev.txt; regenerate after requirements.txt with the same
+# command as in requirements.in, using requirements-dev.in -> requirements-dev.txt.
+-r requirements.in
+-c requirements.txt
+pytest==9.2.0
+pytest-asyncio==1.5.0
+httpx==0.29.0
+black==26.10.1

@@ -2,11 +2,14 @@
 
 from datetime import datetime, timedelta, timezone
 
+import asyncio
+
 import pytest
 from sqlalchemy import select
 
 from backend import database, push
 from backend.api import reminders
+from backend.models import PushSubscription
 from backend.models_reminders import MAX_PENDING, Reminder
 
 
@@ -58,7 +61,15 @@ async def test_cap_of_20_pending(admin):
     assert (await admin.post("/api/reminders", json={"number": "999"})).status_code == 409
 
 
+async def _subscribe(admin):
+    uid = next(u["id"] for u in (await admin.get("/api/users")).json() if u["username"] == "admin")
+    async with database.SessionLocal() as db:
+        db.add(PushSubscription(user_id=uid, endpoint="https://push.example/1", p256dh="k", auth="a"))
+        await db.commit()
+
+
 async def test_loop_sends_once_and_only_when_due(admin, sent):
+    await _subscribe(admin)
     await admin.post("/api/reminders", json={"number": "1002", "name": "Bob", "minutes": 10})
     await admin.post("/api/reminders", json={"number": "+4420#", "minutes": 60})
     now = datetime.now(timezone.utc)
@@ -74,3 +85,39 @@ async def test_loop_sends_once_and_only_when_due(admin, sent):
     assert sent[1][1]["url"] == "?dial=%2B4420%23"
     async with database.SessionLocal() as db:
         assert all(r.sent_at is not None for r in await db.scalars(select(Reminder)))
+
+
+async def test_cap_holds_under_parallel_requests(admin):
+    rs = await asyncio.gather(
+        *[admin.post("/api/reminders", json={"number": f"10{i}"}) for i in range(MAX_PENDING + 8)]
+    )
+    assert sorted(r.status_code for r in rs).count(201) == MAX_PENDING
+    assert len((await admin.get("/api/reminders")).json()) == MAX_PENDING
+
+
+async def test_no_subscription_keeps_the_reminder_visible(admin, sent):
+    await admin.post("/api/reminders", json={"number": "1002", "minutes": 10})
+    async with database.SessionLocal() as db:  # it became due a while ago
+        for r in await db.scalars(select(Reminder)):
+            r.due_at = datetime.now(timezone.utc) - timedelta(minutes=5)
+        await db.commit()
+    later = datetime.now(timezone.utc)
+    assert await reminders.send_due(later) == 0 and sent == []
+    rows = (await admin.get("/api/reminders")).json()
+    assert len(rows) == 1 and rows[0]["undelivered"] is True
+    await _subscribe(admin)  # a device subscribes: the next run delivers it
+    assert await reminders.send_due(later) == 1 and len(sent) == 1
+    assert (await admin.get("/api/reminders")).json() == []
+
+
+async def test_old_rows_are_deleted(admin, sent):
+    await _subscribe(admin)
+    await admin.post("/api/reminders", json={"number": "1002", "minutes": 1})
+    now = datetime.now(timezone.utc)
+    assert await reminders.send_due(now + timedelta(minutes=2)) == 1
+    await reminders.send_due(now + timedelta(days=reminders.KEEP_DAYS - 1))
+    async with database.SessionLocal() as db:
+        assert len((await db.scalars(select(Reminder))).all()) == 1
+    await reminders.send_due(now + timedelta(days=reminders.KEEP_DAYS + 1))
+    async with database.SessionLocal() as db:
+        assert (await db.scalars(select(Reminder))).all() == []

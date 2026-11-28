@@ -7,3 +7,12 @@ resources:
   - deployment.yaml
   - service.yaml
   - ingress.yaml
+
+# The Secret "dialdeck" (SECRET_KEY, optional ADMIN_PASSWORD) is REQUIRED and deliberately not part of this
+# kustomization (no secrets in Git). Create it before applying, otherwise the pod stays in CreateContainerConfigError:
+#   kubectl apply -f deploy/kubernetes/namespace.yaml
+#   kubectl -n dialdeck create secret generic dialdeck --from-literal=SECRET_KEY="$(openssl rand -base64 48)"
+# Pin the image for production (replaces :edge in deployment.yaml):
+# images:
+#   - name: ghcr.io/mzac/dialdeck
+#     newTag: 1.0.0

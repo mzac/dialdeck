@@ -17,7 +17,9 @@ page says so.
 | Chart validation | The Helm chart and the Kubernetes manifests render to valid objects | `chart` job | every PR and push to `main` |
 | Image build and vulnerability scan | The Docker image builds and carries no fixable CRITICAL CVE | `image` job (PRs); `build` + `scan` jobs (main, tags) | PR; push to `main`; `v*` tags |
 | Dependency review | New dependencies have no high-severity advisories | `dependency-review` job | every PR |
-| End-to-end with real calls | The whole stack works: browsers, DialDeck, Asterisk, a demo PBX, real audio and video | `e2e` job | every PR and push to `main` |
+| End-to-end with real calls | The whole stack works: browsers, DialDeck, Asterisk, a demo PBX, real audio and video, CardDAV and LDAP | `e2e` job, four parallel shards | every PR and push to `main` |
+| Browser smokes | Safari engine (WebKit) smoke; the app under `BASE_PATH=/dd` in a real browser | `smoke-webkit`, `smoke-basepath` jobs | every PR and push to `main` |
+| Kubernetes install | The Helm chart installs into a kind cluster, the pod gets Ready, `/ready` and `/api/version` answer | `kind` job | every PR and push to `main` |
 | Publish | Scanned image gets its public tags; Helm chart is pushed | `docker-publish.yml` | push to `main`; `v*` tags; manual dispatch |
 
 Two workflows exist. `ci.yml` runs on every pull request and every push to `main`. `docker-publish.yml` runs on
@@ -27,10 +29,13 @@ older, still-running CI run; runs on `main` always finish.
 ```mermaid
 flowchart LR
   subgraph CI["ci.yml: every PR and every push to main (jobs run in parallel)"]
-    backend["backend<br/>black, pytest, pytest BASE_PATH=/dd"]
+    backend["backend x3 shards<br/>black, pytest"]
+    bpath["backend-basepath<br/>pytest BASE_PATH=/dd"]
     frontend["frontend<br/>lint, vitest, i18n:check, build"]
     chart["chart<br/>helm lint + kubeconform, kustomize"]
-    e2e["e2e<br/>demo stack + browser phones"]
+    e2e["e2e x4 shards<br/>demo stack + browser phones"]
+    smoke["smoke-webkit, smoke-basepath"]
+    kind["kind<br/>helm install into a cluster"]
     image["image (PRs only)<br/>docker build + Trivy gate"]
     depr["dependency-review (PRs only)"]
   end
@@ -45,20 +50,22 @@ results of the others.
 
 ## 2. The CI jobs
 
-Durations are not recorded in the workflow files, so none are claimed here except relative ones: `e2e` is the
-longest job (it builds the whole image and then drives browsers through dozens of calls), which is why it starts
-immediately instead of waiting for the others.
+Every job starts at once and the long ones are split into parallel shards (`strategy.matrix`, `fail-fast: false`),
+so the run takes about as long as its slowest shard. Image builds use the GitHub Actions layer cache
+(`docker/build-push-action` with `cache-from: type=gha`). Before sharding, `backend` took about 9 minutes
+(pytest alone 7.5) and `e2e` about 11; see the PR that introduced the shards for the measured numbers.
 
-### backend
+### backend and backend-basepath
 
 ```
-pip install -r requirements-dev.txt
-black --check backend tests
-pytest -q
-BASE_PATH=/dd pytest -q tests/test_base_path.py tests/test_screening.py tests/test_contacts.py tests/test_policy.py
+pip install --require-hashes -r requirements-dev.txt
+black --check backend tests                          # shard 1 only
+pytest -q --durations=15 $(python tools/pytest_shard.py <1|2|3> 3)
+BASE_PATH=/dd pytest -q tests/test_base_path.py tests/test_screening.py tests/test_contacts.py tests/test_policy.py   # backend-basepath job
 ```
 
-Python 3.15. A `black` failure means unformatted code (line length 120; run `black backend tests`). A pytest
+`tools/pytest_shard.py` splits `tests/` into three groups balanced by number of test functions (a new test file lands in a
+group automatically; weight a slow file in `WEIGHT` after reading the `--durations` list in the log). Python 3.15. A `black` failure means unformatted code (line length 120; run `black backend tests`). A pytest
 failure is a real regression: see section 4 for what the tests cover. The last command re-runs the sub-path,
 screening, contacts and policy tests with the app mounted under `/dd`, to prove hosting under a URL prefix works.
 No Asterisk is needed: tests set `ASTERISK_ENABLED=false`.
@@ -84,7 +91,7 @@ Installs Helm v4.3.2 and kubeconform v0.8.0, then:
 - `kubectl kustomize` of `deploy/kubernetes` and `deploy/kubernetes-loadbalancer` piped into kubeconform.
 
 A failure means the chart (or its `values.schema.json`) no longer produces valid Kubernetes objects for a
-platform example. This validates the manifests statically; the workflows do not install the chart into a cluster.
+platform example. This validates the manifests statically; the `kind` job below installs it for real.
 
 ### image (pull requests only)
 
@@ -97,15 +104,41 @@ that has a fix available. On `main` the same gate runs inside the publish pipeli
 `actions/dependency-review-action` with `fail-on-severity: high`: a PR that adds or bumps a dependency to a version
 with a known high or critical advisory fails.
 
-### e2e
+### e2e (four shards)
+
+Each of the four matrix jobs builds the images through `.github/actions/stack` (buildx with the Actions layer cache;
+`tools/docker-compose.ci.yml` makes compose use those images), starts its own stack with the fixtures overlay and runs
 
 ```
-docker compose -f docker-compose.demo.yml up -d --build --wait
-tools/e2e.sh
+E2E_SHARD=<i>/4 tools/e2e.sh
 ```
 
-On failure the compose logs are printed; screenshots from `tools/out/` are always uploaded as the
-`e2e-screenshots` artifact (download it from the run page to see what the browsers saw). Details in section 3.
+`E2E_SHARD=i/n` makes `tools/e2e.py` always run the setup that creates alice and bob (about 100 s), then only the
+sections assigned to shard i. Assignment is the `ASSIGN` dict in `tools/e2e.py` (module or inline-section name to shard
+number); a module not listed lands on a shard by a stable hash, so a new module runs somewhere without any edit. Every
+section prints `TIME  <name>  <seconds>`, and the end of the log has a sorted timing table: use it to rebalance
+`ASSIGN`. Each shard exits non-zero on any FAIL, repeats the failures at the end and prints `shard i/n: X/Y checks
+passed`. Without `E2E_SHARD` the whole suite runs in the original order. Screenshots and console logs are uploaded as
+`e2e-shard-<i>`; on failure the compose logs are printed. The shard split trades one setup per shard for wall-clock
+time: run it locally with the same variable to reproduce a shard.
+
+### smoke-webkit and smoke-basepath
+
+Both bring up a stack, run `tools/smoke_setup.py` (stdlib HTTP: first-run password change and the 1001 line), then
+`E2E_WEBKIT=1 tools/e2e.sh` (`tools/e2e_webkit.py`). `smoke-webkit` uses Playwright WebKit at the root; its echo call
+stays a SKIP when WebKit has no fake microphone. `smoke-basepath` starts the stack with `BASE_PATH=/dd`
+(`tools/docker-compose.basepath.yml`) and runs the same smoke in Chromium with a fake microphone
+(`SMOKE_BROWSER=chromium`), so sign-in, every tab, WebSocket registration and an echo call (a hard check there) all
+go through the `/dd` prefix.
+
+### kind
+
+Builds the image, creates a kind cluster (kind and kubectl pinned and checksum-verified, node image pinned by digest),
+loads the image and `helm install`s the chart with `networking.mode=nodePort`, an RTP range inside 30000-32767 and a
+secret key. It waits for the pod to be Ready, then checks `/ready` and `/api/version` through `kubectl port-forward`.
+A second release uses `networking.mode=loadBalancer` with `autoDiscoverExternalIP=true`; kind has no load balancer
+controller, so the job patches the media Service status with an address and checks that the init container writes
+`EXTERNAL_IP=<that address>` and the pod becomes Ready. Pod logs and `describe` are printed on failure.
 
 ### Publish pipeline (`docker-publish.yml`)
 
@@ -119,6 +152,19 @@ On failure the compose logs are printed; screenshots from `tools/out/` are alway
 Tags: pushes to `main` give `:edge` and `:sha-xxxxxxx`; a `v*` tag gives `:X.Y.Z`, `:X.Y` and, unless it is a
 pre-release (contains `-`), `:latest`. The chart is versioned `X.Y.Z` for a tag, and `<chart version>-edge.<run>`
 (appVersion `edge`) for `main`.
+
+Hardening of the pipeline itself:
+
+- Every job is guarded by `if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')`, so a manual
+  `workflow_dispatch` from another branch can never publish tags or charts.
+- Checkout in jobs that hold `packages: write` uses `persist-credentials: false`.
+- **Recommended tag ruleset (set in GitHub, Settings > Rules > Rulesets; it cannot be committed):** target tags `v*`,
+  enforcement Active, rules *Restrict creations*, *Restrict updates* and *Restrict deletions* (bypass: the maintainers
+  team only), plus *Require signed commits*. Also add a branch ruleset for `main` (require PR + the CI checks) and, under
+  Settings > Environments, consider a `release` environment with required reviewers. Without this, anyone with write
+  access can push a `v*` tag and publish `:latest`.
+- Python dependencies are locked with hashes (`requirements.txt`, `requirements-dev.txt`, compiled from the `.in` files
+  with `uv pip compile --generate-hashes`); installs use `--require-hashes`, so a tampered or substituted package fails the build.
 
 ## 3. The end-to-end suite
 
@@ -143,7 +189,7 @@ flowchart LR
   numbers: `600` echo, `601` 1 kHz tone, `602` reads DTMF digits and logs `DTMF received: <digits>`.
 - **Fixtures container** (`demo/fixtures/`, compose profile `fixtures`, about 30 MB): a throwaway HTTPS CardDAV
   server and an LDAP server (StartTLS and LDAPS) with a generated CA, for the directory checks. Off by default.
-- **Test runner**: `tools/e2e.sh` builds `tools/Dockerfile.e2e` (Playwright 1.65.2 image), mounts the Docker socket
+- **Test runner**: `tools/e2e.sh` (with `E2E_SHARD=i/n` for one shard) builds `tools/Dockerfile.e2e` (Playwright 1.65.2 image), mounts the Docker socket
   and the docker CLI so the script can `docker exec` into DialDeck and the PBX, and runs `python e2e.py` on the host
   network.
 - **Browsers**: headless Chromium with a fake microphone (a continuous 440 Hz tone generated by the script) and a
@@ -168,11 +214,17 @@ The script never trusts the UI alone. It combines:
 Each assertion is recorded as `PASS`/`FAIL` with detail, screenshots go to `tools/out/`, and the process exits
 non-zero if any check failed.
 
+Media and stats checks never rely on a fixed sleep: `wait_media`, `grows` and `wait_until` in `tools/e2e.py` poll with
+generous deadlines (counter must really grow, frames must really decode). Negative checks (frames stop when the camera
+is off, a blocked call never rings) keep a fixed window but a tolerant one. Expect timeouts are at least 15 s because
+the CI runners have two vCPUs. The in-app stats (`window.dialdeck.stats()`) include video keyframe, PLI/FIR and loss
+counters that the video module prints when a stream stalls.
+
 ### Order of the run
 
-`e2e.py` first covers first-run login, adding the account, upstream registration, the echo call, DTMF, a second
-user, settings and ringtones, then calls the modules below in a fixed order (they share state: alice, bob and
-carol), then the remaining screens and a desktop-size page. `e2e_i18n` runs last because it switches bob to a
+On a full run, `e2e.py` first covers first-run login, adding the account, upstream registration, the echo call, DTMF, a second
+user, settings and ringtones, then calls the modules below in a fixed order (alice and bob are shared; carol is created by whichever call
+module runs first, so modules also work in a shard), then the remaining screens and a desktop-size page. `e2e_i18n` runs last because it switches bob to a
 pseudo-RTL locale and back.
 
 ### Modules
@@ -210,14 +262,14 @@ call history; tabs in the URL (reload and back); remaining screens.
 | i18n | `e2e_i18n` | Pseudo-RTL locale: `dir="rtl"`, mirrored tab bar, keypad stays left-to-right, language persists, date formats change. Uses roles, ids and geometry, not labels. |
 | WebKit | `e2e_webkit` | Standalone Safari-engine smoke: see below. Not part of `e2e.py`. |
 
-### Fixtures, WebKit and sub-path: what runs in CI and what does not
+### Fixtures, WebKit and sub-path
 
 | Extra | In CI? | Detail |
 |---|---|---|
-| Fixtures (`e2e_carddav`, `e2e_ldap`) | **No** | The CI `e2e` job starts only the plain demo stack, `FIXTURES_CONTAINER` is unset, and `e2e.py` prints `SKIP e2e_carddav / e2e_ldap`. The server-side parts are covered by pytest (fake CardDAV server, in-process LDAP codec and fixture), but the browser flow against a real CardDAV/LDAP server runs only locally. |
-| WebKit smoke (`E2E_WEBKIT=1 tools/e2e.sh`) | **No** | Local only. Signs in at 390 px, checks "Ready", every tab opens without console errors, and tries an echo call to `*7979`, reporting SKIP (not FAIL) when WebKit has no fake microphone. Needs the Chromium run first (it creates the user). |
-| Sub-path hosting (`BASE_PATH=/dd`) | **Backend only** | CI runs four pytest files under `BASE_PATH=/dd`. There is no browser run against a sub-path in the workflow; `e2e_webkit.py` accepts a `BASE_URL` with a prefix, so a manual browser check is possible, but nothing automates it. |
-| Isolated stack (`tools/docker-compose.e2e.yml`) | Not needed | CI uses the plain demo compose on port 8080. The overlay (port 18080, RTP 11000-11099, project `dialdeck-e2e`) is for running e2e on a machine that already has a demo stack. |
+| Fixtures (`e2e_carddav`, `e2e_ldap`) | Yes | Every e2e shard starts the `fixtures` profile with `tools/docker-compose.fixtures.yml` and sets `FIXTURES_CONTAINER`; the two modules run on shard 1. Locally they are skipped unless you do the same. |
+| WebKit smoke | Yes (`smoke-webkit`) | Signs in at 390 px, checks "Ready", every tab opens without console errors, and tries an echo call to `*7979`, reporting SKIP (not FAIL) when WebKit has no fake microphone. |
+| Sub-path hosting (`BASE_PATH=/dd`) | Yes | pytest in `backend-basepath`, and `smoke-basepath` for the browser (the smoke in Chromium with a fake mic). The full Chromium suite itself uses absolute `/api` paths and is not run under a prefix. |
+| Isolated stack (`tools/docker-compose.e2e.yml`) | Yes | CI uses this overlay too (port 18080, RTP 11000-11099, project `dialdeck-e2e`), the same as a developer machine that already has a demo stack. |
 
 ## 4. Unit and API tests
 
@@ -299,7 +351,11 @@ Notes:
 - **Directory fixtures:** add `--profile fixtures` and `-f tools/docker-compose.fixtures.yml` to the compose command
   (see the header of that file) and set `FIXTURES_CONTAINER=dialdeck-e2e-fixtures-1`. That overlay allows private
   network targets: never use it for a real deployment.
-- **WebKit smoke:** run the Chromium suite first, then `E2E_WEBKIT=1 tools/e2e.sh`.
+- **One shard locally:** `E2E_SHARD=2/4 tools/e2e.sh` (needs a fresh stack, like a full run).
+- **WebKit or sub-path smoke:** on a fresh stack run `python3 tools/smoke_setup.py` (creates the user and the 1001 line;
+  it needs `BASE_URL`), then `E2E_WEBKIT=1 tools/e2e.sh`. For the sub-path, add `-f tools/docker-compose.basepath.yml`,
+  use `BASE_URL=http://localhost:18080/dd` and `SMOKE_BROWSER=chromium`.
+- **Helm install in kind:** the steps of the `kind` job in `.github/workflows/ci.yml` work on any machine with Docker.
 - **Debugging:** `LOG_LEVEL=DEBUG docker compose -f docker-compose.demo.yml up -d` shows Asterisk call steps;
   `docker exec dialdeck-demo-dialdeck-1 ast -rx "pjsip show registrations"`. Screenshots and per-page browser
   console logs are in `tools/out/`.
@@ -317,8 +373,10 @@ Notes:
 4. Prove calls with evidence: growing media stats, Asterisk channel or registration state, PBX log, not just a visible
    button. Poll with a timeout rather than a fixed sleep where you can.
 5. Undo what you changed (policy, settings, users, extra pages) in a `finally` block so later modules start clean.
-6. Register it in `tools/e2e.py` `main()`: import and call it at the right place in the order, and if it needs the
-   fixtures container guard it with `FIXTURES_CONTAINER` like `e2e_carddav`.
+6. Register it in `tools/e2e.py` `main()`: wrap the import and call in `if begin("e2e_<area>"):` at the right place in
+   the order, add the name to `ASSIGN` (pick the lightest shard in the last timing table; an unlisted module still runs,
+   on a hash-chosen shard), and if it needs the fixtures container guard it with `FIXTURES_CONTAINER` like
+   `e2e_carddav`. A module must work when run without the modules before it (create what it needs, undo what it changed).
 
 **A new pytest file** (`tests/test_<area>.py`): use the `app` and client fixtures from `tests/conftest.py`
 (temporary database, Asterisk disabled). Test ownership (another user's ID returns 404), validation, and for
@@ -332,9 +390,8 @@ goes through `t()` with its key added to `src/i18n/en/*.json`; keep `npm run i18
 
 ## Known gaps
 
-- The browser flows against real CardDAV and LDAP servers (`e2e_carddav`, `e2e_ldap`) are not run in CI.
-- The WebKit smoke is local only, and its media check is soft.
-- No browser run under `BASE_PATH`; only the backend is tested with a prefix.
-- The Helm chart is validated statically (lint, schema, kubeconform) but is not installed into a cluster in CI.
+- The WebKit smoke's media check is soft (no fake microphone in Playwright's WebKit).
+- The full Chromium suite is not run under `BASE_PATH`; only the smoke is.
+- The kind job covers the NodePort install and the `autoDiscoverExternalIP` init container (with a patched Service
+  status); it does not carry media, and the LoadBalancer path is not exercised against a real load balancer.
 - Only Chromium is used for call tests; Firefox is not tested.
-- `README.md` says e2e "runs in CI on every push"; it also runs on every pull request, and the fixture modules are skipped there.

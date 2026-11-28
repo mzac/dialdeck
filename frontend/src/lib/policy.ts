@@ -24,6 +24,18 @@ export const getMyPolicy = () => api.get<OutboundPolicy>("/api/policy");
 /** Digits as dialled, ignoring spaces and punctuation people paste in. */
 export const normalizeDialled = (n: string) => n.replace(/[\s().-]/g, "");
 
+let myEmergency: Promise<string[]> | null = null;
+/** The signed-in user's emergency numbers (cached; the defaults when the policy can't be read). */
+export function myEmergencyNumbers(): Promise<string[]> {
+  myEmergency ??= getMyPolicy()
+    .then((p) => p.emergency_numbers)
+    .catch(() => {
+      myEmergency = null;
+      return DEFAULT_EMERGENCY;
+    });
+  return myEmergency;
+}
+
 export function isEmergency(number: string, list: string[] = DEFAULT_EMERGENCY): boolean {
   return list.includes(normalizeDialled(number));
 }

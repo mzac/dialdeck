@@ -1,5 +1,5 @@
 # ── Stage 1: build the React frontend ─────────────────────────────────────────
-FROM node:26.13.1-alpine3.24 AS frontend
+FROM node:26.13.1-alpine3.24@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS frontend
 ARG VERSION=dev
 ENV DIALDECK_VERSION=${VERSION}
 WORKDIR /app/frontend
@@ -9,7 +9,7 @@ COPY frontend/ ./
 RUN npm run build            # → /app/static
 
 # ── Stage 2: Python + Asterisk runtime ────────────────────────────────────────
-FROM python:3.15.2-alpine3.24 AS runtime
+FROM python:3.15.2-alpine3.24@sha256:0f9552bb28711333da16915ec146f5e6bb44a7fdac9ced15dc17c2e0206346dd AS runtime
 
 ARG VERSION=dev
 LABEL org.opencontainers.image.title="DialDeck" \
@@ -20,11 +20,18 @@ LABEL org.opencontainers.image.title="DialDeck" \
 # Asterisk is the hidden media engine: WebRTC (browser) <-> plain SIP/RTP (your PBX).
 # Package versions come from the pinned Alpine 3.24 release (Asterisk 22 LTS). apk can't pin
 # exact versions reliably: Alpine drops superseded builds from its mirrors.
-RUN apk add --no-cache tini asterisk asterisk-opus asterisk-srtp
+# `apk upgrade` pulls in OS security fixes released after the (pinned) base image was built, e.g. OpenSSL.
+RUN apk upgrade --no-cache && apk add --no-cache tini asterisk asterisk-opus asterisk-srtp
 
 WORKDIR /app
 COPY requirements.txt .
-RUN pip install --no-cache-dir --root-user-action=ignore -r requirements.txt
+# pip, setuptools and wheel are build tools (and carry their own vendored libraries with CVEs): the app never needs
+# them at runtime, so they are removed once the requirements are installed.
+RUN pip install --no-cache-dir --root-user-action=ignore --require-hashes -r requirements.txt \
+    && (pip uninstall -y --root-user-action=ignore pip setuptools wheel || true) \
+    && rm -rf /usr/local/lib/python3.15/site-packages/pip* /usr/local/lib/python3.15/site-packages/setuptools* \
+              /usr/local/lib/python3.15/site-packages/wheel* /usr/local/lib/python3.15/site-packages/pkg_resources \
+              /usr/local/lib/python3.15/ensurepip /usr/local/bin/pip /usr/local/bin/pip3*
 
 COPY backend/ ./backend/
 COPY --from=frontend /app/static ./static/

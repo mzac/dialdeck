@@ -21,11 +21,11 @@ async def test_crud(admin):
     assert (await admin.get("/api/speed-dials")).json() == []
     r = await admin.put("/api/speed-dials/2", json={"label": " Mum ", "number": "(555) 123-4567"})
     assert r.status_code == 200 and r.json() == {"digit": 2, "label": "Mum", "number": "5551234567"}
-    await admin.put("/api/speed-dials/9", json={"label": "", "number": "bob@example.com"})
+    await admin.put("/api/speed-dials/9", json={"label": "", "number": "bob*7"})
     r = await admin.put("/api/speed-dials/2", json={"label": "Mother", "number": "+15551234567"})  # replace
     assert r.json()["label"] == "Mother"
     rows = (await admin.get("/api/speed-dials")).json()
-    assert [(x["digit"], x["number"]) for x in rows] == [(2, "+15551234567"), (9, "bob@example.com")]
+    assert [(x["digit"], x["number"]) for x in rows] == [(2, "+15551234567"), (9, "bob*7")]
     assert (await admin.delete("/api/speed-dials/2")).status_code == 204
     assert (await admin.delete("/api/speed-dials/2")).status_code == 404
     assert [x["digit"] for x in (await admin.get("/api/speed-dials")).json()] == [9]
@@ -37,7 +37,7 @@ async def test_slot_range_is_2_to_9(admin, digit):
     assert (await admin.delete(f"/api/speed-dials/{digit}")).status_code == 404
 
 
-@pytest.mark.parametrize("number", ["", "   ", "55 51;234", "a" * 65, "x/y", "sip:a b"])
+@pytest.mark.parametrize("number", ["", "   ", "55 51;234", "a" * 65, "x/y", "sip:a b", "bob@example.com", "a_b"])
 async def test_rejects_bad_numbers(admin, number):
     assert (await admin.put("/api/speed-dials/3", json={"label": "x", "number": number})).status_code == 422
 

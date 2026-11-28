@@ -62,6 +62,47 @@ every other session and keeps the current one.
 The image's healthcheck has a 30 s start period so Asterisk can boot. Kubernetes uses `/ready` for the readiness
 probe and `/health` for liveness (a stuck Asterisk takes the pod out of rotation without restarting it).
 
+## Logs
+
+Everything DialDeck writes to stdout (the container log), the in-app log viewer and the SSE feed passes the same
+scrubber (`backend/logbuffer.py`, attached to every log handler): `Authorization`/`WWW-Authenticate` and cookie headers,
+digest `response`/`nonce`/`cnonce`/`opaque`, `password=`/`secret=`/`token=` values, bearer/basic credentials and JWTs
+become `[scrubbed]`, also in Asterisk's relayed output and in tracebacks. What is *not* removed: phone numbers, names,
+IP addresses. At `LOG_LEVEL=DEBUG` and with Asterisk SIP tracing on, full SIP messages (numbers, names, Call-IDs) are
+logged, so do not run verbose levels permanently and give the log driver a size/age limit (`max-size`, `max-file`).
+
+## Secrets at rest
+
+SIP and address-book passwords, two-step (TOTP) seeds and secret settings are AES-256-GCM encrypted with a key derived
+from `SECRET_KEY`. New values are written as `v2:` and bound (as GCM associated data) to their table, column and owner
+or setting key, so a ciphertext copied into another user's row or another column does not decrypt. Older `v1:` values
+still decrypt and are rewritten as `v2:` the next time they are saved.
+
+Rotate the key (stop DialDeck, take a backup first):
+
+```bash
+docker run --rm -v dialdeck-data:/data -e OLD_SECRET_KEY='old value' -e NEW_SECRET_KEY="$(openssl rand -base64 48)" \
+  ghcr.io/mzac/dialdeck:latest python -m backend.cli rekey
+# then set SECRET_KEY to the new value (and remove /data/secret.key if you used that); everyone is signed out
+```
+
+Without `--new-key` it keeps the key and only upgrades every value to the `v2:` format. Wrong old key: nothing is changed.
+
+## Database copies and deleted data
+
+- SQLite runs with `secure_delete=ON`, so rows removed by an admin (deleted users, history) are overwritten rather than
+  left readable in free pages.
+- Before a schema upgrade DialDeck copies the database to `/data/dialdeck.db.bak-v<N>` (mode 0600). Only the newest two
+  are kept; delete them yourself once the upgrade is confirmed good. They hold everything that was in the database then,
+  including users deleted later and the (encrypted) secrets, so treat them like backups.
+- Files DialDeck creates in `/data` and `/tmp` are private to its own user (`umask 077` in the entrypoint).
+
+## Network exposure
+
+Only the web port (behind HTTPS) should be reachable by users. SIP (`5060`) is for your PBX/provider only: restrict it
+by firewall, bind it to one interface, or in Kubernetes set `networking.sipSourceRanges` (see
+[deployment.md](deployment.md#restrict-sip-to-your-pbx)). The RTP range must stay open to browsers.
+
 ## Backup and restore
 
 > **The archive contains `secret.key`, the key that encrypts every saved SIP password.** Anyone holding the file
@@ -196,9 +237,14 @@ Auto-answer lets a call connect without anyone pressing a button, so treat it as
   unauthenticated or hostile caller can often forge. An allow-list limits accidents, it is not authentication. Only
   enable intercom on lines whose PBX you trust to set caller ID and `Alert-Info` itself.
 - **Opt-in at two levels.** The line must be set to Intercom mode (Account settings) and the user must allow it
-  (Settings > Intercom: all, only listed numbers/contacts, or nobody; default nobody). Per-contact auto-answer is separate.
+  (Settings > Intercom: all, only listed numbers/contacts, or nobody; default nobody). Per-contact auto-answer (a
+  contact set to "muted" or "open") needs the same two opt-ins: the line in Intercom mode and the user's setting not
+  "nobody". The caller number only selects the contact, it never replaces an opt-in (it can be spoofed).
 - **Defaults are safe.** A chime plays first, the microphone starts muted (Unmute is prominent, and "open" mode shows a
-  warning), and the call ends after a maximum duration (default 60 s).
+  warning), and the call ends after a maximum duration (default 60 s), unless you take over with Talk/Unmute.
+  An "open microphone" choice (intercom setting or per-contact) is only honoured while the app is visible; in the
+  background the call is answered muted. Do Not Disturb, quiet hours and another call are checked again when the
+  delayed answer fires.
 - **Never** auto-answered while another call is up, with Do Not Disturb or quiet hours on, or when the caller is blocked.
   Such calls just ring (or are silenced) like any other.
 - Only the `Alert-Info` and `Call-Info` values the dialplan filtered to a safe charset reach the browser, and only on

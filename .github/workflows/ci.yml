@@ -15,6 +15,26 @@ concurrency:
 
 jobs:
   backend:
+    # pytest is the slow part of this job, so it runs as three shards (tools/pytest_shard.py splits tests/ by test count);
+    # black runs once. --durations shows the slowest tests in the log for rebalancing.
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"
+          cache: pip
+      - run: pip install --require-hashes -r requirements-dev.txt
+      - if: matrix.shard == 1
+        run: black --check backend tests
+      - run: pytest -q --durations=15 $(python tools/pytest_shard.py ${{ matrix.shard }} 3)
+
+  backend-basepath:
+    # The sub-path, screening, contacts and policy tests with the app mounted under /dd.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -22,11 +42,8 @@ jobs:
         with:
           python-version: "3.15"
           cache: pip
-      - run: pip install -r requirements-dev.txt
-      - run: black --check backend tests
-      - run: pytest -q
-      - name: pytest under a sub-path (BASE_PATH=/dd)
-        run: pytest -q tests/test_base_path.py tests/test_screening.py tests/test_contacts.py tests/test_policy.py
+      - run: pip install --require-hashes -r requirements-dev.txt
+      - run: pytest -q tests/test_base_path.py tests/test_screening.py tests/test_contacts.py tests/test_policy.py
         env:
           BASE_PATH: /dd
 
@@ -101,7 +118,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: docker build --build-arg VERSION=pr-${{ github.event.pull_request.number }} -t dialdeck:pr .
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: dialdeck:pr
+          cache-from: type=gha,scope=dialdeck
       - name: Gate on fixable CRITICAL
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -121,25 +144,151 @@ jobs:
           fail-on-severity: high
 
   e2e:
-    # Full stack: DialDeck + demo PBX + two headless Chromium phones placing real calls.
-    # Runs alongside backend/frontend instead of after them: it's the long pole, and it builds its own image.
+    # Full stack per shard: DialDeck + demo PBX + fixtures + headless Chromium phones placing real calls. The suite is
+    # split into four shards (E2E_SHARD=i/4, assignment and timings in tools/e2e.py); each has its own stack, so they
+    # run in parallel and a shard's failure never hides the others.
+    name: e2e (shard ${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Same stack as a local full run: the fixtures overlay (CardDAV + LDAP service) so those E2E modules run, not skip.
-      - run: |
-          docker compose -p dialdeck-e2e --profile fixtures -f docker-compose.demo.yml -f tools/docker-compose.e2e.yml \
-            -f tools/docker-compose.fixtures.yml up -d --build --wait
+      - uses: ./.github/actions/stack
+        with:
+          fixtures: "true"
+          cache-to: ${{ matrix.shard == 1 && 'true' || 'false' }}
       - run: tools/e2e.sh
         env:
+          E2E_SHARD: ${{ matrix.shard }}/4
           BASE_URL: http://localhost:18080
           DIALDECK_CONTAINER: dialdeck-e2e-dialdeck-1
           PBX_CONTAINER: dialdeck-e2e-pbx-1
           FIXTURES_CONTAINER: dialdeck-e2e-fixtures-1
       - if: failure()
-        run: docker compose -p dialdeck-e2e --profile fixtures -f docker-compose.demo.yml -f tools/docker-compose.e2e.yml -f tools/docker-compose.fixtures.yml logs
+        run: docker compose $COMPOSE_ARGS logs
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-screenshots
+          name: e2e-shard-${{ matrix.shard }}
           path: tools/out/
+
+  smoke-webkit:
+    # The Safari-engine smoke (tools/e2e_webkit.py): sign in, every tab, no console errors, soft echo call.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/stack
+      - run: python3 tools/smoke_setup.py
+        env:
+          BASE_URL: http://localhost:18080
+      - run: tools/e2e.sh
+        env:
+          E2E_WEBKIT: "1"
+          BASE_URL: http://localhost:18080
+      - if: failure()
+        run: docker compose $COMPOSE_ARGS logs
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-webkit
+          path: tools/out/
+
+  smoke-basepath:
+    # The whole app under BASE_PATH=/dd in a real browser: the same smoke in Chromium (fake microphone), so the echo call
+    # is a real check: static assets, API, WebSocket and cookies all behind the prefix.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/stack
+        with:
+          overlays: -f tools/docker-compose.basepath.yml
+      - run: python3 tools/smoke_setup.py
+        env:
+          BASE_URL: http://localhost:18080/dd
+      - run: tools/e2e.sh
+        env:
+          E2E_WEBKIT: "1"
+          SMOKE_BROWSER: chromium
+          BASE_URL: http://localhost:18080/dd
+      - if: failure()
+        run: docker compose $COMPOSE_ARGS logs
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-basepath
+          path: tools/out/
+
+  kind:
+    # The Helm chart installed into a real (kind) cluster: image loaded, pod Ready, /ready and /api/version through a
+    # port-forward; then the autoDiscoverExternalIP init container against a LoadBalancer Service given an address.
+    runs-on: ubuntu-latest
+    env:
+      KIND_VERSION: v0.33.0
+      KIND_NODE_IMAGE: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+      KUBECTL_VERSION: v1.37.3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: dialdeck:kind
+          cache-from: type=gha,scope=dialdeck
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.2
+      - name: Install kind and kubectl (pinned)
+        run: |
+          curl -fsSLo kind "https://github.com/kubernetes-sigs/kind/releases/download/${KIND_VERSION}/kind-linux-amd64"
+          curl -fsSL "https://github.com/kubernetes-sigs/kind/releases/download/${KIND_VERSION}/kind-linux-amd64.sha256sum" | sed 's#kind-linux-amd64#kind#' | sha256sum -c -
+          sudo install kind /usr/local/bin/kind
+          curl -fsSLo kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+          echo "$(curl -fsSL "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl.sha256")  kubectl" | sha256sum -c -
+          sudo install kubectl /usr/local/bin/kubectl
+      - name: Create the cluster and load the image
+        run: |
+          kind create cluster --name dd --image "$KIND_NODE_IMAGE" --wait 120s
+          kind load docker-image dialdeck:kind --name dd
+      - name: Install (nodePort, RTP range inside the NodePort range) and check
+        run: |
+          helm install dialdeck deploy/helm/dialdeck --wait --timeout 5m \
+            --set image.repository=dialdeck --set image.tag=kind --set image.pullPolicy=Never \
+            --set secret.secretKey=kind-ci-secret-key-not-for-production \
+            --set networking.mode=nodePort --set rtp.start=30000 --set rtp.end=30019 \
+            --set externalIP=172.18.0.2 --set cookieSecure=false
+          kubectl rollout status deploy/dialdeck --timeout=120s
+          kubectl port-forward deploy/dialdeck 18000:8000 >/tmp/pf.log 2>&1 &
+          pf=$!
+          for i in $(seq 30); do curl -fsS localhost:18000/ready && break; sleep 2; done
+          curl -fsS localhost:18000/ready
+          curl -fsS localhost:18000/api/version | tee /tmp/version.json
+          echo "RTP NodePorts exposed:"; kubectl get svc -l app.kubernetes.io/instance=dialdeck -o wide
+          kill $pf
+      - name: autoDiscoverExternalIP (LoadBalancer Service gets an address)
+        run: |
+          helm uninstall dialdeck --wait
+          helm install dialdeck deploy/helm/dialdeck --timeout 5m \
+            --set image.repository=dialdeck --set image.tag=kind --set image.pullPolicy=Never \
+            --set secret.secretKey=kind-ci-secret-key-not-for-production \
+            --set networking.mode=loadBalancer --set networking.autoDiscoverExternalIP=true \
+            --set rtp.start=10000 --set rtp.end=10009 --set cookieSecure=false
+          # kind has no load balancer controller: give the Service an address the way one would.
+          svc=$(kubectl get svc -l app.kubernetes.io/instance=dialdeck -o name | grep -- -rtp)
+          kubectl patch "$svc" --subresource=status --type=merge -p '{"status":{"loadBalancer":{"ingress":[{"ip":"203.0.113.10"}]}}}'
+          kubectl rollout status deploy/dialdeck --timeout=180s
+          kubectl logs deploy/dialdeck -c discover-external-ip | tee /tmp/init.log
+          grep -q "EXTERNAL_IP=203.0.113.10" /tmp/init.log
+          kubectl port-forward deploy/dialdeck 18000:8000 >/tmp/pf.log 2>&1 &
+          pf=$!
+          for i in $(seq 30); do curl -fsS localhost:18000/ready && break; sleep 2; done
+          curl -fsS localhost:18000/ready
+          kill $pf
+      - if: failure()
+        run: |
+          kubectl get all,pvc -o wide || true
+          kubectl describe pods || true
+          kubectl logs deploy/dialdeck --all-containers --tail=200 || true

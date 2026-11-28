@@ -19,7 +19,7 @@ def checks(browser, alice, bob, mod):
     time.sleep(1)
     rows = alice.locator("ul.card > li")
     try:
-        expect(rows.first).to_be_visible(timeout=10000)
+        expect(rows.first).to_be_visible(timeout=15000)
         n = rows.count()
         check("recents: date section header", alice.get_by_text(re.compile(r"^(Today|Yesterday)$")).first.is_visible())
 
@@ -38,7 +38,7 @@ def checks(browser, alice, bob, mod):
         alice.get_by_label(re.compile("^More actions for ")).first.click()
         alice.get_by_role("button", name=re.compile("^Delete")).first.click()
         undo = alice.get_by_role("button", name="Undo")
-        expect(undo).to_be_visible(timeout=3000)
+        expect(undo).to_be_visible(timeout=15000)
         check("recents: delete hides the row", alice.locator("ul.card > li").count() < n or n == 1)
         undo.click()
         time.sleep(0.5)

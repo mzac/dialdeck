@@ -41,15 +41,12 @@ def _alice_calls_bob(alice, bob):
     _dial(alice, "1002")
     expect(bob.get_by_role("dialog", name="Incoming call")).to_be_visible(timeout=15000)
     bob.get_by_role("button", name="Answer", exact=True).click()
-    expect(bob.get_by_role("button", name="Hang up")).to_be_visible(timeout=10000)
+    expect(bob.get_by_role("button", name="Hang up")).to_be_visible(timeout=15000)
 
 
-def _grows(mod, page, secs: float = 3, call_id=None) -> tuple[int, int]:
-    arg = f'"{call_id}"' if call_id else ""
-    a = (page.evaluate(f"window.dialdeck.stats({arg})") or {}).get("bytesReceived", 0)
-    time.sleep(secs)
-    b = (page.evaluate(f"window.dialdeck.stats({arg})") or {}).get("bytesReceived", 0)
-    return a, b
+def _grows(mod, page, secs: float = 3, call_id=None, delta: int = 0) -> tuple[int, int]:
+    """Bytes received before/after: waits at least `secs`, then polls (up to 30 s) until they grew by more than delta."""
+    return mod.grows(page, secs, call_id=call_id, delta=delta)
 
 
 def _cleanup(*pages):
@@ -81,7 +78,7 @@ def checks(browser, alice, bob, mod) -> None:
 
         _dial(carol, "1002")
         banner = bob.get_by_label("Call waiting")
-        expect(banner).to_be_visible(timeout=5000)
+        expect(banner).to_be_visible(timeout=15000)
         txt = banner.inner_text()
         check("call waiting: bob gets a banner (not a full-screen takeover)", "Carol" in txt or "1003" in txt, txt.replace("\n", " | "))
         check("call waiting: no full-screen incoming dialog", bob.get_by_role("dialog", name="Incoming call").count() == 0)
@@ -92,8 +89,8 @@ def checks(browser, alice, bob, mod) -> None:
         # (it would, via Call.remoteHeld, if the PBX signalled it). What we can check: her call stays up.
         time.sleep(1.5)
         check("Hold and answer: alice's call stays up while on hold", alice.get_by_role("button", name="Hang up").count() == 1)
-        expect(bob.get_by_role("button", name="Swap calls")).to_be_enabled(timeout=8000)
-        a, b = _grows(mod, bob, 3)
+        expect(bob.get_by_role("button", name="Swap calls")).to_be_enabled(timeout=15000)
+        a, b = _grows(mod, bob, 3, delta=500)
         check("Hold and answer: carol's call is live with growing media", b > a + 500, f"{a}->{b}")
         check("Hold and answer: the banner is gone", bob.get_by_label("Call waiting").count() == 0)
         mod.shot(bob, "21-two-calls")
@@ -105,12 +102,12 @@ def checks(browser, alice, bob, mod) -> None:
         check("Swap calls: alice's call is focused with growing media", ("Alice" in focused or "1001" in focused) and b > a + 500, f"{focused!r} {a}->{b}")
 
         bob.get_by_role("button", name="Hang up").click()  # alice's call
-        expect(bob.get_by_role("button", name="Resume")).to_be_visible(timeout=8000)
+        expect(bob.get_by_role("button", name="Resume")).to_be_visible(timeout=15000)
         check("ending the live call leaves the other held, with Resume", True)
         bob.get_by_role("button", name="Hang up").click()
-        expect(bob.get_by_label("Number")).to_be_visible(timeout=8000)
-        expect(alice.get_by_label("Number")).to_be_visible(timeout=8000)
-        expect(carol.get_by_label("Number")).to_be_visible(timeout=8000)
+        expect(bob.get_by_label("Number")).to_be_visible(timeout=15000)
+        expect(alice.get_by_label("Number")).to_be_visible(timeout=15000)
+        expect(carol.get_by_label("Number")).to_be_visible(timeout=15000)
         check("bob hangs up both calls; all three phones are idle", True)
         n = bob.evaluate("window.dialdeck.liveVideoTracks()")
         check("no live camera tracks after two calls", n == 0, f"live={n}")
@@ -125,16 +122,16 @@ def checks(browser, alice, bob, mod) -> None:
         _alice_calls_bob(alice, bob)
         time.sleep(1.5)
         _dial(carol, "1002")
-        expect(bob.get_by_label("Call waiting")).to_be_visible(timeout=5000)
+        expect(bob.get_by_label("Call waiting")).to_be_visible(timeout=15000)
         bob.get_by_role("button", name="End and answer").click()
-        expect(alice.get_by_label("Number")).to_be_visible(timeout=8000)
+        expect(alice.get_by_label("Number")).to_be_visible(timeout=15000)
         check("End and answer: alice's call ended", True)
-        expect(bob.get_by_role("button", name="Hang up")).to_be_visible(timeout=8000)
+        expect(bob.get_by_role("button", name="Hang up")).to_be_visible(timeout=15000)
         a, b = _grows(mod, bob, 3)
         check("End and answer: carol's call is live with growing media", b > a + 500, f"{a}->{b}")
         bob.get_by_role("button", name="Hang up").click()
-        expect(bob.get_by_label("Number")).to_be_visible(timeout=8000)
-        expect(carol.get_by_label("Number")).to_be_visible(timeout=8000)
+        expect(bob.get_by_label("Number")).to_be_visible(timeout=15000)
+        expect(carol.get_by_label("Number")).to_be_visible(timeout=15000)
     except AssertionError as e:
         check("End and answer", False, " | ".join(str(e).splitlines()[:3]))
         mod.shot(bob, "20x-fail2-bob")
@@ -145,27 +142,27 @@ def checks(browser, alice, bob, mod) -> None:
     try:
         _alice_calls_bob(alice, bob)
         _dial(carol, "1002")
-        expect(bob.get_by_label("Call waiting")).to_be_visible(timeout=5000)
+        expect(bob.get_by_label("Call waiting")).to_be_visible(timeout=15000)
         bob.get_by_role("button", name="Decline").click()
-        expect(carol.get_by_text("Busy").first).to_be_visible(timeout=8000)
+        expect(carol.get_by_text("Busy").first).to_be_visible(timeout=15000)
         check("Decline: carol hears busy, bob stays on the first call", bob.get_by_role("button", name="Hang up").count() == 1)
         carol.get_by_role("button", name="Close").click()
 
         # Add call: bob holds alice and dials carol (1003) himself
         bob.get_by_role("button", name="Add call").click()
-        expect(bob.get_by_role("dialog", name="Add call")).to_be_visible(timeout=5000)
+        expect(bob.get_by_role("dialog", name="Add call")).to_be_visible(timeout=15000)
         check("Add call: overlay shows who is on hold", "On hold" in bob.get_by_role("dialog", name="Add call").inner_text())
         bob.get_by_label("Add call number").fill("1003")
         bob.get_by_role("button", name="Place second call").click()
         expect(carol.get_by_role("dialog", name="Incoming call")).to_be_visible(timeout=15000)
         carol.get_by_role("button", name="Answer", exact=True).click()
-        expect(bob.get_by_role("button", name="Swap calls")).to_be_enabled(timeout=10000)
+        expect(bob.get_by_role("button", name="Swap calls")).to_be_enabled(timeout=15000)
         a, b = _grows(mod, bob, 3)
         check("Add call: second call connects, first stays on hold", b > a + 500 and bob.get_by_text("On hold").count() >= 1, f"{a}->{b}")
         _cleanup(bob)
-        expect(bob.get_by_label("Number")).to_be_visible(timeout=8000)
+        expect(bob.get_by_label("Number")).to_be_visible(timeout=15000)
         _cleanup(alice, carol)
-        expect(alice.get_by_label("Number")).to_be_visible(timeout=8000)
+        expect(alice.get_by_label("Number")).to_be_visible(timeout=15000)
     except AssertionError as e:
         check("Decline / Add call", False, " | ".join(str(e).splitlines()[:3]))
         mod.shot(bob, "20x-fail3-bob")

@@ -67,8 +67,8 @@ async def test_sip_password_never_leaves_the_server(make_user, admin):
     db = sqlite3.connect(str(_db_path()))
     dump = "\n".join(db.iterdump())
     assert secret not in dump
-    (ct,) = db.execute("select secret_ciphertext from sip_profiles where id=?", (pid,)).fetchone()
-    assert crypto.decrypt(ct) == secret
+    ct, owner = db.execute("select secret_ciphertext, owner_id from sip_profiles where id=?", (pid,)).fetchone()
+    assert ct.startswith("v2:") and crypto.decrypt(ct, crypto.ctx_profile(owner)) == secret
 
 
 def _db_path():

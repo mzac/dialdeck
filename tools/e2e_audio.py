@@ -25,12 +25,12 @@ def checks(browser, alice, bob, mod) -> None:
         alice.get_by_role("button", name="Call", exact=True).click()
         expect(bob.get_by_role("dialog", name="Incoming call")).to_be_visible(timeout=15000)
         bob.get_by_role("button", name="Answer", exact=True).click()
-        expect(alice.get_by_role("button", name="Hang up")).to_be_visible(timeout=10000)
-        expect(alice.get_by_role("button", name="Mute", exact=True)).to_be_enabled(timeout=10000)
+        expect(alice.get_by_role("button", name="Hang up")).to_be_visible(timeout=15000)
+        expect(alice.get_by_role("button", name="Mute", exact=True)).to_be_enabled(timeout=15000)
 
         # live meter while unmuted: the fake tone moves it
         meter = alice.get_by_label("Microphone level")
-        expect(meter).to_be_visible(timeout=5000)
+        expect(meter).to_be_visible(timeout=15000)
         time.sleep(1.5)
         lvl = int(meter.get_attribute("aria-valuenow") or "0")
         check("mic level meter shows activity while unmuted", lvl > 0, f"level={lvl}")
@@ -40,7 +40,7 @@ def checks(browser, alice, bob, mod) -> None:
         # muted reminder
         alice.get_by_role("button", name="Mute", exact=True).click()
         reminder = alice.get_by_label("Muted reminder", exact=True)
-        expect(reminder).to_be_visible(timeout=6000)
+        expect(reminder).to_be_visible(timeout=15000)
         check("muted reminder appears while muted and speaking", True)
         check("sender track disabled while muted", alice.evaluate(SENDER_ENABLED) is False)
         mod.shot(alice, "40-muted-reminder")
@@ -65,16 +65,16 @@ def checks(browser, alice, bob, mod) -> None:
             alice.get_by_label("Muted reminder", exact=True).get_by_label("Unmute", exact=True).click()
         else:
             alice.get_by_role("button", name="Unmute", exact=True).click()
-        expect(alice.get_by_role("button", name="Mute", exact=True)).to_be_visible(timeout=3000)
+        expect(alice.get_by_role("button", name="Mute", exact=True)).to_be_visible(timeout=15000)
         check("Unmute re-enables sending", alice.evaluate(SENDER_ENABLED) is True)
 
         # hang up: no analysers left
         alice.get_by_role("button", name="Hang up").click()
-        expect(alice.get_by_label("Number")).to_be_visible(timeout=8000)
+        expect(alice.get_by_label("Number")).to_be_visible(timeout=15000)
         time.sleep(1)
         n = alice.evaluate("window.dialdeckAudio.liveAnalysers()")
         check("no live audio analysers after hang-up", n == 0, f"live={n}")
-        expect(bob.get_by_label("Number")).to_be_visible(timeout=8000)
+        expect(bob.get_by_label("Number")).to_be_visible(timeout=15000)
     except AssertionError as e:
         check("audio UX (reminder / meter / push-to-talk)", False, " | ".join(str(e).splitlines()[:3]))
         mod.shot(alice, "40x-fail-alice")

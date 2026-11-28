@@ -27,6 +27,8 @@ def init_engine(url: str | None = None) -> None:
         # SQLite ignores FOREIGN KEY / ON DELETE CASCADE unless this is set on every connection.
         cur = dbapi_conn.cursor()
         cur.execute("PRAGMA foreign_keys=ON")
+        # Overwrite deleted content with zeros instead of leaving it in free pages (deleted users' data, old secrets).
+        cur.execute("PRAGMA secure_delete=ON")
         cur.close()
 
     SessionLocal = async_sessionmaker(engine, expire_on_commit=False)

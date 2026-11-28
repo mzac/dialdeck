@@ -40,7 +40,7 @@ def _apply(p: SipProfile, body: ProfileCreate | ProfileUpdate) -> None:
     p.server_port_explicit = body.server_port is not None
     p.codecs = ",".join(body.codecs)
     if body.password:
-        p.secret_ciphertext = crypto.encrypt(body.password)
+        p.secret_ciphertext = crypto.encrypt(body.password, crypto.ctx_profile(p.owner_id))
 
 
 async def _save(p: SipProfile, user: User, db: AsyncSession) -> dict:

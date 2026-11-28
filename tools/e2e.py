@@ -26,6 +26,52 @@ OUT.mkdir(exist_ok=True)
 PHONE = {"width": 390, "height": 844}  # iPhone 14-ish
 results: list[tuple[str, bool, str]] = []
 
+# ---- sharding -------------------------------------------------------------------------------------------------------
+# E2E_SHARD="i/n" runs only the sections assigned to shard i of n (1-based). The setup that creates alice and bob always
+# runs. Without E2E_SHARD everything runs, in the original order. SHARDS_BALANCED is the shard count ASSIGN was balanced
+# for (by the per-section "TIME" lines printed at the end of every run); with another count the assignment is folded
+# modulo n. Sections not listed in ASSIGN (a new module) land on a stable-hash shard automatically.
+SHARD = os.getenv("E2E_SHARD", "")
+SHARD_I, SHARD_N = (int(x) for x in SHARD.split("/")) if SHARD else (1, 1)
+SHARDS_BALANCED = 4
+ASSIGN = {
+    # shard 1 (~170 s): the long attended-transfer / merge module plus the fixtures modules
+    "e2e_calls2": 1, "e2e_carddav": 1, "e2e_ldap": 1, "e2e_lines": 1, "e2e_devices": 1, "inline_screens": 1,
+    # shard 2 (~170 s): video (CPU heavy: its own shard keeps the runner free for it) and network
+    "e2e_video": 2, "e2e_network": 2, "e2e_ring": 2, "e2e_ux": 2, "e2e_search": 2, "e2e_audio": 2,
+    # shard 3 (~160 s): call policy and PWA
+    "e2e_pwa": 3, "e2e_screening": 3, "e2e_policy": 3, "e2e_dialing": 3, "inline_call": 3, "e2e_contacts": 3, "e2e_contacts2": 3,
+    # shard 4 (~165 s): the rest; e2e_i18n is last because it switches bob's locale and back
+    "e2e_calls": 4, "e2e_directory": 4, "inline_tail": 4, "e2e_logs": 4, "e2e_provision": 4,
+    "e2e_dialer": 4, "e2e_incoming": 4, "e2e_alertinfo": 4, "e2e_intercom": 4, "e2e_i18n": 4,
+}
+timings: list[tuple[str, float]] = []
+_cur: tuple[str, float] | None = None
+
+
+def mine(name: str) -> bool:
+    """True when this section belongs to the current shard (always True without E2E_SHARD)."""
+    if SHARD_N == 1:
+        return True
+    if name in ASSIGN:
+        return (ASSIGN[name] - 1) % SHARD_N + 1 == SHARD_I
+    import zlib
+
+    return zlib.crc32(name.encode()) % SHARD_N + 1 == SHARD_I
+
+
+def begin(name: str | None) -> bool:
+    """Close the timing of the previous section, then start `name`. Returns mine(name); use as `if begin("x"):`."""
+    global _cur
+    if _cur:
+        timings.append((_cur[0], time.time() - _cur[1]))
+        print(f"TIME  {_cur[0]}  {timings[-1][1]:.0f}s", flush=True)
+        _cur = None
+    if name is None or not mine(name):
+        return False
+    _cur = (name, time.time())
+    return True
+
 
 def check(name: str, ok: bool, detail: str = "") -> None:
     results.append((name, ok, detail))
@@ -99,9 +145,37 @@ def stats(page: Page) -> dict:
     return page.evaluate("window.dialdeck.stats()") or {}
 
 
-def wait_media(page: Page, seconds: float = 4) -> dict:
-    time.sleep(seconds)
-    return stats(page)
+def wait_until(fn, timeout: float = 25, interval: float = 0.5):
+    """Poll fn() until it returns something truthy or the deadline passes; returns the last value."""
+    deadline = time.time() + timeout
+    v = fn()
+    while not v and time.time() < deadline:
+        time.sleep(interval)
+        v = fn()
+    return v
+
+
+def wait_media(page: Page, seconds: float = 4, minimum: int = 5000, timeout: float = 25, sent_min: int = 0) -> dict:
+    """Stats once inbound audio has really started (>= minimum bytes), polling instead of sleeping a fixed time.
+    `seconds` is kept for the callers' sake; a short settle is enough because we poll."""
+    time.sleep(min(seconds, 1.0))
+    ok = lambda s: s.get("bytesReceived", 0) > minimum and s.get("bytesSent", 0) > sent_min
+    return wait_until(lambda: (lambda s: s if ok(s) else None)(stats(page)), timeout) or stats(page)
+
+
+def grows(page: Page, secs: float = 3, timeout: float = 30, key: str = "bytesReceived", call_id: str | None = None, delta: int = 0) -> tuple[int, int]:
+    """(before, after) of a stats counter: waits at least `secs`, then keeps sampling until it has grown or `timeout`.
+    ICE/DTLS, re-INVITEs after a transfer/resume and the 2-vCPU CI runners are all slow, so never trust a fixed sleep."""
+    arg = f'"{call_id}"' if call_id else ""
+    get = lambda: (page.evaluate(f"window.dialdeck.stats({arg})") or {}).get(key, 0)
+    a = get()
+    time.sleep(secs)
+    b = get()
+    deadline = time.time() + max(0.0, timeout - secs)
+    while b <= a + delta and time.time() < deadline:
+        time.sleep(1)
+        b = get()
+    return a, b
 
 
 def api(page: Page, method: str, path: str, body: dict | None = None):
@@ -125,16 +199,17 @@ def call_and_check_echo(page: Page, number: str, name: str) -> None:
         page.wait_for_timeout(600)
         if page.get_by_role("button", name="Call anyway").count():
             page.get_by_role("button", name="Call anyway").click()
-        expect(page.get_by_role("button", name="Hang up")).to_be_visible(timeout=8000)
+        expect(page.get_by_role("button", name="Hang up")).to_be_visible(timeout=15000)
         s = wait_media(page, 3)
         check(name, s.get("bytesReceived", 0) > 0, f"recv={s.get('bytesReceived')}B")
         page.get_by_role("button", name="Hang up").click()
-        expect(page.get_by_label("Number")).to_be_visible(timeout=5000)
+        expect(page.get_by_label("Number")).to_be_visible(timeout=15000)
     except AssertionError as e:
         check(name, False, str(e).splitlines()[0])
 
 
 def main() -> int:
+    globals()["_cur"] = ("core", time.time())  # setup that every shard runs: first run, alice, bob, settings, ringtones
     with sync_playwright() as p:
         # A continuous tone as the fake microphone (Chromium's default is a short beep once a second, too sparse for the
         # D3 level-meter / muted-reminder checks, which need ~1.5 s of sustained "speech").
@@ -152,7 +227,7 @@ def main() -> int:
         browser = p.chromium.launch(
             args=[
                 "--use-fake-ui-for-media-stream",
-                "--use-fake-device-for-media-stream",
+                "--use-fake-device-for-media-stream=fps=15",  # a lighter fake camera: 2 vCPU runners stall VP8 at 30 fps
                 f"--use-file-for-fake-audio-capture={tone}",
                 "--autoplay-policy=no-user-gesture-required",
             ]
@@ -184,17 +259,17 @@ def main() -> int:
         # ---- 2. echo test: outbound call with two-way audio ----------------------------------------
         alice.get_by_role("button", name="Phone", exact=True).click()
         try:
-            expect(alice.get_by_label("Getting started")).to_be_visible(timeout=5000)
+            expect(alice.get_by_label("Getting started")).to_be_visible(timeout=15000)
             check("first-run checklist visible on the phone page", True)
             alice.get_by_role("button", name="Hide checklist").click()
-            expect(alice.get_by_label("Getting started")).not_to_be_visible(timeout=3000)
+            expect(alice.get_by_label("Getting started")).not_to_be_visible(timeout=15000)
         except AssertionError as e:
             check("first-run checklist visible on the phone page", False, str(e).splitlines()[0])
         alice.get_by_label("Number").fill("600")
         shot(alice, "06-dialer")
         alice.get_by_role("button", name="Call", exact=True).click()
         expect(alice.get_by_role("button", name="Hang up")).to_be_visible()
-        s = wait_media(alice)
+        s = wait_media(alice, sent_min=5000)
         shot(alice, "07-in-call")
         check(
             "echo call: audio sent and echoed back",
@@ -221,10 +296,10 @@ def main() -> int:
         alice.get_by_role("button", name="Unmute").click()
         alice.get_by_role("button", name="Hold").click()
         try:
-            expect(alice.get_by_text("On hold")).to_be_visible(timeout=5000)
+            expect(alice.get_by_text("On hold")).to_be_visible(timeout=15000)
             shot(alice, "08-on-hold")
             alice.get_by_role("button", name="Resume").click()
-            expect(alice.get_by_text("On hold")).not_to_be_visible(timeout=5000)
+            expect(alice.get_by_text("On hold")).not_to_be_visible(timeout=15000)
             check("hold / resume (re-INVITE)", True)
         except AssertionError as e:
             check("hold / resume (re-INVITE)", False, str(e).splitlines()[0])
@@ -232,13 +307,11 @@ def main() -> int:
         # navigate away and back mid-call: call must survive
         alice.get_by_role("button", name=re.compile(r"(^|\s)Recents$")).click()
         expect(alice.get_by_text("Call in progress")).to_be_visible()
-        before = stats(alice).get("bytesReceived", 0)
-        time.sleep(2)
-        after = stats(alice).get("bytesReceived", 0)
+        before, after = grows(alice, 2)
         check("call survives page navigation", after > before, f"{before}→{after}B")
         alice.get_by_text("Call in progress").click()
         alice.get_by_role("button", name="Hang up").click()
-        expect(alice.get_by_label("Number")).to_be_visible(timeout=5000)
+        expect(alice.get_by_label("Number")).to_be_visible(timeout=15000)
 
         # redial: call button on an empty number brings back the last one (like iPhone)
         alice.get_by_label("Number").fill("")
@@ -250,15 +323,15 @@ def main() -> int:
         alice.get_by_role("button", name="Add to favorites").click()
         alice.get_by_role("dialog", name="Add to favorites").get_by_label("Name").fill("Echo test")
         alice.get_by_role("button", name="Save", exact=True).click()
-        expect(alice.get_by_role("button", name="Call Echo test")).to_be_visible(timeout=5000)
+        expect(alice.get_by_role("button", name="Call Echo test")).to_be_visible(timeout=15000)
         alice.get_by_label("Number").fill("")
         shot(alice, "06b-favorites-strip")
         alice.get_by_role("button", name="Call Echo test").click()
         try:
-            expect(alice.get_by_role("button", name="Hang up")).to_be_visible(timeout=5000)
+            expect(alice.get_by_role("button", name="Hang up")).to_be_visible(timeout=15000)
             check("favorite shown on phone screen and calls on tap", wait_media(alice, 2).get("bytesReceived", 0) > 0)
             alice.get_by_role("button", name="Hang up").click()
-            expect(alice.get_by_label("Number")).to_be_visible(timeout=5000)
+            expect(alice.get_by_label("Number")).to_be_visible(timeout=15000)
         except AssertionError as e:
             check("favorite shown on phone screen and calls on tap", False, str(e).splitlines()[0])
 
@@ -294,7 +367,7 @@ def main() -> int:
         alice.get_by_label("Number").fill("*3001#12345#*")
         alice.get_by_role("button", name="Call", exact=True).click()
         try:
-            expect(alice.get_by_role("heading", name="Diagnostics")).to_be_visible(timeout=3000)
+            expect(alice.get_by_role("heading", name="Diagnostics")).to_be_visible(timeout=15000)
             time.sleep(1.5)
             shot(alice, "08b-diagnostics")
             check("*3001#12345#* opens diagnostics", "registered" in alice.inner_text("body"))
@@ -303,7 +376,7 @@ def main() -> int:
         alice.get_by_role("button", name="Back").click()
         alice.get_by_role("button", name="Connection status and diagnostics").click()
         try:
-            expect(alice.get_by_role("heading", name="Diagnostics")).to_be_visible(timeout=3000)
+            expect(alice.get_by_role("heading", name="Diagnostics")).to_be_visible(timeout=15000)
             check("status badge opens diagnostics", True)
         except AssertionError as e:
             check("status badge opens diagnostics", False, str(e).splitlines()[0])
@@ -313,7 +386,7 @@ def main() -> int:
         # ---- 3. DTMF to the PBX's IVR ----------------------------------------------------------
         alice.get_by_label("Number").fill("602")
         alice.get_by_role("button", name="Call", exact=True).click()
-        expect(alice.get_by_role("button", name="Keypad")).to_be_enabled(timeout=10000)
+        expect(alice.get_by_role("button", name="Keypad")).to_be_enabled(timeout=15000)
         time.sleep(1)
         alice.get_by_role("button", name="Keypad").click()
         for d in "4242#":
@@ -323,13 +396,17 @@ def main() -> int:
             key.dispatch_event("pointerup")
             time.sleep(0.4)
         shot(alice, "09-dtmf")
-        time.sleep(2)
-        logs = subprocess.run(["docker", "logs", "--since", "30s", PBX], capture_output=True, text=True)
-        got = re.findall(r"DTMF received: (\S*)", logs.stdout + logs.stderr)
+        def heard() -> list[str]:
+            logs = subprocess.run(["docker", "logs", "--since", "60s", PBX], capture_output=True, text=True)
+            return re.findall(r"DTMF received: (\S*)", logs.stdout + logs.stderr)
+
+        got = wait_until(lambda: "4242" in heard() and heard(), 20, 1) or heard()
         check("DTMF reaches the PBX (RFC 4733)", "4242" in got, f"PBX heard: {got[-1] if got else 'nothing'}")
-        if alice.get_by_role("button", name="Hang up").count():
-            alice.get_by_role("button", name="Hang up").click()
-        expect(alice.get_by_label("Number")).to_be_visible(timeout=5000)
+        try:  # 602 hangs up by itself once it has read the digits, so the button may already be disabled (call ending)
+            alice.get_by_role("button", name="Hang up").click(timeout=3000)
+        except Exception:  # noqa: BLE001
+            pass
+        expect(alice.get_by_label("Number")).to_be_visible(timeout=30000)
 
         # ---- 4. admin adds a second user ----------------------------------------------------------
         alice.get_by_role("button", name="Settings", exact=True).click()
@@ -361,17 +438,17 @@ def main() -> int:
             alice.get_by_role("button", name="Settings", exact=True).click()
             alice.get_by_role("button", name="Server settings").click()
             sess = alice.get_by_label("Session length (hours)", exact=True)
-            expect(sess).to_be_visible(timeout=5000)
+            expect(sess).to_be_visible(timeout=15000)
             check("settings: Public / LAN IP for media is editable (not env-locked)", alice.get_by_label("Public / LAN IP for media").is_enabled())
             sess.fill("24")
             alice.get_by_role("button", name="Save settings").click()
-            expect(alice.get_by_text("Saved 1 change")).to_be_visible(timeout=5000)
+            expect(alice.get_by_text("Saved 1 change")).to_be_visible(timeout=15000)
             alice.reload()
             wait_ready(alice)
             check("settings: Session length persisted after reload", alice.get_by_label("Session length (hours)", exact=True).input_value() == "24")
             alice.get_by_label("Session length (hours)", exact=True).fill("168")
             alice.get_by_role("button", name="Save settings").click()
-            expect(alice.get_by_text("Saved 1 change")).to_be_visible(timeout=5000)
+            expect(alice.get_by_text("Saved 1 change")).to_be_visible(timeout=15000)
             alice.get_by_role("button", name="Phone", exact=True).click()
         except AssertionError as e:
             check("admin server settings", False, str(e).splitlines()[0])
@@ -396,266 +473,302 @@ def main() -> int:
             check("ringtone: Marimba choice survives reload", bob.get_by_role("radiogroup", name="Ringtone").get_by_role("radio", name="Marimba").is_checked())
             bob.get_by_label("Upload ringtone").set_input_files(files=[{"name": "tiny.mp3", "mimeType": "audio/mpeg", "buffer": b"ID3\x03\x00\x00\x00\x00\x00\x00" + b"\x00" * 512}])
             dele = bob.get_by_role("button", name=re.compile("Delete ringtone"))
-            expect(dele).to_have_count(1, timeout=10000)
+            expect(dele).to_have_count(1, timeout=15000)
             check("ringtone: custom upload listed", True)
             dele.click()
-            expect(bob.get_by_role("button", name=re.compile("Delete ringtone"))).to_have_count(0, timeout=10000)
+            expect(bob.get_by_role("button", name=re.compile("Delete ringtone"))).to_have_count(0, timeout=15000)
             check("ringtone: custom ringtone deleted", True)
             bob.get_by_role("radiogroup", name="Ringtone").get_by_role("radio", name="Marimba").check()  # uploading selected the custom one; deleting reset it
             bob.get_by_role("button", name="Phone", exact=True).click()
         except AssertionError as e:
             check("ringtones", False, str(e).splitlines()[0])
 
-        import e2e_contacts
+        if begin("e2e_contacts"):
+            import e2e_contacts
 
-        e2e_contacts.checks(browser, alice, bob, sys.modules[__name__])
+            e2e_contacts.checks(browser, alice, bob, sys.modules[__name__])
 
-        import e2e_contacts2
+        if begin("e2e_contacts2"):
+            import e2e_contacts2
 
-        e2e_contacts2.checks(browser, alice, bob, sys.modules[__name__])
+            e2e_contacts2.checks(browser, alice, bob, sys.modules[__name__])
 
-        import e2e_screening
+        if begin("e2e_screening"):
+            import e2e_screening
 
-        e2e_screening.checks(browser, alice, bob, sys.modules[__name__])
+            e2e_screening.checks(browser, alice, bob, sys.modules[__name__])
 
-        # ---- 6. alice calls bob: browser → DialDeck → PBX → DialDeck → browser ---------------------------
-        alice.get_by_role("button", name="Phone", exact=True).click()
-        alice.get_by_label("Number").fill("1002")
-        alice.get_by_role("button", name="Call", exact=True).click()
-        try:
-            expect(bob.get_by_role("dialog", name="Incoming call")).to_be_visible(timeout=15000)
-            time.sleep(0.5)
-            shot(bob, "11-incoming")
-            shot(alice, "12-ringing")
-            caller = bob.get_by_role("dialog").inner_text()
-            check("bob sees incoming call with caller ID", "Alice" in caller, caller.replace("\n", " | "))
-            rt = bob.evaluate("window.dialdeck.ringtone()")
-            check("ring uses bob's chosen ringtone", rt == "builtin:marimba", str(rt))
-            bob.get_by_role("button", name="Answer").click()
-            sa, sb = wait_media(alice), stats(bob)
-            shot(bob, "13-bob-in-call")
-            check(
-                "alice ↔ bob two-way audio",
-                sa.get("bytesReceived", 0) > 5000 and sb.get("bytesReceived", 0) > 5000,
-                f"alice recv={sa.get('bytesReceived')}B bob recv={sb.get('bytesReceived')}B",
-            )
-            # blind transfer: bob sends alice to the echo test; alice's audio keeps flowing, bob is free
-            bob.get_by_role("button", name="Transfer").click()
-            bob.get_by_placeholder("Number or extension").fill("600")
-            bob.get_by_role("button", name="Transfer now", exact=True).click()
+        if begin("inline_call"):
+            # ---- 6. alice calls bob: browser → DialDeck → PBX → DialDeck → browser ---------------------------
+            alice.get_by_role("button", name="Phone", exact=True).click()
+            alice.get_by_label("Number").fill("1002")
+            alice.get_by_role("button", name="Call", exact=True).click()
             try:
-                expect(bob.get_by_label("Number")).to_be_visible(timeout=10000)
-                before = stats(alice).get("bytesReceived", 0)
-                time.sleep(3)
-                after = stats(alice).get("bytesReceived", 0)
-                chans = ast("core show channels concise")
-                check("blind transfer: transferee reconnected, transferor freed", after > before and "p1-" in chans, f"alice recv {before}→{after}B")
+                expect(bob.get_by_role("dialog", name="Incoming call")).to_be_visible(timeout=15000)
+                time.sleep(0.5)
+                shot(bob, "11-incoming")
+                shot(alice, "12-ringing")
+                caller = bob.get_by_role("dialog").inner_text()
+                check("bob sees incoming call with caller ID", "Alice" in caller, caller.replace("\n", " | "))
+                rt = bob.evaluate("window.dialdeck.ringtone()")
+                check("ring uses bob's chosen ringtone", rt == "builtin:marimba", str(rt))
+                bob.get_by_role("button", name="Answer").click()
+                sa, sb = wait_media(alice), stats(bob)
+                shot(bob, "13-bob-in-call")
+                check(
+                    "alice ↔ bob two-way audio",
+                    sa.get("bytesReceived", 0) > 5000 and sb.get("bytesReceived", 0) > 5000,
+                    f"alice recv={sa.get('bytesReceived')}B bob recv={sb.get('bytesReceived')}B",
+                )
+                # blind transfer: bob sends alice to the echo test; alice's audio keeps flowing, bob is free
+                bob.get_by_role("button", name="Transfer").click()
+                bob.get_by_placeholder("Number or extension").fill("600")
+                bob.get_by_role("button", name="Transfer now", exact=True).click()
+                try:
+                    expect(bob.get_by_label("Number")).to_be_visible(timeout=15000)
+                    before, after = grows(alice, 3)
+                    chans = ast("core show channels concise")
+                    check("blind transfer: transferee reconnected, transferor freed", after > before and "p1-" in chans, f"alice recv {before}→{after}B")
+                except AssertionError as e:
+                    check("blind transfer", False, str(e).splitlines()[0])
+                alice.get_by_role("button", name="Hang up").click()
+                expect(alice.get_by_label("Number")).to_be_visible(timeout=15000)
+                check("hang-up ends the call", True)
             except AssertionError as e:
-                check("blind transfer", False, str(e).splitlines()[0])
-            alice.get_by_role("button", name="Hang up").click()
-            expect(alice.get_by_label("Number")).to_be_visible(timeout=5000)
-            check("hang-up ends the call", True)
-        except AssertionError as e:
-            check("alice → bob call", False, str(e).splitlines()[0])
-            print(ast("pjsip show contacts"))
-            print("bob reg:", bob.evaluate("window.dialdeck && JSON.stringify(Object.fromEntries(Object.entries({reg: document.querySelector('header')?.innerText})))"))
+                check("alice → bob call", False, str(e).splitlines()[0])
+                print(ast("pjsip show contacts"))
+                print("bob reg:", bob.evaluate("window.dialdeck && JSON.stringify(Object.fromEntries(Object.entries({reg: document.querySelector('header')?.innerText})))"))
 
-        import e2e_video
+        if begin("e2e_video"):
+            import e2e_video
 
-        e2e_video.video_checks(browser, alice, bob, sys.modules[__name__])
+            e2e_video.video_checks(browser, alice, bob, sys.modules[__name__])
 
-        import e2e_directory
+        if begin("e2e_directory"):
+            import e2e_directory
 
-        e2e_directory.checks(browser, alice, bob, sys.modules[__name__])
+            e2e_directory.checks(browser, alice, bob, sys.modules[__name__])
 
-        if os.getenv("FIXTURES_CONTAINER"):  # the compose `fixtures` profile (CardDAV + LDAP) is up
-            import e2e_carddav
-            import e2e_ldap
-
-            e2e_carddav.checks(browser, alice, bob, sys.modules[__name__])
-            e2e_ldap.checks(browser, alice, bob, sys.modules[__name__])
-        else:
+        if not os.getenv("FIXTURES_CONTAINER"):  # the compose `fixtures` profile (CardDAV + LDAP) is up
             print("SKIP e2e_carddav / e2e_ldap: set FIXTURES_CONTAINER (see tools/docker-compose.fixtures.yml)")
+        else:
+            if begin("e2e_carddav"):
+                import e2e_carddav
 
-        import e2e_calls
+                e2e_carddav.checks(browser, alice, bob, sys.modules[__name__])
+            if begin("e2e_ldap"):
+                import e2e_ldap
 
-        e2e_calls.checks(browser, alice, bob, sys.modules[__name__])
+                e2e_ldap.checks(browser, alice, bob, sys.modules[__name__])
 
-        import e2e_calls2
+        if begin("e2e_calls"):
+            import e2e_calls
 
-        e2e_calls2.checks(browser, alice, bob, sys.modules[__name__])
+            e2e_calls.checks(browser, alice, bob, sys.modules[__name__])
 
-        import e2e_lines
+        if begin("e2e_calls2"):
+            import e2e_calls2
 
-        e2e_lines.checks(browser, alice, bob, sys.modules[__name__])
+            e2e_calls2.checks(browser, alice, bob, sys.modules[__name__])
 
-        import e2e_logs
+        if begin("e2e_lines"):
+            import e2e_lines
 
-        e2e_logs.checks(browser, alice, bob, sys.modules[__name__])
+            e2e_lines.checks(browser, alice, bob, sys.modules[__name__])
 
-        import e2e_ux
+        if begin("e2e_logs"):
+            import e2e_logs
 
-        e2e_ux.checks(browser, alice, bob, sys.modules[__name__])
+            e2e_logs.checks(browser, alice, bob, sys.modules[__name__])
 
-        import e2e_search
+        if begin("e2e_ux"):
+            import e2e_ux
 
-        e2e_search.checks(browser, alice, bob, sys.modules[__name__])
+            e2e_ux.checks(browser, alice, bob, sys.modules[__name__])
 
-        import e2e_audio
+        if begin("e2e_search"):
+            import e2e_search
 
-        e2e_audio.checks(browser, alice, bob, sys.modules[__name__])
+            e2e_search.checks(browser, alice, bob, sys.modules[__name__])
 
-        import e2e_network
+        if begin("e2e_audio"):
+            import e2e_audio
 
-        e2e_network.checks(browser, alice, bob, sys.modules[__name__])
+            e2e_audio.checks(browser, alice, bob, sys.modules[__name__])
 
-        import e2e_pwa
+        if begin("e2e_network"):
+            import e2e_network
 
-        e2e_pwa.checks(browser, alice, bob, sys.modules[__name__])
+            e2e_network.checks(browser, alice, bob, sys.modules[__name__])
 
-        # ---- 6b. same account on a second device: both ring, either can answer --------------------
-        alice2 = new_page(browser)
-        login(alice2, "admin", "admin-pass-1")
-        check("same account signed in on a second device", wait_ready(alice2))
-        # renaming the account on device 1 must not knock device 2 offline
-        alice.get_by_role("button", name="Accounts").click()
-        alice.get_by_role("button", name="Edit").click()
-        alice.locator("form input").first.fill("Demo PBX (renamed)")
-        alice.locator("form").get_by_role("button", name="Save").click()  # the dial-rules editor has its own Save
-        time.sleep(2)
-        bob.get_by_label("Number").fill("1001")
-        bob.get_by_role("button", name="Call", exact=True).click()
-        try:
-            expect(alice.get_by_role("dialog", name="Incoming call")).to_be_visible(timeout=15000)
-            expect(alice2.get_by_role("dialog", name="Incoming call")).to_be_visible(timeout=5000)
-            check("incoming call rings both devices on the account", True)
-            alice2.get_by_role("button", name="Answer").click()
-            expect(alice.get_by_role("dialog", name="Incoming call")).not_to_be_visible(timeout=5000)
-            s2 = wait_media(alice2, 3)
-            check("answer on device 2 stops ringing on device 1 + audio", s2.get("bytesReceived", 0) > 5000, f"recv={s2.get('bytesReceived')}B")
-            alice2.get_by_role("button", name="Hang up").click()
-            expect(bob.get_by_label("Number")).to_be_visible(timeout=5000)
-        except AssertionError as e:
-            check("multi-device ringing", False, str(e).splitlines()[0])
-        alice2.context.close()
-        alice.get_by_role("button", name="Phone", exact=True).click()
+        if begin("e2e_pwa"):
+            import e2e_pwa
 
-        # ---- 6c. callee offline: the call keeps ringing until their phone comes online --------
-        bob.context.close()
-        time.sleep(2)
-        alice.get_by_label("Number").fill("1002")
-        alice.get_by_role("button", name="Call", exact=True).click()
-        time.sleep(4)  # bob is "asleep"; Asterisk holds the call and announces it (push)
-        bob = new_page(browser)
-        login(bob, "bob", "bob-temp-1")
-        try:
-            expect(bob.get_by_role("dialog", name="Incoming call")).to_be_visible(timeout=20000)
-            check("call to an offline user rings once their device comes online", True)
-            bob.get_by_role("button", name="Answer").click()
+            e2e_pwa.checks(browser, alice, bob, sys.modules[__name__])
+
+        if begin("inline_tail"):
+            # ---- 6b. same account on a second device: both ring, either can answer --------------------
+            alice2 = new_page(browser)
+            login(alice2, "admin", "admin-pass-1")
+            check("same account signed in on a second device", wait_ready(alice2))
+            # renaming the account on device 1 must not knock device 2 offline
+            alice.get_by_role("button", name="Accounts").click()
+            alice.get_by_role("button", name="Edit").click()
+            alice.locator("form input").first.fill("Demo PBX (renamed)")
+            alice.locator("form").get_by_role("button", name="Save").click()  # the dial-rules editor has its own Save
             time.sleep(2)
-            bob.get_by_role("button", name="Hang up").click()
-        except AssertionError as e:
-            check("call to an offline user rings once their device comes online", False, str(e).splitlines()[0])
-        logs = subprocess.run(["docker", "logs", "--since", "60s", DD], capture_output=True, text=True)
-        check("app notified of the offline call (push hook)", "while offline: pushed to" in logs.stdout + logs.stderr)
-        expect(alice.get_by_label("Number")).to_be_visible(timeout=10000)
+            bob.get_by_label("Number").fill("1001")
+            bob.get_by_role("button", name="Call", exact=True).click()
+            try:
+                expect(alice.get_by_role("dialog", name="Incoming call")).to_be_visible(timeout=15000)
+                expect(alice2.get_by_role("dialog", name="Incoming call")).to_be_visible(timeout=15000)
+                check("incoming call rings both devices on the account", True)
+                alice2.get_by_role("button", name="Answer").click()
+                expect(alice.get_by_role("dialog", name="Incoming call")).not_to_be_visible(timeout=15000)
+                s2 = wait_media(alice2, 3)
+                check("answer on device 2 stops ringing on device 1 + audio", s2.get("bytesReceived", 0) > 5000, f"recv={s2.get('bytesReceived')}B")
+                alice2.get_by_role("button", name="Hang up").click()
+                expect(bob.get_by_label("Number")).to_be_visible(timeout=15000)
+            except AssertionError as e:
+                check("multi-device ringing", False, str(e).splitlines()[0])
+            alice2.context.close()
+            alice.get_by_role("button", name="Phone", exact=True).click()
 
-        # ---- 7. inbound call from the PBX side (e.g. someone calling the extension) ---------------------
-        pbx("channel originate PJSIP/1001 application Milliwatt")
-        try:
-            expect(alice.get_by_role("dialog", name="Incoming call")).to_be_visible(timeout=15000)
-            alice.get_by_role("button", name="Answer").click()
-            s = wait_media(alice, 3)
-            check("inbound call from PBX rings browser + audio", s.get("bytesReceived", 0) > 5000, f"recv={s.get('bytesReceived')}B")
-            alice.get_by_role("button", name="Hang up").click()
-        except AssertionError as e:
-            check("inbound call from PBX", False, str(e).splitlines()[0])
-
-        # ---- 7b. server-side call history ----------------------------------------------------------
-        hist = alice.evaluate("fetch('/api/history').then(r => r.json())")
-        dirs = {(h.get("direction"), h.get("disposition")) for h in hist} if isinstance(hist, list) else set()
-        check("server-side call history recorded", ("out", "answered") in dirs and any(d[0] == "in" for d in dirs), f"{len(hist) if isinstance(hist, list) else hist} rows: {sorted(dirs, key=str)}")
-        bob_hist = bob.evaluate("fetch('/api/history').then(r => r.json())")
-        check("history is per user", isinstance(bob_hist, list) and all(h.get("id") not in {x.get("id") for x in hist} for h in bob_hist))
-
-        # ---- 7c. tabs are in the URL: reload keeps the page, back button goes back ----------------
-        alice.get_by_role("button", name="Phone", exact=True).click()
-        alice.get_by_role("button", name=re.compile(r"(^|\s)Recents$")).click()
-        alice.reload()
-        try:
-            expect(alice.get_by_role("button", name="Favorites")).to_be_visible(timeout=30000)  # full reload: slow on CI
-            ok_reload = alice.url.endswith("#recents")
-            alice.go_back()
+            # ---- 6c. callee offline: the call keeps ringing until their phone comes online --------
+            bob.context.close()
+            time.sleep(2)
+            alice.get_by_label("Number").fill("1002")
+            alice.get_by_role("button", name="Call", exact=True).click()
+            time.sleep(4)  # bob is "asleep"; Asterisk holds the call and announces it (push)
+            bob = new_page(browser)
+            login(bob, "bob", "bob-temp-1")
+            try:
+                expect(bob.get_by_role("dialog", name="Incoming call")).to_be_visible(timeout=40000)
+                check("call to an offline user rings once their device comes online", True)
+                bob.get_by_role("button", name="Answer").click()
+                time.sleep(2)
+                bob.get_by_role("button", name="Hang up").click()
+            except AssertionError as e:
+                check("call to an offline user rings once their device comes online", False, str(e).splitlines()[0])
+            logs = subprocess.run(["docker", "logs", "--since", "180s", DD], capture_output=True, text=True)
+            check("app notified of the offline call (push hook)", "while offline: pushed to" in logs.stdout + logs.stderr)
             expect(alice.get_by_label("Number")).to_be_visible(timeout=15000)
-            check("tab in URL: reload stays, back returns", ok_reload, alice.url)
-        except AssertionError as e:
-            check("tab in URL: reload stays, back returns", False, str(e).splitlines()[0])
 
-        import e2e_devices
+            # ---- 7. inbound call from the PBX side (e.g. someone calling the extension) ---------------------
+            pbx("channel originate PJSIP/1001 application Milliwatt")
+            try:
+                expect(alice.get_by_role("dialog", name="Incoming call")).to_be_visible(timeout=15000)
+                alice.get_by_role("button", name="Answer").click()
+                s = wait_media(alice, 3)
+                check("inbound call from PBX rings browser + audio", s.get("bytesReceived", 0) > 5000, f"recv={s.get('bytesReceived')}B")
+                alice.get_by_role("button", name="Hang up").click()
+            except AssertionError as e:
+                check("inbound call from PBX", False, str(e).splitlines()[0])
 
-        e2e_devices.checks(browser, alice, bob, sys.modules[__name__])
+            # ---- 7b. server-side call history ----------------------------------------------------------
+            hist = alice.evaluate("fetch('/api/history').then(r => r.json())")
+            dirs = {(h.get("direction"), h.get("disposition")) for h in hist} if isinstance(hist, list) else set()
+            check("server-side call history recorded", ("out", "answered") in dirs and any(d[0] == "in" for d in dirs), f"{len(hist) if isinstance(hist, list) else hist} rows: {sorted(dirs, key=str)}")
+            bob_hist = bob.evaluate("fetch('/api/history').then(r => r.json())")
+            check("history is per user", isinstance(bob_hist, list) and all(h.get("id") not in {x.get("id") for x in hist} for h in bob_hist))
 
-        import e2e_provision
+            # ---- 7c. tabs are in the URL: reload keeps the page, back button goes back ----------------
+            alice.get_by_role("button", name="Phone", exact=True).click()
+            alice.get_by_role("button", name=re.compile(r"(^|\s)Recents$")).click()
+            alice.reload()
+            try:
+                expect(alice.get_by_role("button", name="Favorites")).to_be_visible(timeout=60000)  # full reload: slow on CI
+                ok_reload = alice.url.endswith("#recents")
+                alice.go_back()
+                expect(alice.get_by_label("Number")).to_be_visible(timeout=30000)
+                check("tab in URL: reload stays, back returns", ok_reload, alice.url)
+            except AssertionError as e:
+                check("tab in URL: reload stays, back returns", False, str(e).splitlines()[0])
 
-        e2e_provision.checks(browser, alice, bob, sys.modules[__name__])
+        if begin("e2e_devices"):
+            import e2e_devices
 
-        import e2e_policy
+            e2e_devices.checks(browser, alice, bob, sys.modules[__name__])
 
-        e2e_policy.checks(browser, alice, bob, sys.modules[__name__])
+        if begin("e2e_provision"):
+            import e2e_provision
 
-        import e2e_ring
+            e2e_provision.checks(browser, alice, bob, sys.modules[__name__])
 
-        e2e_ring.checks(browser, alice, bob, sys.modules[__name__])
+        if begin("e2e_policy"):
+            import e2e_policy
 
-        import e2e_dialing
+            e2e_policy.checks(browser, alice, bob, sys.modules[__name__])
 
-        e2e_dialing.checks(browser, alice, bob, sys.modules[__name__])
+        if begin("e2e_ring"):
+            import e2e_ring
 
-        import e2e_dialer
+            e2e_ring.checks(browser, alice, bob, sys.modules[__name__])
 
-        e2e_dialer.checks(browser, alice, bob, sys.modules[__name__])
+        if begin("e2e_dialing"):
+            import e2e_dialing
 
-        import e2e_incoming
+            e2e_dialing.checks(browser, alice, bob, sys.modules[__name__])
 
-        e2e_incoming.checks(browser, alice, bob, sys.modules[__name__])
+        if begin("e2e_dialer"):
+            import e2e_dialer
 
-        import e2e_alertinfo
+            e2e_dialer.checks(browser, alice, bob, sys.modules[__name__])
 
-        e2e_alertinfo.checks(browser, alice, bob, sys.modules[__name__])
+        if begin("e2e_incoming"):
+            import e2e_incoming
 
-        import e2e_intercom
+            e2e_incoming.checks(browser, alice, bob, sys.modules[__name__])
 
-        e2e_intercom.checks(browser, alice, bob, sys.modules[__name__])
+        if begin("e2e_alertinfo"):
+            import e2e_alertinfo
 
-        import e2e_i18n  # last: it switches bob to en-XA and back (restored in its own finally)
+            e2e_alertinfo.checks(browser, alice, bob, sys.modules[__name__])
 
-        e2e_i18n.checks(browser, alice, bob, sys.modules[__name__])
+        if begin("e2e_intercom"):
+            import e2e_intercom
 
-        # ---- 8. remaining screens -------------------------------------------------------------------
-        time.sleep(2)
-        if not alice.get_by_role("button", name=re.compile(r"(^|\s)Recents$")).count():
-            print("DEBUG alice page:", alice.url, alice.inner_text("body")[:400].replace("\n", " | "))
-            shot(alice, "99-alice-stuck")
-        alice.get_by_role("button", name=re.compile(r"(^|\s)Recents$")).click()
-        shot(alice, "14-recents")
-        alice.get_by_role("button", name="Settings", exact=True).click()
-        shot(alice, "15-more")
-        alice.get_by_role("button", name="Connection status", exact=True).click()
-        time.sleep(1)
-        shot(alice, "16-status")
-        bob.get_by_role("button", name="Phone", exact=True).click()
-        bob.evaluate("document.documentElement.classList.remove('dark')")
-        time.sleep(0.5)  # let the colour transition finish
-        shot(bob, "17-dialer-light")
+            e2e_intercom.checks(browser, alice, bob, sys.modules[__name__])
 
-        desk = new_page(browser, mobile=False)
-        login(desk, "admin", "admin-pass-1")
-        wait_ready(desk)
-        shot(desk, "18-desktop")
+        if begin("e2e_i18n"):
+            import e2e_i18n  # last: it switches bob to en-XA and back (restored in its own finally)
+
+            e2e_i18n.checks(browser, alice, bob, sys.modules[__name__])
+
+        if begin("inline_screens"):
+            # ---- 8. remaining screens -------------------------------------------------------------------
+            time.sleep(2)
+            if not alice.get_by_role("button", name=re.compile(r"(^|\s)Recents$")).count():
+                print("DEBUG alice page:", alice.url, alice.inner_text("body")[:400].replace("\n", " | "))
+                shot(alice, "99-alice-stuck")
+            alice.get_by_role("button", name=re.compile(r"(^|\s)Recents$")).click()
+            shot(alice, "14-recents")
+            alice.get_by_role("button", name="Settings", exact=True).click()
+            shot(alice, "15-more")
+            alice.get_by_role("button", name="Connection status", exact=True).click()
+            time.sleep(1)
+            shot(alice, "16-status")
+            bob.get_by_role("button", name="Phone", exact=True).click()
+            bob.evaluate("document.documentElement.classList.remove('dark')")
+            time.sleep(0.5)  # let the colour transition finish
+            shot(bob, "17-dialer-light")
+
+            desk = new_page(browser, mobile=False)
+            login(desk, "admin", "admin-pass-1")
+            wait_ready(desk)
+            shot(desk, "18-desktop")
+        begin(None)
         browser.close()
 
     failed = [r for r in results if not r[1]]
-    print(f"\n{len(results) - len(failed)}/{len(results)} checks passed")
+    print("\nTimings (rebalance ASSIGN with these):")
+    for name, secs in sorted(timings, key=lambda t: -t[1]):
+        print(f"  {secs:6.0f}s  {name}")
+    print(f"  {sum(t for _, t in timings):6.0f}s  total of the sections above")
+    for name, ok, detail in failed:
+        print(f"FAILED  {name}  {detail}")
+    shard = f"shard {SHARD_I}/{SHARD_N}: " if SHARD else ""
+    print(f"\n{shard}{len(results) - len(failed)}/{len(results)} checks passed")
     return 1 if failed else 0
 
 

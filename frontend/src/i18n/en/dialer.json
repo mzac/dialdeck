@@ -19,6 +19,7 @@
   "dialer.speed.save": "Save",
   "dialer.speed.saved": "Speed dial {digit} saved",
   "dialer.speed.saveFailed": "Couldn't save the speed dial",
+  "dialer.speed.badNumber": "Use digits, letters, + * and # only",
   "dialer.speed.cancel": "Cancel",
   "settings.speedDial.title": "Speed dial",
   "settings.speedDial.intro": "On an empty dialer, hold a key from 2 to 9 to call its number. Key 1 calls voicemail.",

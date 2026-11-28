@@ -94,6 +94,7 @@ export type DecideInput = {
   dnd: boolean;
   quiet: boolean; // quiet hours are on right now
   blocked: boolean; // the caller is on the block list
+  visible: boolean; // the app is in the foreground (document.visibilityState === "visible")
 };
 export type Decision = {
   kind: "intercom" | "contact" | null;
@@ -127,10 +128,13 @@ export function allowedByList(s: IntercomSettings, number: string, isContact: bo
 
 /**
  * Should this incoming call be answered by itself, and how? Never when another call is up, Do Not Disturb or quiet
- * hours are on, or the caller is blocked. Two independent routes:
+ * hours are on, or the caller is blocked. Both routes need the user's opt-ins; the caller's number is only a filter
+ * (it is spoofable) and never an opt-in:
  *  - the PBX asks for it (Alert-Info/Call-Info) AND the line is set to "intercom" AND the user allows this caller;
- *  - the caller is a contact with auto-answer switched on (#47).
- * The microphone stays muted unless the user opted out (intercom) or the contact is set to "open".
+ *  - the caller is a contact with auto-answer switched on (#47) AND the line is set to "intercom" AND the user's
+ *    intercom setting is not "nobody".
+ * The microphone stays muted unless the user opted out (intercom) or the contact is set to "open", and is always muted
+ * while the app is not in the foreground.
  */
 export function decideAutoAnswer(i: DecideInput): Decision {
   if (i.otherCalls) return NONE("another call is active");
@@ -138,15 +142,17 @@ export function decideAutoAnswer(i: DecideInput): Decision {
   if (i.quiet) return NONE("quiet hours");
   if (i.blocked) return NONE("blocked caller");
   const chime = i.settings.chime ? CHIME_MS : 0;
-  if (i.hints.autoAnswer && i.lineMode === "intercom" && allowedByList(i.settings, i.number, i.isContact)) {
-    return { kind: "intercom", afterMs: chime + i.hints.delayMs, muted: i.settings.muted, reason: "" };
+  const lineOk = i.lineMode === "intercom";
+  const onList = allowedByList(i.settings, i.number, i.isContact);
+  if (i.hints.autoAnswer && lineOk && onList) {
+    return { kind: "intercom", afterMs: chime + i.hints.delayMs, muted: i.settings.muted || !i.visible, reason: "" };
   }
-  if (i.contactFlag !== "off") {
+  if (i.contactFlag !== "off" && lineOk && i.settings.mode !== "nobody") {
     // contacts that ring in always get the beep, so nobody is surprised by an open line
-    return { kind: "contact", afterMs: CHIME_MS, muted: i.contactFlag !== "open", reason: "" };
+    return { kind: "contact", afterMs: CHIME_MS, muted: i.contactFlag !== "open" || !i.visible, reason: "" };
   }
-  if (i.hints.autoAnswer) {
-    if (i.lineMode !== "intercom") return NONE("line is not set to intercom");
+  if (i.hints.autoAnswer || i.contactFlag !== "off") {
+    if (!lineOk) return NONE("line is not set to intercom");
     if (i.settings.mode === "nobody") return NONE("intercom is off");
     return NONE("caller not on the intercom list");
   }

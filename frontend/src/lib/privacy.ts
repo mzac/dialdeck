@@ -3,6 +3,7 @@
 import { create } from "zustand";
 import { outgoingHeaders } from "../phone/hooks";
 import { linePrivacyMode } from "./intercom";
+import { DEFAULT_EMERGENCY, isEmergency, myEmergencyNumbers } from "./policy";
 
 export { linePrivacyMode };
 export const usePrivacy = create<{ on: boolean; toggle: () => void }>((set, get) => ({
@@ -12,8 +13,11 @@ export const usePrivacy = create<{ on: boolean; toggle: () => void }>((set, get)
 
 /** Register once at start-up; returns a cleanup. */
 export function registerPrivacyHeader(): () => void {
-  return outgoingHeaders.add((_number, profileId) => {
+  let emergency = DEFAULT_EMERGENCY; // the same list the dial gate uses; the dialplan skips them as well
+  void myEmergencyNumbers().then((l) => (emergency = l));
+  return outgoingHeaders.add((number, profileId) => {
     if (!usePrivacy.getState().on || linePrivacyMode(profileId) === "none") return [];
+    if (isEmergency(number, emergency)) return []; // never hide the caller on an emergency call
     queueMicrotask(() => usePrivacy.setState({ on: false })); // next call only
     return ["X-DialDeck-Privacy: 1"];
   });

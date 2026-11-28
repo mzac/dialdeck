@@ -1,5 +1,6 @@
 import { Star } from "lucide-react";
 import { useRef, useState } from "react";
+import { passDialGate } from "../lib/dialer";
 import { undoable } from "../lib/toast";
 import { cleanNumber, phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
@@ -72,7 +73,7 @@ export default function FavoritesStrip() {
             const { moved, long } = g.current;
             g.current.moved = g.current.long = false;
             if (moved || long) return; // scrolling the strip or editing: don't dial
-            void phone.dialConfirm(f.number);
+            void passDialGate(f.number).then((ok) => { if (ok) void phone.dialConfirm(f.number); });
           }}
           className="flex w-16 shrink-0 touch-pan-x flex-col items-center gap-1 select-none disabled:opacity-50"
           aria-label={`Call ${f.name}`}

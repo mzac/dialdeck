@@ -22,7 +22,7 @@ from ..auth import (
     throttle,
     totp_throttle,
 )
-from ..crypto import decrypt
+from ..crypto import ctx_totp, decrypt
 from ..database import get_db
 from ..deps import current_user, require_admin
 from ..models import User
@@ -237,7 +237,7 @@ async def redeem(body: RedeemIn, request: Request, response: Response, db: Async
             raise HTTPException(429, "Too many wrong codes. Try again in a few minutes.")
         if not body.totp:
             raise HTTPException(401, "totp_required")
-        step = totp.verify(decrypt(t.secret_encrypted), body.totp, t.last_step)
+        step = totp.verify(decrypt(t.secret_encrypted, ctx_totp(t.user_id)), body.totp, t.last_step)
         if step is None or not await claim_totp_step(db, user.id, step):
             throttle.fail(key)
             totp_throttle.fail(str(user.id))
