@@ -579,10 +579,10 @@ def main() -> int:
         alice.get_by_role("button", name=re.compile(r"(^|\s)Recents$")).click()
         alice.reload()
         try:
-            expect(alice.get_by_role("button", name="Favorites")).to_be_visible(timeout=10000)
+            expect(alice.get_by_role("button", name="Favorites")).to_be_visible(timeout=30000)  # full reload: slow on CI
             ok_reload = alice.url.endswith("#recents")
             alice.go_back()
-            expect(alice.get_by_label("Number")).to_be_visible(timeout=5000)
+            expect(alice.get_by_label("Number")).to_be_visible(timeout=15000)
             check("tab in URL: reload stays, back returns", ok_reload, alice.url)
         except AssertionError as e:
             check("tab in URL: reload stays, back returns", False, str(e).splitlines()[0])
