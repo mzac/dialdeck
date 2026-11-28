@@ -1,5 +1,7 @@
 // Ringtone, ringback and keypad beeps synthesised with WebAudio (no audio files).
 import { apiUrl } from "../lib/base";
+import { effectiveMode, ESCALATE_MS, escalationGain, getRingStyle, parsePattern, type RingCall, ringOverrideFor } from "../lib/ringStyle";
+import { formatLocale } from "../lib/i18n";
 import { canPickOutput, getDevice, onDeviceChange, sinkTo } from "../lib/audioDevices";
 
 let ctx: AudioContext | null = null;
@@ -213,9 +215,14 @@ let ringSrc: AudioBufferSourceNode | null = null;
 let ringGen = 0;
 let lastRingId = "";
 
-function playBuffer(c: AudioContext, buf: AudioBuffer, onEnd?: () => void): AudioBufferSourceNode {
+function playBuffer(c: AudioContext, buf: AudioBuffer, onEnd?: () => void, escalateSince = 0): AudioBufferSourceNode {
   const g = c.createGain();
-  g.gain.value = ringVolume;
+  if (escalateSince) {
+    // #42: ramp from 20 % to full volume over 6 s after the call started ringing
+    const done = Date.now() - escalateSince;
+    g.gain.setValueAtTime(ringVolume * escalationGain(done), c.currentTime);
+    if (done < ESCALATE_MS) g.gain.linearRampToValueAtTime(ringVolume, c.currentTime + (ESCALATE_MS - done) / 1000);
+  } else g.gain.value = ringVolume;
   g.connect(ringerNode(c));
   const src = c.createBufferSource();
   src.buffer = buf;
@@ -231,34 +238,93 @@ function playBuffer(c: AudioContext, buf: AudioBuffer, onEnd?: () => void): Audi
   return src;
 }
 
-function startSynthRing() {
+const DEFAULT_VIBRATE = [400, 200, 400];
+
+/** Ring for real: synthesized cadence (ring mode only) with the vibration pattern, volume escalating if asked. */
+function startSynthRing(vibrate: number[], escalate: boolean, since: number, audible = true) {
   const ms = REGIONS[region].cadence.reduce((a, b) => a + b, 0) * 1000;
   startLoop(() => {
-    playCadence(region, 0.12 * ringVolume);
-    navigator.vibrate?.([400, 200, 400]);
+    if (audible) playCadence(region, 0.12 * ringVolume * (escalate ? escalationGain(Date.now() - since) : 1));
+    navigator.vibrate?.(vibrate);
   }, Math.max(ms, 2500));
 }
 
-/** Incoming call: the chosen ringtone file looped with a 1 s gap (plus vibration); the synthesized ring if it can't play. */
+function speak(text: string, gen: number) {
+  try {
+    if (!text || gen !== ringGen || typeof speechSynthesis === "undefined") return;
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = formatLocale();
+    u.volume = 0.8;
+    speechSynthesis.cancel();
+    speechSynthesis.speak(u);
+  } catch {
+    /* ignore */
+  }
+}
+
+/** The engine's call for this remote (loaded lazily: engine.ts imports this file). */
+async function callFor(remote?: string): Promise<RingCall | undefined> {
+  try {
+    const { usePhone } = await import("./engine");
+    const calls = usePhone.getState().calls as unknown as RingCall[];
+    return calls.find((c) => c.remote === remote && (c as { state?: string }).state === "incoming") ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const displayLabel = (c: RingCall) => c.remoteName || c.remote.split("").join(" ");
+
+/**
+ * Incoming call. What happens depends on this device's ring style (lib/ringStyle) and the ring override (I3):
+ * ring = the chosen ringtone file looped with a 1 s gap (the synthesized ring if it can't play) plus vibration;
+ * vibrate = vibration only; flash / silent = nothing audible (the flash itself is components/RingFlash).
+ * `window.dialdeck.ringtone()` returns the tone id, or "vibrate" / "flash" / "silent".
+ */
 export function startRingtone(remote?: string) {
   stopTones();
   stopPreview();
   const gen = ++ringGen;
-  const id = resolveRingtone(remote);
-  lastRingId = id;
-  navigator.vibrate?.([400, 200, 400]);
   void (async () => {
+    const call = await callFor(remote);
+    if (gen !== ringGen) return;
+    const style = getRingStyle();
+    const ov = ringOverrideFor(call);
+    const mode = ov.silent ? "silent" : effectiveMode(style);
+    const vibrate = parsePattern(ov.pattern ?? call?.ringPattern) ?? DEFAULT_VIBRATE;
+    const since = Date.now();
+    const id = ov.ringtone && ringtoneUrl(ov.ringtone) ? ov.ringtone : resolveRingtone(remote);
+    lastRingId = mode === "ring" ? id : mode;
+    if (mode === "silent" || mode === "flash") return;
+    if (mode === "vibrate") {
+      startSynthRing(vibrate, false, since, false);
+      ringGen = gen; // startLoop() stops tones first, which bumps the generation
+      return;
+    }
+    navigator.vibrate?.(vibrate);
+    let spoken = false;
+    const announce = () => {
+      if (spoken || !style.speakCaller || !call) return;
+      spoken = true;
+      speak(displayLabel(call), gen);
+    };
     try {
       const [c, buf] = await Promise.all([runningContext(), loadBuffer(id)]);
       if (gen !== ringGen) return;
       const cycle = () => {
-        ringSrc = playBuffer(c, buf);
-        navigator.vibrate?.([400, 200, 400]);
+        ringSrc = playBuffer(c, buf, undefined, style.escalate ? since : 0);
+        navigator.vibrate?.(vibrate);
       };
       cycle();
       loop = window.setInterval(cycle, (buf.duration + 1) * 1000);
+      // after the first ring (#178)
+      window.setTimeout(announce, buf.duration * 1000 + 300);
     } catch {
-      if (gen === ringGen) startSynthRing();
+      if (gen === ringGen) {
+        startSynthRing(vibrate, style.escalate, since);
+        ringGen = gen;
+        window.setTimeout(announce, 2500);
+      }
     }
   })();
 }
@@ -329,8 +395,15 @@ export function startCallWaitingTone() {
   }, 10000);
 }
 
+export { setRingOverride } from "../lib/ringStyle";
+
 export function stopTones() {
   ringGen++;
+  try {
+    if (typeof speechSynthesis !== "undefined" && speechSynthesis.speaking) speechSynthesis.cancel();
+  } catch {
+    /* ignore */
+  }
   if (ringSrc) {
     try {
       ringSrc.stop();
