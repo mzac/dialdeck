@@ -40,6 +40,7 @@ import { toast } from "../lib/toast";
 import { humanSipError } from "../lib/sipErrors";
 import { clearMediaSession, holdWake, releaseWake, setMediaSession } from "../lib/wake";
 import { useApp } from "../store";
+import { sleep, WeakNetMonitor, watchLifecycle, watchNetwork, withTimeout } from "./resilience";
 import { startCallWaitingTone, startRingback, startRingtone, stopTones, unlockAudio } from "./tones";
 
 export type RegState = "off" | "connecting" | "registered" | "failed";
@@ -70,6 +71,10 @@ export type Call = {
   vstate?: "none" | "waiting" | "flowing" | "stalled";
   localStream?: MediaStream | null; // self-view
   remoteStream?: MediaStream | null;
+  // ---- resilience ----
+  reconnecting?: boolean; // the network dropped: we are re-registering and restarting ICE
+  weak?: boolean; // loss/jitter/RTT over threshold in the last seconds
+  dropped?: boolean; // gave up reconnecting: the call screen offers "Call back"
 };
 
 export type Recent = {
@@ -214,6 +219,7 @@ type Leg = {
   delay: number;
   lastCredsFetch: number;
   stopped: boolean;
+  forcing?: boolean; // we are tearing the socket down on purpose: not a failure
 };
 
 class PhoneEngine {
@@ -259,13 +265,166 @@ class PhoneEngine {
   constructor() {
     onDeviceChange(() => this.entries.forEach((e) => void sinkTo(e.audio, getDevice("speaker"))));
     onCameraChange(() => void this.cameraDeviceChanged());
-    window.addEventListener("online", () => this.legs.forEach((l) => void this.reconnectNow(l)));
-    document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState !== "visible") return;
-      this.legs.forEach((l) => {
-        if (usePhone.getState().regByProfile[l.profileId]?.reg !== "registered") void this.reconnectNow(l);
-      });
+    let debounce: number | null = null;
+    const trigger = (reason: string) => {
+      if (debounce !== null) clearTimeout(debounce);
+      debounce = window.setTimeout(() => {
+        debounce = null;
+        this.recover(reason);
+      }, 300);
+    };
+    watchNetwork((t) => {
+      if (t === "offline") this.markReconnecting(); // show the overlay at once; recovery waits for the network
+      trigger(t === "connection" ? "network changed" : t === "online" ? "back online" : "offline");
     });
+    watchLifecycle((t) => {
+      if (t === "visible") {
+        this.legs.forEach((l) => {
+          if (usePhone.getState().regByProfile[l.profileId]?.reg !== "registered") void this.reconnectNow(l);
+        });
+      } else trigger(t === "gap" ? "tab sleep" : "tab resumed");
+    });
+    window.setInterval(() => void this.netTick(), 2000);
+  }
+
+  // ---- network resilience (#105 #106 #139 #107) -------------------------------------------------
+
+  private recovering = false;
+  private recoverAgain = false;
+  private weakMon = new Map<string, WeakNetMonitor>();
+  private iceWatched = new WeakSet<RTCPeerConnection>();
+
+  private liveEntries() {
+    return [...this.entries.values()].filter((e) => this.isUp(e));
+  }
+
+  private markReconnecting() {
+    for (const e of this.liveEntries()) patchCallId(e.id, { reconnecting: true });
+  }
+
+  /** Something may have broken the network path: restore registrations and any live calls. */
+  recover(reason: string) {
+    logEvent(`network: ${reason}`);
+    if (this.liveEntries().length) {
+      if (this.recovering) this.recoverAgain = true;
+      else void this.recoverCalls(reason);
+    } else {
+      void this.reRegisterAll(reason);
+    }
+  }
+
+  /** Close and reopen one leg's socket (a stale socket after a network change never reports its death). */
+  private async reconnectLeg(leg: Leg, force: boolean) {
+    if (!leg.ua || leg.stopped) return;
+    leg.forcing = true;
+    try {
+      if (force && leg.ua.isConnected()) await withTimeout(leg.ua.transport.disconnect(), 2000).catch(() => {});
+      if (!leg.ua.isConnected()) await withTimeout(leg.ua.reconnect(), 5000);
+    } catch {
+      /* the caller's retry handles it */
+    } finally {
+      leg.forcing = false;
+    }
+  }
+
+  private async reRegisterAll(reason: string) {
+    const sleepy = reason.startsWith("tab");
+    if (!navigator.onLine) return; // the online event will bring us back
+    for (const leg of [...this.legs.values()]) {
+      if (leg.stopped || this.legBusy(leg.profileId)) continue;
+      await this.reconnectLeg(leg, true);
+      await this.register(leg, 5000);
+      if (sleepy) logEvent(`re-registered after tab sleep${lineLabel(leg.profileId) ? ` [${lineLabel(leg.profileId)}]` : ""}`);
+    }
+  }
+
+  /** Reconnect the socket(s), re-register, then an ICE-restart re-INVITE per live call. 3 tries over ~20 s, else "Call dropped". */
+  private async recoverCalls(reason: string) {
+    this.recovering = true;
+    this.markReconnecting();
+    try {
+      // Wait for connectivity (up to a minute), then the 20 s clock starts.
+      for (let i = 0; i < 120 && !navigator.onLine; i++) await sleep(500);
+      const started = Date.now();
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        const live = this.liveEntries();
+        if (!live.length) break;
+        const legIds = new Set(live.map((e) => e.profileId));
+        for (const id of legIds) {
+          const leg = this.legs.get(id);
+          if (leg) {
+            await this.reconnectLeg(leg, attempt > 1 || reason !== "ice disconnected");
+            await this.register(leg, 5000);
+          }
+        }
+        const results = await Promise.all(
+          live.map(async (e) => {
+            if (!this.isUp(e)) return true;
+            const r = await this.sendHold(e, getCall(e.id)?.held ?? false, { iceRestart: true, timeout: 6000 });
+            logEvent(`ICE restart (attempt ${attempt}): ${r}`);
+            if (r === "ok") patchCallId(e.id, { reconnecting: false });
+            return r === "ok";
+          }),
+        );
+        if (results.every(Boolean)) {
+          logEvent("call recovered after network change");
+          return;
+        }
+        if (Date.now() - started > 18000 || attempt === 3) break;
+        await sleep(attempt * 1500);
+      }
+      for (const e of this.liveEntries()) if (getCall(e.id)?.reconnecting) this.dropCall(e);
+    } finally {
+      this.recovering = false;
+      for (const e of this.liveEntries()) if (getCall(e.id)?.reconnecting) patchCallId(e.id, { reconnecting: false });
+      if (this.recoverAgain) {
+        this.recoverAgain = false;
+        this.recover("network changed again");
+      }
+    }
+  }
+
+  /** Reconnecting failed: end the call locally and offer "Call back". */
+  private dropCall(e: Entry) {
+    logEvent("call dropped: network did not recover");
+    patchCallId(e.id, { reconnecting: false, dropped: true, endReason: "Call dropped", endHint: "The network connection was lost." });
+    e.localEnd = true;
+    void e.session.bye().catch(() => {});
+    window.setTimeout(() => {
+      if (e.session.state !== SessionState.Terminated) void e.session.dispose().catch(() => {});
+    }, 2500);
+  }
+
+  /** ICE going bad on its own (no network event): restart it. */
+  private watchIce(e: Entry) {
+    const pc = this.pcOf(e);
+    if (!pc || this.iceWatched.has(pc)) return;
+    this.iceWatched.add(pc);
+    let t: number | null = null;
+    pc.addEventListener("iceconnectionstatechange", () => {
+      if (t !== null) clearTimeout(t);
+      t = null;
+      const s = pc.iceConnectionState;
+      if (s === "failed") this.recover("ice failed");
+      else if (s === "disconnected") {
+        t = window.setTimeout(() => pc.iceConnectionState === "disconnected" && this.recover("ice disconnected"), 2000);
+      }
+    });
+  }
+
+  /** Every 2 s: the weak-connection banner from the last 6 s of media stats. */
+  private async netTick() {
+    for (const [id, m] of [...this.weakMon]) if (!this.entries.has(id)) this.weakMon.delete(id), m.reset();
+    for (const e of this.liveEntries()) {
+      const c = getCall(e.id);
+      if (!c || c.reconnecting || c.held) continue;
+      const s = await this.stats(e.id).catch(() => null);
+      if (!s) continue;
+      let m = this.weakMon.get(e.id);
+      if (!m) this.weakMon.set(e.id, (m = new WeakNetMonitor()));
+      const weak = m.push({ t: Date.now(), packetsReceived: s.packetsReceived, packetsLost: s.packetsLost, jitterMs: s.jitterMs, rttMs: s.rttMs });
+      if (!!c.weak !== weak) patchCallId(e.id, { weak });
+    }
   }
 
   // ---- registration ----------------------------------------------------------------------
@@ -334,8 +493,9 @@ class PhoneEngine {
       delegate: {
         onInvite: (inv) => this.onInvite(inv, leg),
         onDisconnect: (err) => {
-          if (leg.stopped) return;
+          if (leg.stopped || leg.forcing) return;
           this.setLeg(profileId, "connecting", err ? "Connection lost, reconnecting…" : "");
+          if (this.legBusy(profileId)) this.recover("socket closed during a call");
           void this.retryOrLogout(leg, !!err);
         },
         onConnect: () => {
@@ -365,10 +525,15 @@ class PhoneEngine {
     }
   }
 
-  private async register(leg: Leg) {
+  /** Send a REGISTER. With `waitMs`, resolves once the server answered (or after the timeout). */
+  private async register(leg: Leg, waitMs = 0) {
+    let answered: () => void = () => {};
+    const done = waitMs ? new Promise<void>((r) => ((answered = r), void setTimeout(r, waitMs))) : Promise.resolve();
     await leg.registerer?.register({
       requestDelegate: {
+        onAccept: () => answered(),
         onReject: (res) => {
+          answered();
           const code = res.message.statusCode;
           if ((code === 401 || code === 403) && Date.now() - leg.lastCredsFetch > 15000) {
             // Credentials changed (server restart / profile saved elsewhere): fetch fresh ones.
@@ -385,7 +550,8 @@ class PhoneEngine {
           );
         },
       },
-    });
+    }).catch(() => answered());
+    await done;
   }
 
   /** The phone socket dropped. If our login session expired (the server closes with 4401), go to the Login page. */
@@ -414,7 +580,7 @@ class PhoneEngine {
   }
 
   private async reconnectNow(leg: Leg) {
-    if (!leg.ua || leg.stopped) return;
+    if (!leg.ua || leg.stopped || leg.forcing) return;
     logEvent("reconnecting websocket");
     try {
       if (!leg.ua.isConnected()) await leg.ua.reconnect();
@@ -970,6 +1136,7 @@ class PhoneEngine {
   }
 
   private attachAudio(e: Entry) {
+    this.watchIce(e);
     const pc = this.pcOf(e);
     if (!pc) return;
     const stream = new MediaStream();
@@ -1080,7 +1247,7 @@ class PhoneEngine {
   }
 
   /** Send the hold/resume re-INVITE once; resolves "ok", "glare" (491/pending) or "fail". */
-  private sendHold(e: Entry, held: boolean): Promise<"ok" | "glare" | "fail"> {
+  private sendHold(e: Entry, held: boolean, opt: { iceRestart?: boolean; timeout?: number } = {}): Promise<"ok" | "glare" | "fail"> {
     const s = e.session;
     return new Promise((resolve) => {
       const prev = s.sessionDescriptionHandlerOptionsReInvite;
@@ -1092,11 +1259,15 @@ class PhoneEngine {
         if (restore) s.sessionDescriptionHandlerOptionsReInvite = prev; // no stale sendonly on later refresh re-INVITEs
         resolve(r);
       };
-      const timer = window.setTimeout(() => end("fail", true), 8000);
-      s.sessionDescriptionHandlerOptionsReInvite = { hold: held } as Web.SessionDescriptionHandlerOptions;
+      const timer = window.setTimeout(() => end("fail", true), opt.timeout ?? 8000);
+      s.sessionDescriptionHandlerOptionsReInvite = { hold: held, ...(opt.iceRestart ? { offerOptions: { iceRestart: true } } : {}) } as Web.SessionDescriptionHandlerOptions;
       s.invite({
         requestDelegate: {
-          onAccept: () => end("ok", false),
+          onAccept: () => {
+            end("ok", false);
+            // keep the hold state for later refresh re-INVITEs, but never a stale iceRestart
+            if (opt.iceRestart) s.sessionDescriptionHandlerOptionsReInvite = { hold: held } as Web.SessionDescriptionHandlerOptions;
+          },
           onReject: (res) => end(res.message.statusCode === 491 ? "glare" : "fail", true),
         },
       }).catch((err) => end(err?.name === "RequestPendingError" ? "glare" : "fail", true));

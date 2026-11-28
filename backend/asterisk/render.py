@@ -259,6 +259,10 @@ allow={web_codecs}
 aors={n['web']}
 callerid={callerid}
 dtmf_mode=rfc4733
+; Survive a brief network gap (ICE restart takes a few seconds) yet still reap dead calls:
+; no RTP for 60 s (600 s on hold) hangs the channel up.
+rtp_timeout=60
+rtp_timeout_hold=600
 ; Asterisk would otherwise use its hostname (a container ID like "200b1afb66f9"), which
 ; isn't a valid SIP host when it starts with a digit, and SIP.js drops the INVITE.
 from_domain={BROWSER_DOMAIN}
