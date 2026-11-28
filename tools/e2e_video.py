@@ -28,7 +28,12 @@ def _set_video(h, page, on: bool = True) -> bool:
     time.sleep(3)  # PUT settings re-renders pjsip; the browser re-reads /webrtc
     ok = box.is_checked() == on
     page.get_by_role("button", name="Phone", exact=True).click()
-    return ok and h.wait_ready(page, 20)
+    # Re-registration after a pjsip reload can take a while on small CI runners.
+    ready = h.wait_ready(page, 45)
+    if not (ok and ready):
+        page.screenshot(path=str(h.OUT / f"set-video-{'on' if on else 'off'}-failed.png"))
+        print(f"  _set_video: checked={box.is_checked() if box.count() else '?'} wanted={on} ready={ready}")
+    return ok and ready
 
 
 def _channel_formats(h) -> str:
