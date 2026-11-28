@@ -131,7 +131,7 @@ self.addEventListener("push", (e) => {
     if (self.navigator.setAppBadge) e.waitUntil(self.navigator.setAppBadge().catch(() => {}));
     // Same tag: replaces the ringing notification. Not sticky, no vibration loop.
     e.waitUntil(
-      self.registration.showNotification(`Missed call from ${who}`, {
+      self.registration.showNotification(d.summary || `Missed call from ${who}`, {
         body: d.label ? `${d.label}${d.name && d.caller ? ` · ${d.caller}` : ""}` : d.caller || "",
         tag: TAG,
         renotify: false,

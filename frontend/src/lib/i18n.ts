@@ -23,6 +23,7 @@ import intercom from "../i18n/en/intercom.json";
 import incall from "../i18n/en/incall.json";
 import paging from "../i18n/en/paging.json";
 import type features from "../i18n/en/features.json";
+import history from "../i18n/en/history.json";
 
 export type MessageKey =
   | keyof typeof core
@@ -32,7 +33,8 @@ export type MessageKey =
   | keyof typeof intercom
   | keyof typeof paging
   | keyof typeof incall
-  | keyof typeof features;
+  | keyof typeof features
+  | keyof typeof history;
 
 
 
