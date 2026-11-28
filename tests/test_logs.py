@@ -228,3 +228,33 @@ def test_console_lines_only_call_steps(tmp_path):
     os.close(w)
     m._console_fd = -1
     os.close(r)
+
+
+def test_stdout_handler_scrubs_sip_traces():
+    """The container log (stdout) gets the same scrubbing as the in-app viewer."""
+    import io
+
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(logging.Formatter("%(name)s: %(message)s"))
+    logging.getLogger().addHandler(handler)
+    try:
+        logbuffer.install()  # attaches the scrub filter to every existing root handler
+        lg = logging.getLogger("backend.asterisk.manager")
+        trace = (
+            'REGISTER sip:pbx.example.com SIP/2.0\r\nAuthorization: Digest username="p1", realm="pbx", '
+            'nonce="n0nce", uri="sip:pbx", response="deadbeef0123", algorithm=MD5\r\n'
+            'WWW-Authenticate: Digest nonce="zz99"'
+        )
+        lg.warning("%s", trace, extra={"asterisk_line": True})
+        lg.warning("login failed password=hunter2 for %s", "alice")
+        try:
+            raise RuntimeError("boom token=tok123456")
+        except RuntimeError:
+            lg.exception("failed")
+    finally:
+        logging.getLogger().removeHandler(handler)
+    out = stream.getvalue()
+    for secret in ("deadbeef0123", "n0nce", "zz99", "hunter2", "tok123456"):
+        assert secret not in out
+    assert "alice" in out and "REGISTER sip:pbx.example.com" in out and "[scrubbed]" in out
