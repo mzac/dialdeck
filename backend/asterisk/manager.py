@@ -25,6 +25,17 @@ from .render import MAILBOX_CONTEXT, ProfileConf, Runtime, Screening, render_bas
 log = logging.getLogger("dialdeck.asterisk")
 
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+# Asterisk logs this at ERROR level whenever /etc/resolv.conf only lists a loopback resolver (Docker's 127.0.0.11,
+# Kubernetes node-local DNS). pjsip then simply uses the system resolver, so DNS works: show it as a NOTICE.
+_HARMLESS_ERRORS = ("system_create_resolver_and_set_nameservers",)
+
+
+def _soften(text: str) -> str:
+    if "ERROR[" in text and any(k in text for k in _HARMLESS_ERRORS):
+        return text.replace("ERROR[", "NOTICE[", 1) + " (harmless: DNS goes through the system resolver)"
+    return text
+
+
 _VERBOSE_LINE = re.compile(r"^\s*(==|--)\s")  # call steps ("  -- Executing ..."); the rest repeats what stdout has
 
 
@@ -266,7 +277,7 @@ class AsteriskManager:
             requested = self._restart_requested_run
             assert self.proc.stdout
             async for line in self.proc.stdout:
-                text = line.decode(errors="replace").rstrip()
+                text = _soften(line.decode(errors="replace").rstrip())
                 if text:
                     logbuffer.add_asterisk(text)
                     log.info("%s", text, extra={"asterisk_line": True})

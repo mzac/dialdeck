@@ -1,5 +1,5 @@
 import { Activity, Ban, Bell, BookUser, BellOff, ChevronRight, Download, KeyRound, LogOut, Monitor, Moon, Play, ScrollText, ShieldCheck, Stethoscope, Sun, Settings as SettingsIcon, Users as UsersIcon } from "lucide-react";
-import { type FormEvent, lazy, Suspense, useEffect, useState } from "react";
+import { type FormEvent, Fragment, lazy, Suspense, useEffect, useState } from "react";
 import { api } from "../api";
 import { haptic, hapticsEnabled, hapticsSupported, setHapticsEnabled } from "../lib/haptics";
 import { canPickOutput, type DeviceKind, getDevice, micConstraints, setDevice } from "../lib/audioDevices";
@@ -24,7 +24,7 @@ import SpeedDialSection from "../components/settings/SpeedDialSection";
 import IntercomSection from "../components/settings/IntercomSection";
 import PagingSection from "../components/settings/PagingSection";
 import DirectorySection from "../components/settings/DirectorySection";
-import { useT } from "../lib/i18n";
+import { getLanguage, useT } from "../lib/i18n";
 
 const Screening = lazy(() => import("./Screening"));
 
@@ -46,31 +46,49 @@ export default function SettingsPage() {
             {user?.username} <span className="text-sm text-muted">· {user?.role}</span>
           </div>
         </div>
-        {/* Alphabetical. */}
-        <Row icon={Ban} label="Call screening" onClick={() => setScreening(!screening)} />
-        {screening && (
-          <Suspense fallback={<p className="p-4 text-sm text-muted">Loading…</p>}>
-            <Screening />
-          </Suspense>
-        )}
-        <Row icon={KeyRound} label="Change password" onClick={() => setPw(!pw)} />
-        {pw && (
-          <div className="p-4">
-            <ChangePassword
-              onDone={() => {
-                setPw(false);
-                setPwDone(true);
-              }}
-            />
-          </div>
-        )}
-        {pwDone && <p className="px-4 py-2 text-sm text-ok">Password changed.</p>}
-        <Row icon={Activity} label="Connection status" onClick={() => setPage("status")} />
-        <Row icon={Stethoscope} label="Diagnostics" onClick={() => setPage("diag")} />
-        {user?.role === "admin" && <Row icon={ScrollText} label="Logs" onClick={() => setPage("logs")} />}
-        {user?.role === "admin" && <Row icon={SettingsIcon} label="Server settings (admin)" onClick={() => setPage("adminsettings")} />}
-        {user?.role === "admin" && <Row icon={UsersIcon} label="Users" onClick={() => setPage("users")} />}
-        {user?.role === "admin" && <Row icon={BookUser} label={t("directory.admin.title")} onClick={() => setPage("directory")} />}
+        {/* Sorted by label at render time, in the UI language: new rows land in place automatically. */}
+        {[
+          {
+            key: "screening", icon: Ban, label: "Call screening", onClick: () => setScreening(!screening),
+            panel: screening && (
+              <Suspense fallback={<p className="p-4 text-sm text-muted">Loading…</p>}>
+                <Screening />
+              </Suspense>
+            ),
+          },
+          {
+            key: "password", icon: KeyRound, label: "Change password", onClick: () => setPw(!pw),
+            panel: (
+              <>
+                {pw && (
+                  <div className="p-4">
+                    <ChangePassword
+                      onDone={() => {
+                        setPw(false);
+                        setPwDone(true);
+                      }}
+                    />
+                  </div>
+                )}
+                {pwDone && <p className="px-4 py-2 text-sm text-ok">Password changed.</p>}
+              </>
+            ),
+          },
+          { key: "status", icon: Activity, label: "Connection status", onClick: () => setPage("status") },
+          { key: "diag", icon: Stethoscope, label: "Diagnostics", onClick: () => setPage("diag") },
+          { key: "logs", admin: true, icon: ScrollText, label: "Logs", onClick: () => setPage("logs") },
+          { key: "adminsettings", admin: true, icon: SettingsIcon, label: "Server settings (admin)", onClick: () => setPage("adminsettings") },
+          { key: "users", admin: true, icon: UsersIcon, label: "Users", onClick: () => setPage("users") },
+          { key: "directory", admin: true, icon: BookUser, label: t("directory.admin.title"), onClick: () => setPage("directory") },
+        ]
+          .filter((r) => !r.admin || user?.role === "admin")
+          .sort((a, b) => a.label.localeCompare(b.label, getLanguage(), { sensitivity: "base" }))
+          .map((r) => (
+            <Fragment key={r.key}>
+              <Row icon={r.icon} label={r.label} onClick={r.onClick} />
+              {r.panel}
+            </Fragment>
+          ))}
       </section>
 
       <PolicyNotice />
