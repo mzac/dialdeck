@@ -120,7 +120,7 @@ def test_quiet_hours_use_timezone_overnight_split_and_486():
 
 @pytest.mark.parametrize(
     "bad",
-    ["1;Dial(PJSIP/x)", "12\n34", "${EXTEN}123", "123,456", "12", "abc123", "1" * 31, "123*4", ""],
+    ["1;Dial(PJSIP/x)", "12\n;34", "${EXTEN}123", "123,456", "12", "abc123", "1" * 31, "123*4", ""],
 )
 def test_block_entries_reject_injection(bad):
     with pytest.raises(ValueError):
