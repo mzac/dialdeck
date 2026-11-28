@@ -86,7 +86,7 @@ docker run -d --name dialdeck --restart unless-stopped \
 ```
 
 1. **Put HTTPS in front of it.** Browsers only allow the microphone on `https://` (or `localhost`). See [docs/deployment.md](docs/deployment.md) for Caddy, nginx, Traefik and Kubernetes Ingress examples.
-2. Open the site and sign in with **admin / admin** (shown on the login page until you change it).
+2. Open the site and sign in as **admin** with the one-time password printed in the container log (`docker logs dialdeck`, look for `FIRST RUN`). You must change it at first sign-in. To choose it yourself, start with `-e ADMIN_PASSWORD=...`.
 3. **Accounts → Add**: enter your SIP server, extension and password. When both dots in the header are green, you're ready.
 
 Already running a PBX on the same machine? That works; just move DialDeck's SIP and audio ports so they don't clash. See [docs/deployment.md](docs/deployment.md#running-on-the-same-host-as-a-pbx-freepbx-asterisk-3cx).
@@ -105,7 +105,7 @@ git clone https://github.com/mzac/dialdeck && cd dialdeck
 docker compose -f docker-compose.demo.yml up --build
 ```
 
-Open http://localhost:8080 (admin / admin) and add an account: server `pbx`, username `1001`, password `demo-1001`.
+Open http://localhost:8080 (admin / admin; the demo sets `ADMIN_PASSWORD=admin`, never use that compose file in production) and add an account: server `pbx`, username `1001`, password `demo-1001`.
 Call **600** (echo), **601** (tone) or **602** (type digits then # to test DTMF). Create a second user with `1002`
 and call between them.
 </details>
@@ -134,7 +134,7 @@ Everything is optional.
 | `EXTERNAL_IP` | — | This host's IP as your PBX/browsers see it. Needed with Docker bridge networking for audio and incoming calls |
 | `RTP_START` / `RTP_END` | `10000` / `10099` | UDP ports for call audio (2 per active call). Must match what you publish |
 | `ADMIN_USERNAME` | `admin` | First admin account |
-| `ADMIN_PASSWORD` | — | Its password. If unset it's `admin`, shown on the login page, and must be changed at first login |
+| `ADMIN_PASSWORD` | — | Its password. If unset, a random one is generated on the first start and printed once in the container log; it must be changed at first login |
 | `COOKIE_SECURE` | `false` | `false` = automatic: the cookie is `Secure` whenever the request is HTTPS (via `X-Forwarded-Proto`). `true` forces it |
 | `AUTH_PROXY_HEADER` | — | Sign in users from a trusted reverse-proxy header, e.g. `Remote-User` (see [security](docs/security.md)) |
 | `AUTH_PROXY_AUTOCREATE` | `false` | Create a `user` account the first time the header names someone new |

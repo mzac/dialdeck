@@ -4,7 +4,7 @@ import Logo from "../components/Logo";
 import { useApp } from "../store";
 import Provision, { provisionToken } from "./Provision";
 import { apiUrl } from "../lib/base";
-import { tRich, useT } from "../lib/i18n";
+import { useT } from "../lib/i18n";
 
 export default function Login() {
   const [token, setToken] = useState(provisionToken());
@@ -25,17 +25,17 @@ function LoginForm() {
   const [busy, setBusy] = useState(false);
   const [totp, setTotp] = useState("");
   const [needTotp, setNeedTotp] = useState(false);
-  const [hint, setHint] = useState<{ username: string; password: string } | null>(null);
+  const [firstRun, setFirstRun] = useState(false);
   const [oidc, setOidc] = useState<{ enabled: boolean; label: string } | null>(null);
 
   useEffect(() => {
     api
       .get<{
-        default_login: { username: string; password: string } | null;
+        first_run?: boolean;
         oidc?: { enabled: boolean; label: string };
       }>("/api/auth/hint")
       .then((r) => {
-        setHint(r.default_login);
+        setFirstRun(!!r.first_run);
         if (r.oidc?.enabled) setOidc(r.oidc);
       })
       .catch(() => {});
@@ -81,21 +81,7 @@ function LoginForm() {
             <p className="text-center text-xs text-muted">{t("login.orUseAccount")}</p>
           </>
         )}
-        {hint && (
-          <div className="rounded-xl border border-accent/40 bg-accent/10 p-3 text-sm">
-            {tRich("login.firstRun", { user: <b>{hint.username}</b>, pass: <b>{hint.password}</b> })}
-            <button
-              type="button"
-              className="mt-2 block font-medium text-accent"
-              onClick={() => {
-                setUsername(hint.username);
-                setPassword(hint.password);
-              }}
-            >
-              {t("login.fillIn")}
-            </button>
-          </div>
-        )}
+        {firstRun && <div className="rounded-xl border border-accent/40 bg-accent/10 p-3 text-sm">{t("login.firstRunLog")}</div>}
         <div>
           <label className="label" htmlFor="username">
             {t("login.username")}

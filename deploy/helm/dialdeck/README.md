@@ -127,7 +127,7 @@ and the Secret survives `helm uninstall`.
 > ```
 >
 > A normal `helm install`/`upgrade` against a cluster is unaffected. For throwaway renders (CI lint, previews) set
-> `secret.secretKey` to any string, or `secret.allowGeneratedKey=true`.
+> `secret.secretKey` to any string of 32+ characters, or `secret.allowGeneratedKey=true`.
 
 Back it up:
 
@@ -147,8 +147,8 @@ so delete the pod after a load balancer IP change.
 
 ```bash
 # --set secret.secretKey=...: without a cluster the chart cannot generate/keep a SECRET_KEY (see "Secrets and backup")
-helm lint deploy/helm/dialdeck -f deploy/helm/dialdeck/examples/aks.yaml --set secret.secretKey=ci-dummy
-helm template dialdeck deploy/helm/dialdeck -f deploy/helm/dialdeck/examples/aks.yaml --set secret.secretKey=ci-dummy \
+helm lint deploy/helm/dialdeck -f deploy/helm/dialdeck/examples/aks.yaml --set secret.secretKey=ci-dummy-key-not-for-production-use
+helm template dialdeck deploy/helm/dialdeck -f deploy/helm/dialdeck/examples/aks.yaml --set secret.secretKey=ci-dummy-key-not-for-production-use \
   | kubeconform -strict -kubernetes-version 1.30.0 -
 # HTTPRoute (examples/gateway-api.yaml): add the Gateway API CRD schemas
 #   kubeconform -strict -schema-location default \

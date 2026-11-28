@@ -71,7 +71,7 @@ jobs:
         run: |
           chart=deploy/helm/dialdeck
           # No cluster here: lookup can't see one, so the chart needs an explicit SECRET_KEY (or existingSecret).
-          common="--set secret.secretKey=ci-dummy"
+          common="--set secret.secretKey=ci-dummy-key-not-for-production-use"
           kc() { kubeconform -strict -summary -kubernetes-version 1.27.0 -schema-location default -schema-location "$CRDS"; }
           helm lint --strict "$chart" $common
           helm template t "$chart" $common | kc

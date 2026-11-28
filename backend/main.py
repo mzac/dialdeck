@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import re
+import secrets
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -63,6 +64,7 @@ from .asterisk import ami
 from .asterisk.manager import asterisk
 from . import sipsrv
 from .auth import hash_password
+from .csrf import CsrfMiddleware
 from .models import User
 from .profiles import active_confs, sipsrv_refresh_loop
 
@@ -79,17 +81,30 @@ async def ensure_admin() -> None:
     async with database.SessionLocal() as db:
         if await db.scalar(select(func.count()).select_from(User)):
             return
-        default = not config.ADMIN_PASSWORD
+        generated = not config.ADMIN_PASSWORD
+        password = config.ADMIN_PASSWORD or secrets.token_urlsafe(12)  # 16 characters, random per install
         db.add(
             User(
                 username=config.ADMIN_USERNAME,
-                password_hash=hash_password(config.ADMIN_PASSWORD or "admin"),
+                password_hash=hash_password(password),
                 role="admin",
-                must_change_password=default,
+                must_change_password=generated,
             )
         )
         await db.commit()
-        log.info("created admin user %r%s", config.ADMIN_USERNAME, " (password: admin)" if default else "")
+        if generated:
+            # The only place this password ever appears. It is not stored in clear and must be changed at first login.
+            bar = "=" * 60
+            log.warning(
+                "\n%s\n  FIRST RUN: sign in as %r with the one-time password\n\n      %s\n\n"
+                "  You will be asked to change it. It is shown only once; to set your own next time use ADMIN_PASSWORD.\n%s",
+                bar,
+                config.ADMIN_USERNAME,
+                password,
+                bar,
+            )
+        else:
+            log.info("created admin user %r (password from ADMIN_PASSWORD)", config.ADMIN_USERNAME)
 
 
 async def handle_event(ev: dict[str, str]) -> None:
@@ -157,6 +172,7 @@ async def lifespan(app: FastAPI):
 
 sso.install_peer_capture()
 app = FastAPI(title="DialDeck", version=config.VERSION, lifespan=lifespan, docs_url=None, redoc_url=None)
+app.add_middleware(CsrfMiddleware)
 app.include_router(auth.router)
 app.include_router(admin.router)
 app.include_router(admin.users_router)
@@ -249,7 +265,8 @@ async def ready():
             await db.execute(text("SELECT 1"))
         checks["db"] = "ok"
     except Exception as exc:  # noqa: BLE001
-        checks["db"] = f"error: {exc}"
+        log.warning("readiness: database check failed: %s", exc)  # the response says only that it failed
+        checks["db"] = "error"
     if not config.ASTERISK_ENABLED:
         checks["asterisk"] = "disabled"
     elif not (asterisk.proc and asterisk.proc.returncode is None):
@@ -259,7 +276,8 @@ async def ready():
             await ami.action(asterisk.ami_secret, "PJSIPShowContacts", "ContactList", timeout=3)
             checks["asterisk"] = "ok"
         except (OSError, TimeoutError, ami.AMIError) as exc:
-            checks["asterisk"] = f"error: {exc or type(exc).__name__}"
+            log.warning("readiness: asterisk check failed: %s", exc or type(exc).__name__)
+            checks["asterisk"] = "error"
     ok = all(v in ("ok", "disabled") for v in checks.values())
     return JSONResponse({"ok": ok, "version": config.VERSION, "checks": checks}, status_code=200 if ok else 503)
 

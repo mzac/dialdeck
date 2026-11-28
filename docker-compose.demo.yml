@@ -1,6 +1,7 @@
 # Try DialDeck with no real phone system:
 #   docker compose -f docker-compose.demo.yml up --build
-# then open http://localhost:8080 (admin / admin) and add an account:
+# then open http://localhost:8080 (admin / admin) and add an account. DEMO ONLY: it sets ADMIN_PASSWORD=admin,
+# so never expose this compose file to a network you don't trust:
 #   server "pbx", username 1001, password demo-1001
 # Call 600 (echo), 601 (tone), 602 (DTMF test), or 1002 from a second user.
 name: dialdeck-demo
@@ -16,6 +17,7 @@ services:
       - "5060:5060/tcp"
     environment:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      ADMIN_PASSWORD: admin  # demo/e2e only; a real install leaves it unset (random password in the log) or sets its own
       EXTERNAL_IP: ${EXTERNAL_IP:-}
       FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
     volumes:
