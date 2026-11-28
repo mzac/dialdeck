@@ -1,11 +1,12 @@
-import { Phone, Search, X } from "lucide-react";
+import { Phone, Search, UserPlus, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { create } from "zustand";
 import { api } from "../api";
 import { displayName } from "../lib/contacts";
-import { useContacts } from "../lib/contactsStore";
+import { openAddContact, useContacts } from "../lib/contactsStore";
 import { useDialer } from "../lib/dialer";
+import { useLdapSearch } from "../lib/ldapApi";
 import { type HistoryCall, searchAll, type SearchHit, type VoicemailBox } from "../lib/search";
 import { phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
@@ -50,7 +51,8 @@ export function SearchSheetHost() {
   return <SearchSheet />;
 }
 
-const GROUPS: SearchHit["group"][] = ["Contacts", "Favorites", "Recent calls", "Voicemail"];
+type Row = Omit<SearchHit, "group"> & { group: SearchHit["group"] | "Directory" };
+const GROUPS: Row["group"][] = ["Contacts", "Favorites", "Recent calls", "Voicemail", "Directory"];
 
 function SearchSheet() {
   const contacts = useContacts((s) => s.contacts);
@@ -72,15 +74,26 @@ function SearchSheet() {
     return () => prev?.focus?.();
   }, []);
 
-  const hits = useMemo(() => searchAll(q, contacts, favorites, history, voicemail, displayName), [q, contacts, favorites, history, voicemail]);
+  const local = useMemo(() => searchAll(q, contacts, favorites, history, voicemail, displayName), [q, contacts, favorites, history, voicemail]);
+  const people = useLdapSearch(q);
+  const hits: Row[] = useMemo(() => {
+    const have = new Set(local.map((h) => h.number.replace(/\D/g, "")));
+    const dir: Row[] = people.flatMap((p) =>
+      p.numbers
+        .filter((n) => !have.has(n.replace(/\D/g, "")))
+        .slice(0, 2)
+        .map((n) => ({ key: `ldap:${p.name}:${n}`, group: "Directory" as const, name: p.name, number: n })),
+    );
+    return [...local, ...dir.slice(0, 8)];
+  }, [local, people]);
   useEffect(() => setActive(0), [q]);
 
-  const fill = (h: SearchHit) => {
+  const fill = (h: Row) => {
     useDialer.getState().setNumber(h.number);
     closeSearch();
     setPage("phone");
   };
-  const call = (h: SearchHit) => {
+  const call = (h: Row) => {
     closeSearch();
     setPage("phone");
     void phone.dial(h.number);
@@ -155,6 +168,11 @@ function SearchSheet() {
                           </span>
                         </span>
                       </button>
+                      {g === "Directory" && (
+                        <button type="button" aria-label={`Add ${h.name} to contacts`} onClick={() => { closeSearch(); openAddContact({ name: h.name, number: h.number }); }} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-muted">
+                          <UserPlus size={20} />
+                        </button>
+                      )}
                       <button type="button" aria-label={`Call ${h.name}`} disabled={reg !== "registered"} onClick={() => call(h)} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-ok disabled:opacity-40">
                         <Phone size={20} />
                       </button>
