@@ -64,6 +64,9 @@ async def _prune(db: AsyncSession, owner_id: int) -> None:
 async def handle_event(ev: dict[str, str]) -> None:
     """Handle a DialDeckCallStart / DialDeckCallEnd AMI UserEvent. Other events are ignored."""
     kind = ev.get("UserEvent")
+    if kind == "DialDeckScreen":
+        await _record_screened(ev)
+        return
     if kind not in ("DialDeckCallStart", "DialDeckCallEnd"):
         return
     pid = _int(ev.get("Profile"))
@@ -82,6 +85,36 @@ async def handle_event(ev: dict[str, str]) -> None:
         except Exception:  # noqa: BLE001  (never let a bad row kill the AMI listener)
             log.exception("could not record call event")
             return
+
+
+# DialDeckScreen Reason -> disposition. Neither counts as missed (/unseen) and neither rings or pushes.
+SCREEN_DISPOSITIONS = {"blocked": "blocked", "anonymous": "screened", "quiet": "quiet"}
+
+
+async def _record_screened(ev: dict[str, str]) -> None:
+    """A call rejected by the user's screening rules (block list, anonymous policy, quiet hours): one closed row."""
+    pid = _int(ev.get("Profile"))
+    uid = _text(ev.get("Uniqueid"), 64)
+    disposition = SCREEN_DISPOSITIONS.get(ev.get("Reason", ""))
+    if pid is None or not uid or disposition is None:
+        return
+    try:
+        async with database.SessionLocal() as db:
+            owner = await db.scalar(select(SipProfile.owner_id).where(SipProfile.id == pid))
+            if owner is None:
+                return
+            t = now()
+            db.add(
+                CallRecord(
+                    owner_id=owner, profile_id=pid, uniqueid=uid, direction="in", remote_number=_text(ev.get("Number")),
+                    remote_name=_text(ev.get("Name")), started_at=t, ended_at=t, disposition=disposition,
+                )
+            )  # fmt: skip
+            await db.flush()
+            await _prune(db, owner)
+            await db.commit()
+    except Exception:  # noqa: BLE001
+        log.exception("could not record screened call")
 
 
 async def _record(kind: str, pid: int, uid: str, direction: str, ev: dict[str, str]) -> None:

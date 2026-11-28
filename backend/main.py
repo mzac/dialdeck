@@ -13,6 +13,7 @@ from . import (
     config,
     database,
     models_contacts,
+    models_screening,
     models_ops,
     models_prefs,
     models_settings,
@@ -30,6 +31,7 @@ from .api import (
     profiles,
     push,
     ringtones,
+    screening,
     settings,
     system,
     users,
@@ -136,6 +138,7 @@ app.include_router(settings.router)
 app.include_router(settings.client_router)
 app.include_router(prefs.router)
 app.include_router(ringtones.router)
+app.include_router(screening.router)
 
 
 CSP = "; ".join(

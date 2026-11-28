@@ -138,7 +138,7 @@ type Call = {
   remote_name: string;
   started_at: number;
   seconds: number;
-  disposition: "answered" | "missed" | "busy" | "failed" | "cancelled" | "answered_elsewhere" | null;
+  disposition: "answered" | "missed" | "busy" | "failed" | "cancelled" | "answered_elsewhere" | "blocked" | "screened" | "quiet" | null;
 };
 
 type Group = { calls: Call[]; first: Call };
@@ -166,6 +166,12 @@ function status(c: Call): { text: string; bad: boolean } {
       return { text: "Busy", bad: false };
     case "failed":
       return { text: "Failed", bad: false };
+    case "blocked":
+      return { text: "Blocked", bad: false };
+    case "screened":
+      return { text: "Screened (anonymous)", bad: false };
+    case "quiet":
+      return { text: "Quiet hours", bad: false };
     case "cancelled":
       return { text: "Cancelled", bad: false };
     default:
@@ -244,6 +250,7 @@ function RecentList() {
   const filtered = visible.filter((c) => {
     if (filter === "all") return true;
     if (filter === "missed") return c.disposition === "missed";
+    if (c.disposition === "blocked" || c.disposition === "screened" || c.disposition === "quiet") return false; // All only
     if (filter === "in" || filter === "out") return c.direction === filter;
     return c.profile_id === Number(filter.slice(5));
   });
