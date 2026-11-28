@@ -16,7 +16,7 @@ export type Preset = {
   host_placeholder?: string;
 };
 
-export const PRESETS: Preset[] = [
+const ALL_PRESETS: Preset[] = [
   {
     id: "generic",
     label: "Generic SIP",
@@ -136,8 +136,14 @@ export const PRESETS: Preset[] = [
   },
 ];
 
-export const GENERIC_PRESET = PRESETS[0];
+export const GENERIC_PRESET = ALL_PRESETS.find((p) => p.id === "generic")!;
 
 export function findPreset(id: string): Preset {
   return PRESETS.find((p) => p.id === id) ?? GENERIC_PRESET;
 }
+
+/** Generic SIP first (the default), then the rest alphabetically by label, ignoring case. */
+export const PRESETS = [
+  ...ALL_PRESETS.filter((p) => p.id === "generic"),
+  ...ALL_PRESETS.filter((p) => p.id !== "generic").sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: "base" })),
+];
