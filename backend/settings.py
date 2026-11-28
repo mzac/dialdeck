@@ -208,6 +208,9 @@ SPECS: dict[str, Spec] = {
         _S("LOG_LEVEL", "enum", "INFO", "logging", "Log level",
            "How chatty the server log is. Takes effect now; Asterisk's own verbosity changes at its next restart.",
            options=LOG_LEVELS),
+        _S("LOG_BUFFER_LINES", "int", 5000, "logging", "Log viewer buffer (lines)",
+           "How many recent Asterisk and DialDeck log lines the admin log viewer keeps in memory (secrets removed).",
+           validate=_int_range(500, 50000), min=500, max=50000),
     ]
 }  # fmt: skip
 

@@ -232,6 +232,7 @@ class Runtime:
     http_port: int = 8088
     ami_port: int = 5038
     debug: bool = False
+    verbose_level: int = 0  # temporary console verbosity from the admin log viewer (0 = off)
 
 
 # Same order on both legs: Asterisk relays video frames untouched, so the legs must agree on the codec.
@@ -561,7 +562,10 @@ def render_base(rt: Runtime) -> dict[str, str]:
     files["asterisk.conf"] = (
         files["asterisk.conf"].replace("@RUN@", str(rt.run_dir)).replace("@VERBOSE@", "3" if rt.debug else "0")
     )
-    files["logger.conf"] = files["logger.conf"].replace("@CONSOLE_EXTRA@", ",verbose" if rt.debug else "")
+    files["logger.conf"] = files["logger.conf"].replace(
+        "@CONSOLE_EXTRA@",
+        ",verbose" if rt.debug else f",verbose({rt.verbose_level})" if rt.verbose_level else "",
+    )
     files["manager.conf"] = (
         files["manager.conf"].replace("@AMI_SECRET@", rt.ami_secret).replace("@AMI_PORT@", str(rt.ami_port))
     )

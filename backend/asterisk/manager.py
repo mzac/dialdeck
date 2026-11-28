@@ -15,6 +15,7 @@ from urllib.parse import unquote
 from pathlib import Path
 
 from .. import config, settings
+from ..logbuffer import buffer as logbuffer
 from . import ami
 from .render import MAILBOX_CONTEXT, ProfileConf, Runtime, Screening, render_base, render_profiles, validate_rules
 
@@ -83,6 +84,9 @@ class AsteriskManager:
         self._event_queue: asyncio.Queue[dict[str, str]] = asyncio.Queue()
         self._consumer_task: asyncio.Task | None = None
         self._events_task: asyncio.Task | None = None
+        self._verbose_task: asyncio.Task | None = None
+        self._verbose_until = 0.0  # time.monotonic() deadline of the admin's temporary verbose mode (0 = off)
+        self._verbose_sip = False
 
     # ---- files ---------------------------------------------------------------------
 
@@ -93,7 +97,7 @@ class AsteriskManager:
         tmp.chmod(0o600)
         os.replace(tmp, path)  # atomic
 
-    def _runtime(self) -> Runtime:
+    def _runtime(self, verbose_level: int = 0) -> Runtime:
         """Base-config inputs, read from the live settings every time (never cached)."""
         return Runtime(
             run_dir=self.run_dir,
@@ -108,6 +112,7 @@ class AsteriskManager:
             http_port=config.ASTERISK_HTTP_PORT,
             ami_port=config.ASTERISK_AMI_PORT,
             debug=config.LOG_LEVEL == "DEBUG",
+            verbose_level=verbose_level,
         )
 
     def prepare(self, profiles: list[ProfileConf]) -> None:
@@ -240,6 +245,7 @@ class AsteriskManager:
         while not self._stopping:
             log.info("starting Asterisk")
             self._restart_requested_run = self._restart_requested
+            self._reset_verbose()  # a (re)start comes up with the normal log levels
             if self._restart_requested:  # started with the files apply_runtime() wrote: nothing is pending any more
                 self._restart_requested = False
                 settings.clear_pending()
@@ -253,7 +259,8 @@ class AsteriskManager:
             async for line in self.proc.stdout:
                 text = line.decode(errors="replace").rstrip()
                 if text:
-                    log.info("%s", text)
+                    logbuffer.add_asterisk(text)
+                    log.info("%s", text, extra={"asterisk_line": True})
             code = await self.proc.wait()
             if self._stopping:
                 break
@@ -278,7 +285,7 @@ class AsteriskManager:
                 await asyncio.wait_for(self.proc.wait(), 10)
             except TimeoutError:
                 self.proc.kill()
-        for task in (self._task, self._events_task, self._consumer_task):
+        for task in (self._task, self._events_task, self._consumer_task, self._verbose_task):
             if task:
                 task.cancel()
 
@@ -297,6 +304,74 @@ class AsteriskManager:
         if proc.returncode != 0:
             raise RuntimeError(out.decode(errors="replace").strip() or f"asterisk -rx exited {proc.returncode}")
         return out.decode(errors="replace")
+
+    # ---- temporary verbose logging (admin log viewer) -----------------------------------------------
+
+    def verbose_status(self) -> dict:
+        left = max(0, int(self._verbose_until - time.monotonic())) if self._verbose_until else 0
+        return {"active": left > 0, "remaining_seconds": left, "sip": self._verbose_sip and left > 0}
+
+    def _reset_verbose(self) -> None:
+        """Forget the temporary mode and put the normal logger.conf back on disk (Asterisk reads it at start)."""
+        if self._verbose_task and self._verbose_task is not asyncio.current_task():
+            self._verbose_task.cancel()
+        self._verbose_task = None
+        if self._verbose_until and self.etc.exists():
+            self._write("logger.conf", render_base(self._runtime())["logger.conf"])
+        self._verbose_until = 0.0
+        self._verbose_sip = False
+
+    async def _apply_logger(self, verbose_level: int) -> None:
+        """Console channel verbosity: rewrite logger.conf (`verbose(3)` is a per-channel level) and reload the logger.
+
+        `core set verbose` over `asterisk -rx` only changes that short-lived remote console, not the stdout we read.
+        """
+        self._write("logger.conf", render_base(self._runtime(verbose_level))["logger.conf"])
+        await self.cli("logger reload")
+
+    async def start_verbose(self, minutes: int, sip: bool = False) -> dict:
+        async with self._lock:
+            if not (self.proc and self.proc.returncode is None):
+                raise RuntimeError("Phone server is not running")
+            was_sip = self._verbose_sip and self._verbose_until > 0
+            await self._apply_logger(3)
+            if sip:
+                await self.cli("pjsip set logger on")
+            elif was_sip:
+                await self.cli("pjsip set logger off")
+            self._verbose_sip = sip
+            self._verbose_until = time.monotonic() + minutes * 60
+            if self._verbose_task:
+                self._verbose_task.cancel()
+            self._verbose_task = asyncio.create_task(self._verbose_timer(minutes * 60))
+        return self.verbose_status()
+
+    async def _verbose_timer(self, seconds: float) -> None:
+        await asyncio.sleep(seconds)
+        await self.stop_verbose(_from_timer=True)
+
+    async def stop_verbose(self, _from_timer: bool = False) -> dict:
+        """Restore the normal log levels (idempotent)."""
+        async with self._lock:
+            if not self._verbose_until:
+                return self.verbose_status()
+            sip = self._verbose_sip
+            task = self._verbose_task
+            self._verbose_until = 0.0
+            self._verbose_sip = False
+            self._verbose_task = None
+            if task and not _from_timer:
+                task.cancel()
+            try:
+                if self.proc and self.proc.returncode is None:
+                    if sip:
+                        await self.cli("pjsip set logger off")
+                    await self._apply_logger(0)
+                else:
+                    self._write("logger.conf", render_base(self._runtime())["logger.conf"])
+            except Exception:  # noqa: BLE001
+                log.exception("could not restore the Asterisk log levels")
+        return self.verbose_status()
 
     # ---- sync ----------------------------------------------------------------------
 

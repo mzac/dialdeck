@@ -1,4 +1,4 @@
-import { Activity, Ban, Bell, BellOff, ChevronRight, Download, KeyRound, LogOut, Monitor, Moon, Play, ShieldCheck, Sun, Settings as SettingsIcon, Users as UsersIcon } from "lucide-react";
+import { Activity, Ban, Bell, BellOff, ChevronRight, Download, KeyRound, LogOut, Monitor, Moon, Play, ScrollText, ShieldCheck, Sun, Settings as SettingsIcon, Users as UsersIcon } from "lucide-react";
 import { type FormEvent, lazy, Suspense, useEffect, useState } from "react";
 import { api } from "../api";
 import { haptic, hapticsEnabled, hapticsSupported, setHapticsEnabled } from "../lib/haptics";
@@ -57,6 +57,7 @@ export default function More() {
         <Row icon={Activity} label="Connection status" onClick={() => setPage("status")} />
         {user?.role === "admin" && <Row icon={UsersIcon} label="Users" onClick={() => setPage("users")} />}
         {user?.role === "admin" && <Row icon={SettingsIcon} label="Server settings" onClick={() => setPage("settings")} />}
+        {user?.role === "admin" && <Row icon={ScrollText} label="Logs" onClick={() => setPage("logs")} />}
       </section>
 
       <PolicyNotice />

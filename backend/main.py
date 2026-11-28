@@ -43,6 +43,8 @@ from .api import (
     voicemail,
 )
 from . import settings as app_settings
+from . import logbuffer
+from .api import logs as logs_api
 from .asterisk import ami
 from .asterisk.manager import asterisk
 from .auth import hash_password
@@ -50,6 +52,7 @@ from .models import User
 from .profiles import active_confs
 
 logging.basicConfig(level=config.LOG_LEVEL, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+logbuffer.install()
 log = logging.getLogger("dialdeck")
 
 
@@ -147,6 +150,7 @@ app.include_router(prefs.router)
 app.include_router(ringtones.router)
 app.include_router(screening.router)
 app.include_router(provision.router)
+app.include_router(logs_api.router)
 
 
 CSP = "; ".join(
