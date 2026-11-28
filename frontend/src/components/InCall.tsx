@@ -1,10 +1,11 @@
-import { Grid3x3, Mic, MicOff, Pause, Phone, PhoneForwarded, PhoneOff, Play, TriangleAlert, VolumeX } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Grid3x3, Mic, MicOff, Pause, Phone, PhoneForwarded, PhoneOff, Play, TriangleAlert, UserPlus, VolumeX, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import Dialpad from "./Dialpad";
 import TransferSheet from "./TransferSheet";
+import CallList from "./CallList";
 import VideoStage, { INCALL_ROOT_ID, VideoControls } from "./VideoStage";
 import { displayName } from "../lib/contacts";
-import { type Call, phone } from "../phone/engine";
+import { type Call, cleanNumber, phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
 
 export function useTimer(startedAt: number | null) {
@@ -27,6 +28,7 @@ export function useCallQuality(call: Call) {
   const active = call.state === "active";
   const startedAt = call.startedAt;
   const held = call.held;
+  const callId = call.id;
   useEffect(() => {
     if (!active) {
       setQ({ quality: null, noAudio: false });
@@ -34,7 +36,7 @@ export function useCallQuality(call: Call) {
     }
     let alive = true;
     const poll = async () => {
-      const s = await phone.stats().catch(() => null);
+      const s = await phone.stats(callId).catch(() => null);
       if (!alive || !s) return;
       const total = s.packetsReceived + s.packetsLost;
       const loss = total > 0 ? (s.packetsLost / total) * 100 : 0;
@@ -47,7 +49,7 @@ export function useCallQuality(call: Call) {
       alive = false;
       clearInterval(t);
     };
-  }, [active, startedAt, held]);
+  }, [active, startedAt, held, callId]);
   return q;
 }
 
@@ -56,6 +58,9 @@ export default function InCall({ call }: { call: Call }) {
   const [pad, setPad] = useState(false);
   const [digits, setDigits] = useState("");
   const [xfer, setXfer] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const allCalls = usePhone((s) => s.calls);
+  const liveCalls = useMemo(() => allCalls.filter((c) => c.state !== "incoming" && c.state !== "ended"), [allCalls]);
   const setPage = useApp((s) => s.setPage);
   const multi = useApp((s) => s.profiles.filter((p) => p.is_enabled).length > 1);
   const { quality, noAudio } = useCallQuality(call);
@@ -71,7 +76,17 @@ export default function InCall({ call }: { call: Call }) {
           ? "Ringing…"
           : call.held
             ? "On hold"
-            : "";
+            : call.remoteHeld
+              ? "On hold by them"
+              : "";
+  const addCall = async () => {
+    if (!call.held) await phone.toggleHold(call.id); // "Add call" holds the current call
+    setAdding(true);
+  };
+  const cancelAdd = () => {
+    setAdding(false);
+    void phone.toggleHold(call.id); // back to the call we left
+  };
   const dot = quality === "good" ? "bg-green-400" : quality === "fair" ? "bg-yellow-400" : "bg-red-400";
 
   return (
@@ -100,6 +115,7 @@ export default function InCall({ call }: { call: Call }) {
             />
           )}
         </div>
+        {liveCalls.length === 2 && !failed && <CallList calls={liveCalls} focusId={call.id} multiLine={multi} />}
         {noAudio && (
           <button
             onClick={() => setPage("diag")}
@@ -128,10 +144,12 @@ export default function InCall({ call }: { call: Call }) {
             <Ctl label="Keypad" onClick={() => setPad(true)} disabled={call.state !== "active"}>
               <Grid3x3 />
             </Ctl>
-            <Ctl label={call.held ? "Resume" : "Hold"} active={call.held} toggle onClick={() => void phone.toggleHold()} disabled={call.state !== "active"}>
+            <Ctl label={call.held ? "Resume" : "Hold"} active={call.held} prominent={call.held && liveCalls.length < 2} toggle onClick={() => void phone.toggleHold()} disabled={call.state !== "active"}>
               {call.held ? <Play /> : <Pause />}
             </Ctl>
-            <span />
+            <Ctl label="Add call" onClick={() => void addCall()} disabled={call.state !== "active" || liveCalls.length >= 2}>
+              <UserPlus />
+            </Ctl>
             <Ctl label="Transfer" onClick={() => setXfer(true)} disabled={call.state !== "active"}>
               <PhoneForwarded />
             </Ctl>
@@ -141,6 +159,7 @@ export default function InCall({ call }: { call: Call }) {
 
       {!failed && !pad && <VideoControls call={call} />}
 
+      {adding && call.state === "active" && <AddCallSheet call={call} onCancel={cancelAdd} onPlaced={() => setAdding(false)} />}
       {xfer && (
         <TransferSheet
           onTransfer={async (n) => {
@@ -185,6 +204,7 @@ export default function InCall({ call }: { call: Call }) {
 export function Ctl({
   label,
   active,
+  prominent,
   toggle,
   disabled,
   onClick,
@@ -192,6 +212,7 @@ export function Ctl({
 }: {
   label: string;
   active?: boolean;
+  prominent?: boolean; // e.g. Resume on a held call
   toggle?: boolean;
   disabled?: boolean;
   onClick: () => void;
@@ -200,11 +221,74 @@ export function Ctl({
   return (
     <button onClick={onClick} disabled={disabled} aria-pressed={toggle ? !!active : undefined} className="flex flex-col items-center gap-2 disabled:opacity-40">
       <span
-        className={`flex aspect-square w-full max-w-[4.5rem] items-center justify-center rounded-full transition active:scale-95 ${active ? "bg-white text-slate-900" : "bg-white/15"}`}
+        className={`flex aspect-square w-full max-w-[4.5rem] items-center justify-center rounded-full transition active:scale-95 ${prominent ? "animate-pulse bg-green-500 text-white" : active ? "bg-white text-slate-900" : "bg-white/15"}`}
       >
         {children}
       </span>
       <span className="text-xs text-white/80">{label}</span>
     </button>
+  );
+}
+
+/** "Add call": the current call is on hold; dial a second one (same line by default). Cancel resumes the held call. */
+function AddCallSheet({ call, onCancel, onPlaced }: { call: Call; onCancel: () => void; onPlaced: () => void }) {
+  const allProfiles = useApp((s) => s.profiles);
+  const profiles = useMemo(() => allProfiles.filter((p) => p.is_enabled), [allProfiles]);
+  const favorites = useApp((s) => s.favorites);
+  const [number, setNumber] = useState("");
+  const [line, setLine] = useState(call.profileId);
+  const name = displayName(call.remote, call.remoteName) || call.remote;
+  const go = (raw: string) => {
+    const n = cleanNumber(raw);
+    if (!n) return;
+    onPlaced();
+    void phone.dial(n, line);
+  };
+  return (
+    <div className="fixed inset-0 z-40 flex flex-col overflow-y-auto bg-slate-950 px-6 pt-8 pb-6 text-white" role="dialog" aria-modal="true" aria-label="Add call">
+      <div className="flex items-center justify-between">
+        <div className="min-w-0 text-sm text-white/70">
+          On hold: <span className="font-medium text-white">{name}</span>
+        </div>
+        <button aria-label="Cancel add call" className="p-2 text-white/70" onClick={onCancel}>
+          <X size={22} />
+        </button>
+      </div>
+      {profiles.length > 1 && (
+        <select aria-label="Call from" className="mt-3 rounded-xl bg-white/10 px-3 py-2 text-sm text-white" value={line} onChange={(e) => setLine(Number(e.target.value))}>
+          {profiles.map((p) => (
+            <option key={p.id} value={p.id} className="text-black">
+              {p.label} · {p.username}
+            </option>
+          ))}
+        </select>
+      )}
+      <input
+        aria-label="Add call number"
+        type="tel"
+        inputMode="tel"
+        autoFocus
+        placeholder="Number to call"
+        value={number}
+        onChange={(e) => setNumber(e.target.value)}
+        onKeyDown={(e) => e.key === "Enter" && go(number)}
+        className="mt-4 w-full bg-transparent text-center text-3xl font-light tracking-wide outline-none placeholder:text-xl placeholder:text-white/40"
+      />
+      {favorites.length > 0 && (
+        <div className="mt-3 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">
+          {favorites.map((f) => (
+            <button key={f.id} className="shrink-0 rounded-full bg-white/10 px-3 py-1.5 text-sm" onClick={() => go(f.number)}>
+              {f.name}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="flex flex-1 items-center justify-center py-3">
+        <Dialpad dark onKey={(k) => setNumber((n) => n + k)} />
+      </div>
+      <button aria-label="Place second call" disabled={!cleanNumber(number)} onClick={() => go(number)} className="mx-auto flex h-[4.75rem] w-[4.75rem] items-center justify-center rounded-full bg-green-500 shadow-lg transition active:scale-95 disabled:opacity-40">
+        <Phone size={30} fill="currentColor" />
+      </button>
+    </div>
   );
 }

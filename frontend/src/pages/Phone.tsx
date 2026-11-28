@@ -16,7 +16,7 @@ export { DIAG_CODE };
 
 export default function PhonePage() {
   const call = usePhone((s) => s.call);
-  if (call && call.state !== "incoming") return <InCall call={call} />;
+  if (call && call.state !== "incoming") return <InCall key={call.id} call={call} />;
   // Desktop: dialer on the left, favorites + recent calls on the right. Phones just get the dialer.
   return (
     <div className="mx-auto h-full md:flex md:max-w-4xl md:gap-8 md:px-4">

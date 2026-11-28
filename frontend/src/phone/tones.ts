@@ -318,6 +318,14 @@ export function startRingback() {
   startLoop(() => playCadence(region, 0.04), ms);
 }
 
+/** Call waiting: two short 440 Hz beeps in the earpiece of the live call (not the ringer), repeated every 10 s. */
+export function startCallWaitingTone() {
+  startLoop(() => {
+    play([440], 0.2, 0.08, 0);
+    play([440], 0.2, 0.08, 0.4);
+  }, 10000);
+}
+
 export function stopTones() {
   ringGen++;
   if (ringSrc) {
