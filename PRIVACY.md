@@ -14,6 +14,8 @@ DialDeck is software you run yourself. Everything it stores stays on the machine
 | SIP account settings and SIP passwords | SQLite | SIP passwords encrypted at rest (AES-256-GCM); never sent to browsers |
 | Contacts, favorites, block lists, quiet hours | SQLite | Per user; other users can't see them |
 | Call history (number, name, time, duration, result) | SQLite | No call audio or video is ever recorded or stored |
+| Call notes, 1-5 ratings, tags and call-quality figures (MOS, round-trip time, jitter, loss) you attach to a call | SQLite | Part of that call's history row; per user. Quality figures are measured in your browser during the call and saved only when you finish it |
+| Feature-code buttons (park, forward, PIN to send) | SQLite | Per user. A saved DTMF PIN is stored in the clear in your own button list, so prefer codes that are not secrets |
 | Custom ringtones you upload | `/data/ringtones/` | Served only to their owner |
 | Logs | Container stdout/stderr | Kept by Docker/Kubernetes on your host; secrets are never logged |
 
@@ -46,6 +48,9 @@ served by your own DialDeck server, and the Content-Security-Policy enforces tha
 
 ## Your control
 
+- Call history keeps itself forever by default. Under Settings > Call history you can choose to delete your calls
+  automatically after 30, 90, 180 or 365 days (a daily job removes only your own rows; pinned calls stay). You can also
+  export your history as a CSV file at any time.
 - Users can delete their call history, contacts and ringtones in the app. Admins can delete users, which removes their
   data.
 - Back up or delete everything by managing the `/data` volume. See [docs/deployment.md](docs/deployment.md#backup).

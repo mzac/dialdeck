@@ -60,6 +60,7 @@ from .color import m_f3_profile_color  # noqa: E402
 from .locale import m_g2_prefs_locale  # noqa: E402
 from .srv import m_h1_profile_port_explicit  # noqa: E402
 from .alertinfo import m_i3_profile_alert  # noqa: E402
+from .history_meta import m_j3_history_meta  # noqa: E402
 
 MIGRATIONS: list[Callable[[Connection], None]] = [
     _m1_baseline,
@@ -69,6 +70,7 @@ MIGRATIONS: list[Callable[[Connection], None]] = [
     m_g2_prefs_locale,
     m_h1_profile_port_explicit,
     m_i3_profile_alert,
+    m_j3_history_meta,
 ]
 
 _VERSION_DDL = (

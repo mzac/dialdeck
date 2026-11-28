@@ -20,6 +20,7 @@ export default function ContactDetail({ contact, onBack }: { contact: Contact; o
   const reg = usePhone((s) => s.reg);
   const profiles = useApp((s) => s.profiles);
   const remove = useContacts((s) => s.remove);
+  const openCallDetail = useApp((s) => s.openCallDetail);
   const [calls, setCalls] = useState<Call[]>([]);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState("");
@@ -155,7 +156,12 @@ export default function ContactDetail({ contact, onBack }: { contact: Contact; o
 
       {calls.length > 0 && (
         <>
-          <h2 className="mb-1 text-xs font-medium text-muted uppercase">Recent calls</h2>
+          <div className="mb-1 flex items-center justify-between">
+            <h2 className="text-xs font-medium text-muted uppercase">Recent calls</h2>
+            <button className="text-xs text-accent" onClick={() => openCallDetail(calls[0]!.remote_number, contact.name)}>
+              {t("history.contact.viewAll")}
+            </button>
+          </div>
           <ul className="card divide-y divide-border overflow-hidden text-sm">
             {calls.map((c) => {
               const Icon = c.disposition === "missed" ? PhoneMissed : c.direction === "in" ? PhoneIncoming : PhoneOutgoing;

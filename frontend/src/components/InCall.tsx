@@ -2,6 +2,7 @@ import { haptic } from "../lib/haptics";
 import { Grid3x3, Mic, MicOff, Pause, Phone, PhoneForwarded, PhoneOff, Play, StickyNote, TriangleAlert, UserPlus, Volume2, VolumeX, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import Dialpad from "./Dialpad";
+import FeatureStrip from "./FeatureStrip";
 import TransferSheet from "./TransferSheet";
 import CallList from "./CallList";
 import { PopOutButton } from "./MiniCallWindow";
@@ -245,6 +246,7 @@ export default function InCall({ call }: { call: Call }) {
       </div>
 
       {!failed && !pad && !merged && <VideoControls call={call} />}
+      {!failed && !pad && call.state === "active" && <FeatureStrip where="incall" call={call} />}
 
       {card && call.remote && <InCallContactCard number={call.remote} name={call.remoteName} onClose={() => setCard(false)} />}
       {speaker && <SpeakerSheet onClose={() => setSpeaker(false)} />}

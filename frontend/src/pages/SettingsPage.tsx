@@ -1,4 +1,4 @@
-import { Activity, Ban, Bell, BookUser, BellOff, ChevronRight, Download, KeyRound, LogOut, Monitor, Moon, Play, ScrollText, ShieldCheck, Stethoscope, Sun, Settings as SettingsIcon, Users as UsersIcon } from "lucide-react";
+import { Activity, Ban, Bell, BookUser, BellOff, ChevronRight, Download, Hash, KeyRound, LogOut, Monitor, Moon, Play, ScrollText, ShieldCheck, Stethoscope, Sun, Settings as SettingsIcon, Users as UsersIcon } from "lucide-react";
 import { type FormEvent, Fragment, lazy, Suspense, useEffect, useState } from "react";
 import { api } from "../api";
 import { haptic, hapticsEnabled, hapticsSupported, setHapticsEnabled } from "../lib/haptics";
@@ -17,6 +17,8 @@ import Devices from "./Devices";
 import PolicyNotice from "../components/PolicyNotice";
 import { SignInAnotherDevice } from "./Provision";
 import { apiUrl } from "../lib/base";
+import HistorySection from "../components/settings/HistorySection";
+import InCallSection from "../components/settings/InCallSection";
 import LanguageSection from "../components/settings/LanguageSection";
 import AddressBooksSection from "../components/settings/AddressBooksSection";
 import RingingSection from "../components/settings/RingingSection";
@@ -74,6 +76,7 @@ export default function SettingsPage() {
               </>
             ),
           },
+          { key: "features", icon: Hash, label: t("features.title"), onClick: () => setPage("features") },
           { key: "status", icon: Activity, label: "Connection status", onClick: () => setPage("status") },
           { key: "diag", icon: Stethoscope, label: "Diagnostics", onClick: () => setPage("diag") },
           { key: "logs", admin: true, icon: ScrollText, label: "Logs", onClick: () => setPage("logs") },
@@ -107,6 +110,8 @@ export default function SettingsPage() {
       <RingingSection />
       <SpeedDialSection />
       <IntercomSection />
+      <InCallSection />
+      <HistorySection />
       <PagingSection />
       <AudioDevices />
 

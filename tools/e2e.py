@@ -611,6 +611,14 @@ def main() -> int:
 
         e2e_dialing.checks(browser, alice, bob, sys.modules[__name__])
 
+        import e2e_incall
+
+        e2e_incall.checks(browser, alice, bob, sys.modules[__name__])
+
+        import e2e_features
+
+        e2e_features.checks(browser, alice, bob, sys.modules[__name__])
+
         import e2e_dialer
 
         e2e_dialer.checks(browser, alice, bob, sys.modules[__name__])

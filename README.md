@@ -72,6 +72,9 @@ sits in the middle instead:
 - **Faster dialling.** The number is formatted as you type (the raw digits are dialled), with caret editing, a paste chip, warnings for doubled country codes, and **speed dial** on long-press of keys 2 to 9. See [Speed dial, ringing and paging](docs/calls.md).
 - **Better incoming calls.** Slide to answer, escalating ring, vibrate/flash/silent modes, speak the caller's name, "Send to voicemail" (486) or "Remind me" (push to call back), and a toast when you are on another tab.
 - **Intercom and paging.** Distinctive rings from `Alert-Info`, opt-in intercom auto-answer (muted, chime first, never during a call), hide-my-number per call, and press-and-hold page buttons for a PBX paging group. Read the [risks](docs/security.md#intercom-and-auto-answer) before enabling auto-answer.
+- **In-call tools.** Soft reminder beep while a call is on hold, a contact card, per-call notes, minute chimes, hang-up confirmation for long calls, a Speaker picker, a call-quality (MOS) score and an optional post-call sheet to rate and annotate the call.
+- **Feature-code buttons.** One-tap park, pickup, do-not-disturb or "send my PIN" buttons for your PBX's feature codes, plus a call-forwarding guide with FreePBX, Asterisk and 3CX presets.
+- **Call history that is useful.** Per-number detail pages, notes, tags and follow-up flags, weekly stats, CSV export, automatic retention and a single missed-call digest push. See [docs/calls.md](docs/calls.md).
 - **One container** for Docker or Kubernetes. Runs as non-root and stores its data in SQLite.
 
 ## Quick start

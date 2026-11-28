@@ -4,8 +4,8 @@ import { useContacts } from "./lib/contactsStore";
 import { onAuthLost } from "./lib/events";
 import { api, type Favorite, type Profile, type Status, type User } from "./api";
 
-export type Page = "phone" | "recents" | "contacts" | "profiles" | "settings" | "users" | "status" | "diag" | "adminsettings" | "logs" | "directory";
-const PAGES: Page[] = ["phone", "recents", "contacts", "profiles", "settings", "users", "status", "diag", "adminsettings", "logs", "directory"];
+export type Page = "phone" | "recents" | "contacts" | "profiles" | "settings" | "users" | "status" | "diag" | "adminsettings" | "logs" | "directory" | "features" | "calldetail";
+const PAGES: Page[] = ["phone", "recents", "contacts", "profiles", "settings", "users", "status", "diag", "adminsettings", "logs", "directory", "features", "calldetail"];
 
 /** The page in the URL hash (#recents …), so reloads and the back button keep your place. */
 export function pageFromHash(): Page {
@@ -73,6 +73,8 @@ type AppState = {
   recentsSeenAt: number; // missed calls newer than this are "unseen" (badge on the Recents tab)
   markRecentsSeen: () => void;
   setPage: (p: Page) => void;
+  callDetail: { number: string; name?: string } | null; // the number whose call history the "calldetail" page shows
+  openCallDetail: (number: string, name?: string) => void;
   setUser: (u: User | null) => void;
   loadMe: () => Promise<void>;
   loadProfiles: () => Promise<Profile[]>;
@@ -136,6 +138,11 @@ export const useApp = create<AppState>((set, get) => ({
   setPage: (page) => {
     set({ page });
     if (location.hash !== `#${page}`) location.hash = page; // adds a history entry → back button works
+  },
+  callDetail: null,
+  openCallDetail: (number, name) => {
+    set({ callDetail: { number, name } });
+    get().setPage("calldetail");
   },
   setUser: (user) => set({ user }),
 

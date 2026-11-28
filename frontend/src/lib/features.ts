@@ -7,6 +7,7 @@ import { type FeatureButton, type FeatureDraft, type Placeholder, fillTemplate, 
 import { haptic } from "./haptics";
 import { t } from "./i18n";
 import { toast } from "./toast";
+import { useApp } from "../store";
 
 type Body = FeatureDraft & { position?: number };
 type Store = {
@@ -106,3 +107,9 @@ export async function runFeature(b: FeatureButton, values: Partial<Record<Placeh
     return false;
   }
 }
+
+// Feature buttons are per user: forget them on logout / user switch. (Subscribing here rather than calling reset()
+// from the store avoids a store <-> toast import cycle.)
+useApp.subscribe((s, prev) => {
+  if (s.user?.id !== prev.user?.id) useFeatures.getState().reset();
+});

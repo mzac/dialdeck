@@ -41,5 +41,16 @@
   "history.stats.week": "Week of {date}: {calls} calls, {minutes} min",
   "history.stats.empty": "No calls in this period.",
   "history.stats.error": "Couldn't load the stats.",
-  "history.stats.export": "Export CSV"
+  "history.stats.export": "Export CSV",
+  "history.recents.stats": "Stats",
+  "history.recents.details": "Details",
+  "history.contact.viewAll": "View all",
+  "history.prefs.title": "Call history",
+  "history.prefs.retention": "Keep call history",
+  "history.prefs.forever": "Forever",
+  "history.prefs.days": "{n} days",
+  "history.prefs.retentionHelp": "Older calls are deleted automatically, once a day.",
+  "history.prefs.digest": "Missed-call summary",
+  "history.prefs.digestHelp": "When you miss several calls with no device online, send one notification instead of one per call.",
+  "history.prefs.error": "Couldn't save the setting."
 }

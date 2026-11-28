@@ -16,6 +16,7 @@ from . import (
     models_contacts,
     models_contactflags,
     models_directory,
+    models_features,
     models_paging,
     models_reminders,
     models_speeddial,
@@ -41,6 +42,7 @@ from .api import (
     dialrules,
     contacts,
     favorites,
+    features,
     history,
     phone,
     policy,
@@ -55,7 +57,7 @@ from .api import (
     users,
     voicemail,
 )
-from . import carddav, ldapdir
+from . import carddav, historyjobs, ldapdir
 from . import settings as app_settings
 from . import logbuffer
 from .api import logs as logs_api
@@ -130,6 +132,7 @@ async def lifespan(app: FastAPI):
         log.warning("another DialDeck holds the data-directory lock: two instances on one /data corrupt it")
     await ensure_admin()
     await history.close_stale()
+    historyjobs.start()
     if config.ASTERISK_ENABLED:
         from .push import notify_incoming
 
@@ -150,6 +153,7 @@ async def lifespan(app: FastAPI):
                 await t
             except asyncio.CancelledError:
                 pass
+    await historyjobs.stop()
     if config.ASTERISK_ENABLED:
         await asterisk.stop()
     backup.release_app_lock()
@@ -170,6 +174,8 @@ app.include_router(devices.router)
 app.include_router(favorites.router)
 app.include_router(contacts.router)
 app.include_router(history.router)
+app.include_router(history.prefs_router)
+app.include_router(features.router)
 app.include_router(dialrules.router)
 app.include_router(dialrules.admin_router)
 app.include_router(voicemail.router)

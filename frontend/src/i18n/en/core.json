@@ -22,8 +22,6 @@
   "call.hideKeypad": "Hide",
   "call.addCall": "Add call",
   "call.transfer": "Transfer",
-  "call.saveAsContact": "Save as contact",
-  "call.addToContacts": "Add to contacts",
   "call.ended": "Call ended",
   "call.calling": "Calling…",
   "call.ringing": "Ringing…",

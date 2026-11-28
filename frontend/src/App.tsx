@@ -3,6 +3,7 @@ import { SearchSheetHost } from "./components/SearchSheet";
 import Provision, { provisionToken } from "./pages/Provision";
 import { ContactSheetHost } from "./components/ContactSheet";
 import Toaster from "./components/Toaster";
+import PostCallSheet from "./components/PostCallSheet";
 import { useContacts } from "./lib/contactsStore";
 import IncomingCall from "./components/IncomingCall";
 import IntercomBanner from "./components/IntercomBanner";
@@ -31,6 +32,8 @@ const Users = lazy(() => import("./pages/Users"));
 const AdminSettings = lazy(() => import("./pages/AdminSettings"));
 const AdminDirectory = lazy(() => import("./pages/AdminDirectory"));
 const Logs = lazy(() => import("./pages/Logs"));
+const FeatureButtons = lazy(() => import("./pages/FeatureButtons"));
+const CallDetail = lazy(() => import("./pages/CallDetail"));
 import { loadRingtones } from "./lib/ringtones";
 import { takeDialParam } from "./lib/dialParam";
 import { useApp } from "./store";
@@ -156,6 +159,8 @@ export default function App() {
   // Session expired: sign out now, or after the current call (the media socket outlives the login cookie).
   const authLost = useApp((s) => s.authLost);
   const dropSession = useApp((s) => s.dropSession);
+  const callDetail = useApp((s) => s.callDetail);
+  const setPage = useApp((s) => s.setPage);
   useEffect(() => {
     if (authLost && !inCall) dropSession();
   }, [authLost, inCall, dropSession]);
@@ -199,6 +204,9 @@ export default function App() {
       {page === "directory" && (user.role === "admin" ? <AdminDirectory /> : <PhonePage />)}
       {page === "adminsettings" && (user.role === "admin" ? <AdminSettings /> : <PhonePage />)}
       {page === "logs" && (user.role === "admin" ? <Logs /> : <PhonePage />)}
+      {page === "features" && <FeatureButtons />}
+      {page === "calldetail" &&
+        (callDetail ? <CallDetail number={callDetail.number} name={callDetail.name} onBack={() => setPage("recents")} /> : <Recents />)}
       {page === "status" && <StatusPage />}
       {page === "diag" && <Diagnostics />}
       </Suspense>
@@ -207,6 +215,7 @@ export default function App() {
       <ContactSheetHost />
       <SearchSheetHost />
       <Toaster />
+      <PostCallSheet />
       {authLost && inCall && (
         <div role="status" className="fixed inset-x-4 top-3 z-50 rounded-lg bg-surface-2 px-3 py-2 text-center text-sm text-muted shadow">
           Signed out, finish your call

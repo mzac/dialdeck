@@ -1,5 +1,5 @@
 import { LineDot } from "../lib/lineColor";
-import { CheckCheck, ChevronDown, ChevronUp, Copy, MoreVertical, Pencil, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Plus, ShieldOff, Trash2, UserPlus } from "lucide-react";
+import { CheckCheck, ChevronDown, ChevronUp, Copy, MoreVertical, Pencil, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Plus, BarChart3, Info, ShieldOff, Trash2, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Favorite } from "../api";
 import FavoriteSheet from "../components/FavoriteSheet";
@@ -13,6 +13,8 @@ import { toast, undoable } from "../lib/toast";
 import { phone, usePhone } from "../phone/engine";
 import { stripPostDial } from "../phone/dtmf";
 import { useApp } from "../store";
+import StatsCard from "../components/StatsCard";
+import { useT } from "../lib/i18n";
 
 function when(ts: number) {
   const d = new Date(ts);
@@ -207,7 +209,10 @@ function RecentList() {
   const [filter, setFilter] = useState<Filter>("all");
   const seenAtMount = useRef(useApp.getState().recentsSeenAt);
   const [seenAll, setSeenAll] = useState(false);
+  const t = useT();
+  const [showStats, setShowStats] = useState(false);
   const setPage = useApp((s) => s.setPage);
+  const openCallDetail = useApp((s) => s.openCallDetail);
   const profiles = useApp((s) => s.profiles);
   const reg = usePhone((s) => s.reg);
   const showAccount = profiles.length > 1;
@@ -275,6 +280,9 @@ function RecentList() {
       <div className="mb-3 flex items-center justify-between gap-2">
         <h1 className="text-xl font-semibold">Recents</h1>
         <div className="flex items-center gap-3">
+          <button className="flex items-center gap-1 text-sm text-muted" aria-expanded={showStats} onClick={() => setShowStats((v) => !v)}>
+            <BarChart3 size={16} /> {t("history.recents.stats")}
+          </button>
           {anyUnseen && (
             <button
               className="flex items-center gap-1 text-sm text-muted"
@@ -294,6 +302,11 @@ function RecentList() {
           )}
         </div>
       </div>
+      {showStats && (
+        <div className="card mb-3 p-3">
+          <StatsCard weeks={8} />
+        </div>
+      )}
       {calls && calls.length > 0 && (
         <div className="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]" role="group" aria-label="Filter calls">
           <Chip label="All" on={filter === "all"} onClick={() => setFilter("all")} />
@@ -379,6 +392,17 @@ function RecentList() {
                     >
                       <Copy size={16} /> Copy number
                     </button>
+                    {r.remote_number && (
+                      <button
+                        className="btn-ghost"
+                        onClick={() => {
+                          setMenu(null);
+                          openCallDetail(r.remote_number, name);
+                        }}
+                      >
+                        <Info size={16} /> {t("history.recents.details")}
+                      </button>
+                    )}
                     {r.remote_number && !matchContact(r.remote_number) && (
                       <button
                         className="btn-ghost"

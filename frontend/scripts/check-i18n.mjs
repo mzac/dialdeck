@@ -27,12 +27,12 @@ const defined = new Set(Object.keys(en));
 const namespaces = new Set([...defined].map((k) => k.split(".")[0]));
 
 const used = new Map(); // key -> first file
-const KEY = /^[a-z][A-Za-z0-9]*(\.[A-Za-z0-9]+)+$/;
+const KEY = /^[a-z][A-Za-z0-9]*(\.[A-Za-z0-9_]+)+$/;
 for (const file of walk(root).filter((f) => /\.(tsx?|jsx?)$/.test(f) && !f.endsWith(".test.ts") && !f.includes("/i18n/"))) {
   const src = readFileSync(file, "utf8");
   const rel = file.slice(root.length + 1);
   for (const m of src.matchAll(/\bt(?:Rich)?\(\s*["'`]([^"'`]+)["'`]/g)) if (!used.has(m[1])) used.set(m[1], rel);
-  for (const m of src.matchAll(/["'`]([a-z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+)+)["'`]/g)) {
+  for (const m of src.matchAll(/["'`]([a-z][A-Za-z0-9]*(?:\.[A-Za-z0-9_]+)+)["'`]/g)) {
     if (KEY.test(m[1]) && namespaces.has(m[1].split(".")[0]) && !used.has(m[1])) used.set(m[1], rel);
   }
 }

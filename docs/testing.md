@@ -207,6 +207,8 @@ call history; tabs in the URL (reload and back); remaining screens.
 | | `e2e_logs` | Admin Asterisk log viewer with live stream; non-admin gets 403/404; no digest nonces in the viewer. |
 | | `e2e_ux` | Recents: date headers, filters, delete with Undo, no horizontal overflow. |
 | PWA and OS integration | `e2e_pwa` | Manifest shortcuts and share target, `?share=` prefill, tab title during ringing and calls, return bar Mute and Hang up. |
+| In-call and history | `e2e_incall` | Note and rating through the post-call sheet land on the newest history row (note, rating, MOS), the hang-up guard asks for confirmation. |
+| | `e2e_features` | Feature buttons: a dial button from the phone strip, a dtmf button during a call (digits seen in the PBX log). |
 | i18n | `e2e_i18n` | Pseudo-RTL locale: `dir="rtl"`, mirrored tab bar, keypad stays left-to-right, language persists, date formats change. Uses roles, ids and geometry, not labels. |
 | WebKit | `e2e_webkit` | Standalone Safari-engine smoke: see below. Not part of `e2e.py`. |
 
