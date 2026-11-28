@@ -1,17 +1,113 @@
-import { ChevronLeft, Phone, Plus } from "lucide-react";
+import { ChevronLeft, Copy, Phone, Plus, RefreshCw } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
-import { api, type Profile, type User } from "../api";
+import { api, type User } from "../api";
 import { useApp } from "../store";
-import { ProfileForm } from "./Profiles";
+import { ProfileForm, type ProfileEx } from "./Profiles";
+
+/** GET /api/users also returns these; api.ts doesn't declare them yet. */
+type UserRow = User & { last_login_at?: string | null; lines_total?: number | null; lines_registered?: number | null };
+
+const WORDS = [
+  "amber", "birch", "cedar", "delta", "ember", "fjord", "grove", "harbor", "iris", "jade", "kite", "lunar", "maple", "north",
+  "olive", "pearl", "quartz", "river", "stone", "tulip", "umber", "violet", "willow", "yarrow", "zephyr", "coral", "dune", "frost",
+];
+
+function tempPassword(): string {
+  const r = new Uint32Array(4);
+  crypto.getRandomValues(r);
+  return `${WORDS[r[0] % WORDS.length]}-${WORDS[r[1] % WORDS.length]}-${WORDS[r[2] % WORDS.length]}-${10 + (r[3] % 90)}`;
+}
+
+function ago(iso: string | null | undefined): string {
+  if (!iso) return "never signed in";
+  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  if (s < 86400 * 60) return `${Math.floor(s / 86400)} d ago`;
+  return new Date(iso).toLocaleDateString();
+}
+
+function ResetPanel({ u, onDone, onCancel }: { u: UserRow; onDone: () => void; onCancel: () => void }) {
+  const [pw, setPw] = useState(tempPassword);
+  const [force, setForce] = useState(true);
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState("");
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(pw);
+      setCopied(true);
+    } catch {
+      setError("Couldn't copy automatically. Select the password and copy it.");
+    }
+  }
+  async function apply() {
+    try {
+      await api.patch(`/api/users/${u.id}`, { password: pw, must_change_password: force });
+      onDone();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  return (
+    <div className="mt-3 space-y-3 rounded-lg bg-surface-2 p-3">
+      <p className="text-sm font-medium">New password for {u.username}</p>
+      <div className="flex gap-2">
+        <input className="input flex-1 font-mono" value={pw} onChange={(e) => { setPw(e.target.value); setCopied(false); }} autoCapitalize="none" spellCheck={false} />
+        <button type="button" className="btn-ghost px-3" aria-label="Generate another" onClick={() => { setPw(tempPassword()); setCopied(false); }}>
+          <RefreshCw size={16} />
+        </button>
+        <button type="button" className="btn-ghost px-3" aria-label="Copy password" onClick={copy}>
+          <Copy size={16} />
+        </button>
+      </div>
+      {copied && <p className="text-xs text-ok">Copied. Pass it to {u.username} privately.</p>}
+      <label className="flex items-center gap-3 text-sm">
+        <input type="checkbox" className="h-5 w-5 accent-[var(--accent)]" checked={force} onChange={(e) => setForce(e.target.checked)} />
+        Require password change at next sign-in
+      </label>
+      {error && <p className="text-sm text-danger">{error}</p>}
+      <div className="flex gap-2">
+        <button className="btn-primary min-h-9 px-3 text-sm" disabled={!pw} onClick={apply}>
+          Set password
+        </button>
+        <button className="btn-ghost min-h-9 px-3 text-sm" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function DeletePanel({ u, onDone, onCancel }: { u: UserRow; onDone: () => void; onCancel: () => void }) {
+  const n = u.lines_total ?? 0;
+  return (
+    <div className="mt-3 space-y-3 rounded-lg border border-danger/40 bg-danger/10 p-3">
+      <p className="text-sm">
+        Delete <b>{u.username}</b>? This also removes {n > 0 ? `their ${n} SIP account${n === 1 ? "" : "s"}` : "their SIP accounts"}, favorites and notification
+        subscriptions. It can't be undone.
+      </p>
+      <div className="flex gap-2">
+        <button className="btn-ghost min-h-9 px-3 text-sm text-danger" onClick={onDone}>
+          Delete {u.username}
+        </button>
+        <button className="btn-ghost min-h-9 px-3 text-sm" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
 
 export default function Users() {
   const { user: me, setPage } = useApp();
-  const [users, setUsers] = useState<User[]>([]);
+  const [users, setUsers] = useState<UserRow[]>([]);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState("");
   const [managing, setManaging] = useState<User | null>(null);
+  const [panel, setPanel] = useState<{ id: number; kind: "reset" | "delete" } | null>(null);
 
-  const load = () => api.get<User[]>("/api/users").then(setUsers).catch((e) => setError(e.message));
+  const load = () => api.get<UserRow[]>("/api/users").then(setUsers).catch((e) => setError(e.message));
   useEffect(() => {
     void load();
   }, []);
@@ -59,6 +155,17 @@ export default function Users() {
               {u.is_disabled && <span className="rounded-full bg-danger/15 px-2 py-0.5 text-xs text-danger">disabled</span>}
               {u.id === me?.id && <span className="text-xs text-muted">(you)</span>}
             </div>
+            <div className="mt-1 text-xs text-muted">
+              Last sign-in: {ago(u.last_login_at)}
+              {!!u.lines_total && (
+                <>
+                  {" · "}
+                  <span className={u.lines_registered === u.lines_total ? "text-ok" : "text-warn"}>
+                    {u.lines_registered}/{u.lines_total} line{u.lines_total === 1 ? "" : "s"} registered
+                  </span>
+                </>
+              )}
+            </div>
             <div className="mt-3 flex flex-wrap gap-2">
               <button className="btn-ghost min-h-9 px-3 text-sm" onClick={() => setManaging(u)}>
                 <Phone size={14} /> SIP accounts
@@ -76,24 +183,39 @@ export default function Users() {
                 </button>
                 <button
                   className="btn-ghost min-h-9 px-3 text-sm"
-                  onClick={() => {
-                    const pw = prompt(`New password for ${u.username}:`);
-                    if (!pw) return;
-                    const force = confirm(`Ask ${u.username} to choose their own password at next sign-in?`);
-                    void act(() => api.patch(`/api/users/${u.id}`, { password: pw, must_change_password: force }));
-                  }}
+                  onClick={() => setPanel(panel?.id === u.id && panel.kind === "reset" ? null : { id: u.id, kind: "reset" })}
                 >
                   Reset password
                 </button>
                 <button
                   className="btn-ghost min-h-9 px-3 text-sm text-danger"
-                  onClick={() => confirm(`Delete ${u.username} and their SIP accounts?`) && act(() => api.del(`/api/users/${u.id}`))}
+                  onClick={() => setPanel(panel?.id === u.id && panel.kind === "delete" ? null : { id: u.id, kind: "delete" })}
                 >
                   Delete
                 </button>
               </>
             )}
             </div>
+            {panel?.id === u.id && panel.kind === "reset" && (
+              <ResetPanel
+                u={u}
+                onCancel={() => setPanel(null)}
+                onDone={() => {
+                  setPanel(null);
+                  void load();
+                }}
+              />
+            )}
+            {panel?.id === u.id && panel.kind === "delete" && (
+              <DeletePanel
+                u={u}
+                onCancel={() => setPanel(null)}
+                onDone={() => {
+                  setPanel(null);
+                  void act(() => api.del(`/api/users/${u.id}`));
+                }}
+              />
+            )}
           </li>
         ))}
       </ul>
@@ -148,11 +270,11 @@ function AddUser({ onDone }: { onDone: () => void }) {
 /** Admin view of one user's SIP accounts. Passwords are never shown, only "set". */
 function UserSipAccounts({ user, onBack }: { user: User; onBack: () => void }) {
   const base = `/api/users/${user.id}/profiles`;
-  const [profiles, setProfiles] = useState<Profile[]>([]);
-  const [editing, setEditing] = useState<Profile | "new" | null>(null);
+  const [profiles, setProfiles] = useState<ProfileEx[]>([]);
+  const [editing, setEditing] = useState<ProfileEx | "new" | null>(null);
   const { user: me, loadProfiles } = useApp();
 
-  const load = () => api.get<Profile[]>(base).then(setProfiles).catch(() => {});
+  const load = () => api.get<ProfileEx[]>(base).then(setProfiles).catch(() => {});
   useEffect(() => {
     void load();
   }, [base]);
@@ -162,6 +284,7 @@ function UserSipAccounts({ user, onBack }: { user: User; onBack: () => void }) {
       <ProfileForm
         base={base}
         profile={editing === "new" ? null : editing}
+        focusPassword={editing !== "new" && !!editing.needs_password}
         onClose={async () => {
           setEditing(null);
           await load();
@@ -191,11 +314,12 @@ function UserSipAccounts({ user, onBack }: { user: User; onBack: () => void }) {
                 {p.label} {p.is_default && <span className="text-xs font-normal text-muted">· default</span>}
                 {!p.is_enabled && <span className="text-xs font-normal text-danger"> · disabled</span>}
               </div>
+              {p.needs_password && <div className="text-xs font-medium text-danger">Re-enter password</div>}
               <div className="truncate text-sm text-muted">
                 {p.username}@{p.domain || p.server_host}
               </div>
             </div>
-            <button className="btn-ghost min-h-9 px-3 text-sm" onClick={() => setEditing(p)}>
+            <button className={`min-h-9 px-3 text-sm ${p.needs_password ? "btn-primary" : "btn-ghost"}`} onClick={() => setEditing(p)}>
               Edit
             </button>
           </li>

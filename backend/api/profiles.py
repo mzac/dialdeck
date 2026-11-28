@@ -8,7 +8,7 @@ from ..asterisk.render import BROWSER_DOMAIN, endpoint_names
 from ..database import get_db
 from ..deps import current_user, require_admin
 from ..models import SipProfile, User
-from ..profiles import sync_asterisk, to_out, web_password
+from ..profiles import registration, sync_asterisk, to_out, web_password
 from ..schemas import ProfileCreate, ProfileOut, ProfileUpdate
 
 router = APIRouter(prefix="/api/profiles", tags=["profiles"])
@@ -99,6 +99,11 @@ async def delete_profile(profile_id: int, user: User = Depends(current_user), db
     await _delete(await _own(profile_id, user, db), user, db)
 
 
+@router.get("/{profile_id}/registration")
+async def get_registration(profile_id: int, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    return await registration(await _own(profile_id, user, db))
+
+
 @router.get("/{profile_id}/webrtc")
 async def webrtc_session(profile_id: int, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     """What the browser needs to register its WebRTC leg. Never the upstream SIP password."""
@@ -159,6 +164,14 @@ async def admin_update(
     p = await _own(profile_id, owner, db)
     _apply(p, body)
     return await _save(p, owner, db)
+
+
+@admin_router.get("/{profile_id}/registration")
+async def admin_registration(
+    user_id: int, profile_id: int, _: User = Depends(require_admin), db: AsyncSession = Depends(get_db)
+):
+    owner = await _target(user_id, db)
+    return await registration(await _own(profile_id, owner, db))
 
 
 @admin_router.delete("/{profile_id}", status_code=204)

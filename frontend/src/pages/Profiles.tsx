@@ -1,5 +1,5 @@
-import { ChevronDown, ChevronLeft, Plus, Star } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronLeft, Eye, EyeOff, Link2, Loader2, Plus, Star } from "lucide-react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api, type Codec, type Profile } from "../api";
 import { useApp } from "../store";
 
@@ -9,6 +9,12 @@ const CODECS: { id: Codec; label: string }[] = [
   { id: "g722", label: "G.722 (HD voice)" },
   { id: "opus", label: "Opus (only if your PBX supports it)" },
 ];
+
+/** The API also reports needs_password (saved password can't be decrypted); api.ts doesn't know it yet. */
+export type ProfileEx = Profile & { needs_password?: boolean };
+
+type Registration = { upstream: string; detail?: string };
+type Phase = "form" | "verifying" | "ok" | "rejected" | "unreachable" | "unknown";
 
 function upstreamLabel(s: string | undefined) {
   if (!s) return { text: "Unknown", cls: "bg-surface-2 text-muted" };
@@ -20,7 +26,7 @@ function upstreamLabel(s: string | undefined) {
 
 export default function Profiles() {
   const { profiles, status, activeProfileId, setActiveProfile, loadProfiles, loadStatus } = useApp();
-  const [editing, setEditing] = useState<Profile | "new" | null>(() => {
+  const [editing, setEditing] = useState<ProfileEx | "new" | null>(() => {
     if (!useApp.getState().openNewProfile) return null;
     useApp.setState({ openNewProfile: false });
     return "new";
@@ -30,6 +36,7 @@ export default function Profiles() {
     return (
       <ProfileForm
         profile={editing === "new" ? null : editing}
+        focusPassword={editing !== "new" && !!editing.needs_password}
         onClose={async () => {
           setEditing(null);
           await loadProfiles();
@@ -53,8 +60,10 @@ export default function Profiles() {
         </p>
       )}
       <ul className="space-y-3">
-        {profiles.map((p) => {
-          const st = upstreamLabel(status?.profiles.find((s) => s.id === p.id)?.upstream);
+        {(profiles as ProfileEx[]).map((p) => {
+          const st = p.needs_password
+            ? { text: "Re-enter password", cls: "bg-danger/15 text-danger" }
+            : upstreamLabel(status?.profiles.find((s) => s.id === p.id)?.upstream);
           const active = p.id === activeProfileId;
           return (
             <li key={p.id} className={`card p-4 ${active ? "border-accent" : ""}`}>
@@ -68,6 +77,9 @@ export default function Profiles() {
                     {p.username}@{p.domain || p.server_host}
                   </div>
                   <span className={`mt-2 inline-block rounded-full px-2 py-0.5 text-xs font-medium ${st.cls}`}>{st.text}</span>
+                  {p.needs_password && (
+                    <p className="mt-2 text-xs text-danger">The saved password can't be read (the server key changed). Edit the account and enter it again.</p>
+                  )}
                 </div>
                 <div className="flex shrink-0 flex-col gap-2">
                   <button className="btn-ghost min-h-9 px-3 text-sm" onClick={() => setEditing(p)}>
@@ -84,7 +96,39 @@ export default function Profiles() {
           );
         })}
       </ul>
+      <ClickToCall />
     </div>
+  );
+}
+
+function ClickToCall() {
+  const [done, setDone] = useState("");
+  const canRegister = typeof navigator.registerProtocolHandler === "function";
+  const link = `${window.location.origin}/?dial=NUMBER`;
+  function register() {
+    try {
+      navigator.registerProtocolHandler("tel", `${window.location.origin}/?dial=%s`);
+      setDone("Requested. Your browser may ask you to allow it.");
+    } catch (e) {
+      setDone(`Your browser refused: ${(e as Error).message}`);
+    }
+  }
+  return (
+    <section className="card mt-6 space-y-2 p-4 text-sm">
+      <div className="flex items-center gap-2 font-semibold">
+        <Link2 size={16} className="text-accent" /> Click-to-call link
+      </div>
+      <p className="text-muted">
+        Link to <code className="break-all rounded bg-surface-2 px-1">{link}</code> from any web page to open DialDeck ready to call. Installed as an app, it also
+        handles tel: and sip: links.
+      </p>
+      {canRegister && (
+        <button type="button" className="btn-ghost min-h-9 px-3 text-sm" onClick={register}>
+          Use DialDeck for tel: links in this browser
+        </button>
+      )}
+      {done && <p className="text-xs text-muted">{done}</p>}
+    </section>
   );
 }
 
@@ -110,15 +154,30 @@ export function ProfileForm({
   profile,
   onClose,
   base = "/api/profiles",
+  focusPassword = false,
 }: {
-  profile: Profile | null;
+  profile: ProfileEx | null;
   onClose: () => void;
+  focusPassword?: boolean;
   base?: string; // admins editing someone else's accounts use /api/users/{id}/profiles
 }) {
   const [f, setF] = useState<FormState>(profile ? { ...profile, password: "" } : EMPTY);
   const [advanced, setAdvanced] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState<Phase>("form");
+  const [savedId, setSavedId] = useState<number | null>(profile?.id ?? null);
+  const [hasPassword, setHasPassword] = useState(!!profile?.has_password && !profile?.needs_password);
+  const [showPw, setShowPw] = useState(false);
+  const pwRef = useRef<HTMLInputElement>(null);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    if (focusPassword) pwRef.current?.focus();
+    return () => {
+      alive.current = false;
+    };
+  }, [focusPassword]);
   const up = <K extends keyof FormState>(k: K, v: FormState[K]) => setF((s) => ({ ...s, [k]: v }));
 
   async function save(e: FormEvent) {
@@ -127,11 +186,16 @@ export function ProfileForm({
     setError("");
     try {
       const body = { ...f, label: f.label || f.username };
-      const res = profile
-        ? await api.put<Profile & { apply_error: string }>(`${base}/${profile.id}`, body)
-        : await api.post<Profile & { apply_error: string }>(base, body);
+      const res =
+        savedId !== null
+          ? await api.put<Profile & { apply_error: string }>(`${base}/${savedId}`, body)
+          : await api.post<Profile & { apply_error: string }>(base, body);
+      setSavedId(res.id);
+      setHasPassword(true);
+      setF((s) => ({ ...s, password: "" }));
       if (res.apply_error) setError(`Saved, but the phone server couldn't apply it: ${res.apply_error}`);
-      else onClose();
+      else if (!f.is_enabled) onClose();
+      else void verify(res.id);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -139,10 +203,88 @@ export function ProfileForm({
     }
   }
 
+  /** Poll the upstream registration for up to ~15 s after a save. */
+  async function verify(id: number) {
+    setPhase("verifying");
+    let last: Registration = { upstream: "Unknown" };
+    for (let i = 0; i < 15; i++) {
+      await new Promise((r) => setTimeout(r, i === 0 ? 700 : 1000));
+      if (!alive.current) return;
+      try {
+        last = await api.get<Registration>(`${base}/${id}/registration`);
+      } catch {
+        continue;
+      }
+      if (last.upstream === "Registered") {
+        setPhase("ok");
+        window.setTimeout(() => alive.current && onClose(), 1200);
+        return;
+      }
+      if (last.upstream === "Rejected") {
+        setPhase("rejected");
+        return;
+      }
+      if (last.detail === "disabled" || last.upstream === "Not configured") {
+        onClose(); // nothing to verify against (phone server off, or account disabled)
+        return;
+      }
+    }
+    setPhase(last.upstream === "Unknown" ? "unknown" : "unreachable");
+  }
+
   async function remove() {
     if (!profile || !confirm(`Delete "${profile.label}"?`)) return;
     await api.del(`${base}/${profile.id}`);
     onClose();
+  }
+
+  if (phase !== "form") {
+    const hostPort = `${f.server_host}:${f.server_port}`;
+    return (
+      <div className="mx-auto max-w-2xl space-y-4 p-4 pb-10" role="status">
+        <h1 className="text-xl font-semibold">{profile ? "Edit account" : "Add account"}</h1>
+        <div className="card space-y-3 p-6 text-center">
+          {phase === "verifying" && (
+            <>
+              <Loader2 className="mx-auto animate-spin text-accent" size={32} />
+              <p className="font-medium">Registering with your PBX…</p>
+              <p className="text-sm text-muted">
+                Trying {f.username}@{hostPort}. This can take a few seconds.
+              </p>
+            </>
+          )}
+          {phase === "ok" && (
+            <>
+              <CheckCircle2 className="mx-auto text-ok" size={32} />
+              <p className="font-medium text-ok">Connected to your PBX ✓</p>
+            </>
+          )}
+          {(phase === "rejected" || phase === "unreachable" || phase === "unknown") && (
+            <>
+              <AlertTriangle className="mx-auto text-danger" size={32} />
+              <p className="font-medium text-danger">
+                {phase === "rejected" && "Your PBX refused the username or password"}
+                {phase === "unreachable" && `Can't reach the PBX at ${hostPort}`}
+                {phase === "unknown" && "Saved, but the phone server didn't report a result"}
+              </p>
+              <p className="text-sm text-muted">
+                {phase === "rejected" && "Check the username (and auth username under Advanced) and the password, then save again."}
+                {phase === "unreachable" && "Check the server address, port and transport, and that the PBX allows this host's IP."}
+                {phase === "unknown" && "The phone server may still be starting. Check the account status on the previous screen in a moment."}
+              </p>
+              <div className="flex justify-center gap-3 pt-2">
+                <button type="button" className="btn-primary" onClick={() => setPhase("form")}>
+                  Edit again
+                </button>
+                <button type="button" className="btn-ghost" onClick={onClose}>
+                  Close anyway
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -182,16 +324,36 @@ export function ProfileForm({
             placeholder="1001"
           />
         </Field>
-        <Field label="Password" hint={profile?.has_password ? "A password is saved. Leave blank to keep it." : undefined}>
-          <input
-            className="input"
-            type="password"
-            autoComplete="new-password"
-            required={!profile?.has_password}
-            value={f.password}
-            onChange={(e) => up("password", e.target.value)}
-            placeholder={profile?.has_password ? "••••••••" : ""}
-          />
+        <Field
+          label="Password"
+          hint={
+            profile?.needs_password && !hasPassword
+              ? "The saved password can't be read any more. Enter it again."
+              : hasPassword
+                ? "A password is saved. Leave blank to keep it."
+                : undefined
+          }
+        >
+          <div className="relative">
+            <input
+              ref={pwRef}
+              className="input pr-12"
+              type={showPw ? "text" : "password"}
+              autoComplete="new-password"
+              required={!hasPassword}
+              value={f.password}
+              onChange={(e) => up("password", e.target.value)}
+              placeholder={hasPassword ? "••••••••" : ""}
+            />
+            <button
+              type="button"
+              className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-muted"
+              aria-label={showPw ? "Hide password" : "Show password"}
+              onClick={() => setShowPw(!showPw)}
+            >
+              {showPw ? <EyeOff size={18} /> : <Eye size={18} />}
+            </button>
+          </div>
         </Field>
         <Field label="Display name" hint="Shown to people you call, if your PBX allows it">
           <input className="input" value={f.display_name} onChange={(e) => up("display_name", e.target.value)} placeholder="Alice Smith" />

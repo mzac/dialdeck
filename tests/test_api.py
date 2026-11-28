@@ -239,3 +239,40 @@ async def test_favorites_are_private_and_validated(make_user):
     r = await alice.put(f"/api/favorites/{fid}", json={"name": "Mom", "number": "600"})
     assert r.json() == {"id": fid, "name": "Mom", "number": "600"}
     assert (await alice.delete(f"/api/favorites/{fid}")).status_code == 204
+
+
+async def test_registration_endpoint_is_private_and_secret_free(make_user, admin):
+    alice = await make_user("alice")
+    bob = await make_user("bob")
+    pid = (await alice.post("/api/profiles", json=PROFILE)).json()["id"]
+    r = await alice.get(f"/api/profiles/{pid}/registration")
+    assert r.status_code == 200 and "upstream" in r.json()
+    assert (await bob.get(f"/api/profiles/{pid}/registration")).status_code == 404
+    uid = next(u["id"] for u in (await admin.get("/api/users")).json() if u["username"] == "alice")
+    ra = await admin.get(f"/api/users/{uid}/profiles/{pid}/registration")
+    assert ra.status_code == 200
+    assert (await alice.get(f"/api/users/{uid}/profiles/{pid}/registration")).status_code in (401, 403)
+    for body in (r.text, ra.text, (await admin.get("/api/users")).text):
+        assert PROFILE["password"] not in body
+
+
+async def test_needs_password_flag(make_user):
+    alice = await make_user("alice")
+    r = await alice.post("/api/profiles", json=PROFILE)
+    pid = r.json()["id"]
+    assert r.json()["needs_password"] is False
+    db = sqlite3.connect(str(_db_path()))
+    db.execute("update sip_profiles set secret_ciphertext='garbage' where id=?", (pid,))
+    db.commit()
+    db.close()
+    got = (await alice.get(f"/api/profiles/{pid}")).json()
+    assert got["needs_password"] is True and got["has_password"] is True
+    saved = await alice.put(f"/api/profiles/{pid}", json={**PROFILE, "password": "newpass1"})
+    assert saved.json()["needs_password"] is False
+
+
+async def test_users_list_has_last_login_and_lines(admin, make_user):
+    await make_user("alice")
+    users = {u["username"]: u for u in (await admin.get("/api/users")).json()}
+    assert users["alice"]["last_login_at"] is not None
+    assert users["alice"]["lines_registered"] == 0 and users["alice"]["lines_total"] == 0

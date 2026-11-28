@@ -6,7 +6,8 @@ from ..auth import hash_password
 from ..database import get_db
 from ..deps import require_admin
 from ..models import Favorite, PushSubscription, SipProfile, User
-from ..profiles import sync_asterisk
+from ..asterisk.render import endpoint_names
+from ..profiles import sync_asterisk, upstream_states
 from ..schemas import UserCreate, UserOut, UserUpdate
 
 router = APIRouter(prefix="/api/users", tags=["users"])
@@ -18,7 +19,17 @@ async def _active_admins(db: AsyncSession) -> int:
 
 @router.get("", response_model=list[UserOut])
 async def list_users(_: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
-    return (await db.scalars(select(User).order_by(User.username))).all()
+    users = (await db.scalars(select(User).order_by(User.username))).all()
+    profiles = (await db.scalars(select(SipProfile).where(SipProfile.is_enabled.is_(True)))).all()
+    states = await upstream_states()  # one AMI round trip for everyone
+    out = []
+    for u in users:
+        mine = [p for p in profiles if p.owner_id == u.id]
+        o = UserOut.model_validate(u)
+        o.lines_total = len(mine)
+        o.lines_registered = sum(1 for p in mine if states.get(endpoint_names(p.id)["up"]) == "Registered")
+        out.append(o)
+    return out
 
 
 @router.post("", response_model=UserOut, status_code=201)

@@ -2,6 +2,7 @@
 
 import ipaddress
 import re
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
@@ -54,6 +55,9 @@ class UserOut(BaseModel):
     role: str
     is_disabled: bool
     must_change_password: bool
+    last_login_at: datetime | None = None
+    lines_total: int | None = None  # only set by GET /api/users
+    lines_registered: int | None = None
 
     model_config = {"from_attributes": True}
 
@@ -172,3 +176,4 @@ class ProfileOut(BaseModel):
     codecs: list[str]
     expiry: int
     has_password: bool
+    needs_password: bool = False  # saved password can't be decrypted (SECRET_KEY changed): re-enter it

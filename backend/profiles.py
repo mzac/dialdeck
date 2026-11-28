@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import config, crypto
 from .asterisk.manager import asterisk
-from .asterisk.render import ProfileConf
+from .asterisk.render import ProfileConf, endpoint_names
 from .models import SipProfile, User
 from .schemas import ProfileOut
 
@@ -23,6 +23,34 @@ def web_password(profile_id: int, rotate: bool = False) -> str:
     if rotate or profile_id not in _web_passwords:
         _web_passwords[profile_id] = secrets.token_urlsafe(24)
     return _web_passwords[profile_id]
+
+
+def _decryptable(p: SipProfile) -> bool:
+    try:
+        crypto.decrypt(p.secret_ciphertext)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+async def upstream_states() -> dict:
+    """Upstream registration states by endpoint name, or {} when Asterisk is off/down."""
+    if not config.ASTERISK_ENABLED:
+        return {}
+    return (await asterisk.status())["upstream"]
+
+
+async def registration(p: SipProfile) -> dict:
+    """Upstream registration state for one profile. Never includes secrets."""
+    if not config.ASTERISK_ENABLED:
+        return {"upstream": "Unknown", "detail": "disabled"}
+    if not p.is_enabled:
+        return {"upstream": "Not configured", "detail": "This account is disabled"}
+    if not _decryptable(p):
+        return {"upstream": "Not configured", "detail": "needs_password"}
+    st = await asterisk.status()
+    state = st["upstream"].get(endpoint_names(p.id)["up"], "Unknown")
+    return {"upstream": state, "detail": "" if st["asterisk"] == "up" else f"asterisk {st['asterisk']}"}
 
 
 def to_out(p: SipProfile) -> ProfileOut:
@@ -42,6 +70,7 @@ def to_out(p: SipProfile) -> ProfileOut:
         codecs=[c for c in p.codecs.split(",") if c],
         expiry=p.expiry,
         has_password=bool(p.secret_ciphertext),
+        needs_password=bool(p.secret_ciphertext) and not _decryptable(p),
     )
 
 
