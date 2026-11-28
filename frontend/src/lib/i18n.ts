@@ -20,8 +20,11 @@ import dialer from "../i18n/en/dialer.json";
 import directory from "../i18n/en/directory.json";
 import incoming from "../i18n/en/incoming.json";
 import intercom from "../i18n/en/intercom.json";
+import paging from "../i18n/en/paging.json";
 
-export type MessageKey = keyof typeof core | keyof typeof dialer | keyof typeof directory | keyof typeof incoming | keyof typeof intercom;
+export type MessageKey = keyof typeof core | keyof typeof dialer | keyof typeof directory | keyof typeof incoming | keyof typeof intercom | keyof typeof paging;
+
+
 
 
 

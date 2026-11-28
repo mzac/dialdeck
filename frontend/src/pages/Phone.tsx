@@ -11,6 +11,7 @@ import Dialpad from "../components/Dialpad";
 import DesktopPane from "../components/DesktopPane";
 import FirstRunChecklist from "../components/FirstRunChecklist";
 import FavoritesStrip, { FavoriteStar } from "../components/FavoritesStrip";
+import PageButtonsStrip from "../components/PageButtonsStrip";
 import { canCallNow, dialVoicemail, DIAG_CODE, lastDialled, pressCall, setDialGate, upstreamState, useDialer } from "../lib/dialer";
 import { sanitizePostDial, splitPostDial } from "../phone/dtmf";
 import { useMicCheck } from "../lib/mic";
@@ -350,6 +351,7 @@ function Dialer() {
 
       <FirstRunChecklist />
       <FavoritesStrip />
+      <PageButtonsStrip />
 
       <div className="flex min-h-[10.5rem] flex-1 flex-col justify-center">
         <div className="relative flex min-h-[4.5rem] items-center justify-center">
