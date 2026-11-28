@@ -59,7 +59,7 @@ export default function Dialpad({ onKey, dark = false }: { onKey: (k: string) =>
   };
 
   return (
-    <div className="mx-auto grid w-full max-w-[19rem] grid-cols-3 gap-x-6 gap-y-3 select-none">
+    <div dir="ltr" className="mx-auto grid w-full max-w-[19rem] grid-cols-3 gap-x-6 gap-y-3 select-none">
       {KEYS.map(([k, letters]) => (
         <button
           key={k}

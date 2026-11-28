@@ -3,6 +3,7 @@ import { api, type User } from "../api";
 import Logo from "../components/Logo";
 import { useApp } from "../store";
 import Provision, { provisionToken } from "./Provision";
+import { tRich, useT } from "../lib/i18n";
 
 export default function Login() {
   const [token, setToken] = useState(provisionToken());
@@ -15,6 +16,7 @@ export default function Login() {
 }
 
 function LoginForm() {
+  const t = useT();
   const setUser = useApp((s) => s.setUser);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -73,14 +75,14 @@ function LoginForm() {
         {oidc && (
           <>
             <a href="/api/auth/oidc/start" className="btn-primary block w-full text-center">
-              Sign in with {oidc.label}
+              {t("login.signInWith", { label: oidc.label })}
             </a>
-            <p className="text-center text-xs text-muted">or use a DialDeck account</p>
+            <p className="text-center text-xs text-muted">{t("login.orUseAccount")}</p>
           </>
         )}
         {hint && (
           <div className="rounded-xl border border-accent/40 bg-accent/10 p-3 text-sm">
-            First run: sign in as <b>{hint.username}</b> / <b>{hint.password}</b>, then choose a new password.
+            {tRich("login.firstRun", { user: <b>{hint.username}</b>, pass: <b>{hint.password}</b> })}
             <button
               type="button"
               className="mt-2 block font-medium text-accent"
@@ -89,13 +91,13 @@ function LoginForm() {
                 setPassword(hint.password);
               }}
             >
-              Fill in for me
+              {t("login.fillIn")}
             </button>
           </div>
         )}
         <div>
           <label className="label" htmlFor="username">
-            Username
+            {t("login.username")}
           </label>
           <input
             id="username"
@@ -110,7 +112,7 @@ function LoginForm() {
         </div>
         <div>
           <label className="label" htmlFor="password">
-            Password
+            {t("login.password")}
           </label>
           <input
             id="password"
@@ -125,7 +127,7 @@ function LoginForm() {
         {needTotp && (
           <div>
             <label className="label" htmlFor="totp">
-              6-digit code from your authenticator app
+              {t("login.totp")}
             </label>
             <input
               id="totp"
@@ -143,7 +145,7 @@ function LoginForm() {
         )}
         {error && <p className="text-sm text-danger">{error}</p>}
         <button className="btn-primary w-full" disabled={busy}>
-          {busy ? "Signing in…" : "Sign in"}
+          {busy ? t("login.signingIn") : t("login.signIn")}
         </button>
       </form>
     </div>

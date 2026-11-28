@@ -16,6 +16,7 @@ import { useMicCheck } from "../lib/mic";
 import { canVideo } from "../lib/videoDevices";
 import { cleanNumber, phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
+import { useT } from "../lib/i18n";
 
 export { DIAG_CODE };
 
@@ -39,6 +40,7 @@ function Banner({ tone = "danger", children }: { tone?: "danger" | "warn"; child
 }
 
 function Dialer() {
+  const t = useT();
   const { profiles, activeProfileId, setPage, status } = useApp();
   const { reg, regError } = usePhone();
   const videoLine = usePhone((s) => activeProfileId !== null && !!s.videoByProfile[activeProfileId]) && canVideo();
@@ -83,8 +85,8 @@ function Dialer() {
       <div className="flex h-full flex-col items-center justify-center gap-4 p-6 text-center">
         <Phone size={48} className="text-muted" />
         <div>
-          <h2 className="text-lg font-semibold">Add your SIP account</h2>
-          <p className="mt-1 text-sm text-muted">Enter the extension or provider account you want this phone to use.</p>
+          <h2 className="text-lg font-semibold">{t("dialer.addAccountTitle")}</h2>
+          <p className="mt-1 text-sm text-muted">{t("dialer.addAccountBody")}</p>
         </div>
         <button
           className="btn-primary"
@@ -125,7 +127,7 @@ function Dialer() {
       {usable.length > 1 && (
         <LineChip />
       )}
-        <VoicemailButton profileId={activeProfileId} className="ml-auto shrink-0" />
+        <VoicemailButton profileId={activeProfileId} className="ms-auto shrink-0" />
       </div>
 
       {regError && <p className="mb-2 rounded-xl bg-danger/10 px-3 py-2 text-center text-sm text-danger">{regError}</p>}
@@ -134,12 +136,12 @@ function Dialer() {
         <Banner tone="warn">
           <span>
             {mic.status === "insecure"
-              ? "Needs HTTPS: the microphone only works on secure pages"
-              : "Microphone blocked: allow it in your browser settings"}
+              ? t("dialer.needsHttps")
+              : t("dialer.micBlocked")}
           </span>
           {mic.status === "blocked" && (
             <button className="font-semibold underline" onClick={() => void mic.allow()}>
-              Allow
+              {t("common.allow")}
             </button>
           )}
           {mic.error && <span className="basis-full text-xs">{mic.error}</span>}
@@ -148,13 +150,13 @@ function Dialer() {
 
       {reg === "registered" && upstream === "rejected" && (
         <Banner>
-          <span>PBX refused this account's password</span>
+          <span>{t("dialer.pbxRefused")}</span>
           <button className="font-semibold underline" onClick={() => setPage("profiles")}>
-            Edit account
+            {t("dialer.editAccount")}
           </button>
         </Banner>
       )}
-      {reg === "registered" && upstream === "down" && <Banner tone="warn">Not connected to your PBX</Banner>}
+      {reg === "registered" && upstream === "down" && <Banner tone="warn">{t("dialer.pbxDown")}</Banner>}
 
       <FirstRunChecklist />
       <FavoritesStrip />
@@ -162,15 +164,16 @@ function Dialer() {
       <div className="flex min-h-[10.5rem] flex-1 flex-col justify-center">
         <div className="relative flex min-h-[4.5rem] items-center justify-center">
           <input
-            aria-label="Number"
+            aria-label={t("dialer.number")}
             role="combobox"
             aria-expanded={suggestions.length > 0}
             aria-controls={SUGGESTION_LIST_ID}
             aria-autocomplete="list"
             aria-activedescendant={active >= 0 && suggestions[active] ? optionId(active) : undefined}
             type="tel"
+            dir="ltr"
             inputMode="tel"
-            placeholder="Enter a number"
+            placeholder={t("dialer.enterNumber")}
             value={number}
             onChange={(e) => setNumber(e.target.value)}
             onPaste={(e) => {
@@ -193,7 +196,7 @@ function Dialer() {
             }}
             className="w-full bg-transparent px-10 text-center text-[clamp(1.6rem,8vw,2.4rem)] font-light tracking-wide outline-none placeholder:text-muted/60 placeholder:text-xl"
           />
-          {number && number !== DIAG_CODE && <FavoriteStar number={number} className="absolute right-0" />}
+          {number && number !== DIAG_CODE && <FavoriteStar number={number} className="absolute end-0" />}
         </div>
         <DialerHint number={number} />
         <div className="mt-1 h-[6.75rem] overflow-y-auto">
@@ -206,8 +209,8 @@ function Dialer() {
       <div className="mx-auto mt-5 grid w-full max-w-[19rem] grid-cols-3 items-center gap-x-6">
         {videoLine ? (
           <button
-            aria-label="Video call"
-            title="Video call"
+            aria-label={t("dialer.videoCall")}
+            title={t("dialer.videoCall")}
             disabled={!canCall || !number || number === DIAG_CODE}
             onClick={() => {
               void gate(number).then((ok) => {
@@ -224,8 +227,8 @@ function Dialer() {
           <span />
         )}
         <button
-          aria-label="Call"
-          title={!number && lastNumber ? `Redial ${lastNumber}` : undefined}
+          aria-label={t("dialer.call")}
+          title={!number && lastNumber ? t("dialer.redial", { number: lastNumber }) : undefined}
           disabled={!canCall}
           onClick={pressCall}
           className="mx-auto flex aspect-square w-full max-w-[4.75rem] items-center justify-center rounded-full bg-ok text-white shadow-lg transition active:scale-95 disabled:opacity-40"
@@ -234,7 +237,7 @@ function Dialer() {
         </button>
         {number && (
           <button
-            aria-label="Delete"
+            aria-label={t("dialer.delete")}
             onPointerDown={delDown}
             onPointerUp={delUp}
             onPointerCancel={delUp}

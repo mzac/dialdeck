@@ -11,6 +11,7 @@ import { openAddContact, useContacts } from "../lib/contactsStore";
 import { displayName, matchContact } from "../lib/contacts";
 import { type Call, cleanNumber, phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
+import { useT } from "../lib/i18n";
 
 export function useTimer(startedAt: number | null) {
   const [now, setNow] = useState(Date.now());
@@ -58,6 +59,7 @@ export function useCallQuality(call: Call) {
 }
 
 export default function InCall({ call }: { call: Call }) {
+  const t = useT();
   const timer = useTimer(call.startedAt);
   const [pad, setPad] = useState(false);
   const [digits, setDigits] = useState("");
@@ -76,15 +78,15 @@ export default function InCall({ call }: { call: Call }) {
   const canAdd = !!call.remote && !matchContact(call.remote, contacts);
   const status =
     call.state === "ended"
-      ? call.endReason || "Call ended"
+      ? call.endReason || t("call.ended")
       : call.state === "dialing"
-        ? "Calling…"
+        ? t("call.calling")
         : call.state === "ringing"
-          ? "Ringing…"
+          ? t("call.ringing")
           : call.held
-            ? "On hold"
+            ? t("call.onHold")
             : call.remoteHeld
-              ? "On hold by them"
+              ? t("call.onHoldByThem")
               : "";
   const addCall = async () => {
     if (await phone.ensureHeld(call.id)) setAdding(true); // "Add call" holds the current call first
@@ -101,7 +103,7 @@ export default function InCall({ call }: { call: Call }) {
       <div className="relative z-10 flex h-full flex-col px-6 pt-8 pb-6">
       <div className="text-center">
         {canAdd ? (
-          <button aria-label="Save as contact" title="Add to contacts" className="max-w-full truncate text-3xl font-light" onClick={() => openAddContact({ number: call.remote, name: call.remoteName || "" })}>
+          <button aria-label={t("call.saveAsContact")} title={t("call.addToContacts")} className="max-w-full truncate text-3xl font-light" onClick={() => openAddContact({ number: call.remote, name: call.remoteName || "" })}>
             {name || call.remote}
           </button>
         ) : (
@@ -110,31 +112,31 @@ export default function InCall({ call }: { call: Call }) {
         {name && name !== call.remote && <div className="mt-1 text-white/60">{call.remote}</div>}
         {multi && call.line && (
           <div className="mt-1 text-sm text-white/50">
-            {call.direction === "in" ? "to" : "via"} {call.line}
+            {call.direction === "in" ? t("call.lineTo") : t("call.lineVia")} {call.line}
           </div>
         )}
         <div className={`mt-2 flex items-center justify-center gap-2 tabular-nums ${failed ? "text-red-300" : "text-white/70"}`}>
           {failed && <TriangleAlert size={16} />}
           {/* State changes are announced; the ticking timer is not. */}
-          <span aria-live="polite">{status}{call.state === "active" && !call.held && <span className="sr-only">Connected</span>}</span>
+          <span aria-live="polite">{status}{call.state === "active" && !call.held && <span className="sr-only">{t("call.connected")}</span>}</span>
           {call.state === "active" && <span>{call.held ? ` · ${timer}` : timer}</span>}
           {quality && (
             <span
               role="img"
-              aria-label={`Call quality: ${quality}`}
-              title={`Call quality: ${quality}`}
+              aria-label={t("call.quality", { quality })}
+              title={t("call.quality", { quality })}
               className={`h-2.5 w-2.5 rounded-full ${dot}`}
             />
           )}
         </div>
         {call.reconnecting && (
-          <div role="status" aria-label="Reconnecting" className="mx-auto mt-3 flex items-center justify-center gap-2 rounded-xl bg-amber-400/20 px-3 py-2 text-sm text-amber-200">
-            <span className="h-3 w-3 animate-spin rounded-full border-2 border-amber-200 border-t-transparent" aria-hidden="true" /> Reconnecting…
+          <div role="status" aria-label={t("call.reconnectingLabel")} className="mx-auto mt-3 flex items-center justify-center gap-2 rounded-xl bg-amber-400/20 px-3 py-2 text-sm text-amber-200">
+            <span className="h-3 w-3 animate-spin rounded-full border-2 border-amber-200 border-t-transparent" aria-hidden="true" /> {t("call.reconnecting")}
           </div>
         )}
         {call.weak && !call.reconnecting && call.state === "active" && (
-          <div role="status" aria-label="Weak connection" className="mx-auto mt-3 flex items-center justify-center gap-2 rounded-xl bg-amber-400/20 px-3 py-2 text-sm text-amber-200">
-            <TriangleAlert size={16} /> Weak connection. Audio may break up
+          <div role="status" aria-label={t("call.weakLabel")} className="mx-auto mt-3 flex items-center justify-center gap-2 rounded-xl bg-amber-400/20 px-3 py-2 text-sm text-amber-200">
+            <TriangleAlert size={16} /> {t("call.weakBody")}
           </div>
         )}
         {failed && call.endHint && <div className="mt-1 text-center text-xs text-white/60">{call.endHint}</div>}
@@ -162,19 +164,19 @@ export default function InCall({ call }: { call: Call }) {
           />
         ) : (
           <div className="grid w-full max-w-[19rem] grid-cols-3 gap-6">
-            <Ctl label={call.muted ? "Unmute" : "Mute"} active={call.muted} toggle onClick={() => phone.toggleMute()} disabled={call.state !== "active"}>
+            <Ctl label={call.muted ? t("call.unmute") : t("call.mute")} active={call.muted} toggle onClick={() => phone.toggleMute()} disabled={call.state !== "active"}>
               {call.muted ? <MicOff /> : <Mic />}
             </Ctl>
-            <Ctl label="Keypad" onClick={() => setPad(true)} disabled={call.state !== "active"}>
+            <Ctl label={t("call.keypad")} onClick={() => setPad(true)} disabled={call.state !== "active"}>
               <Grid3x3 />
             </Ctl>
-            <Ctl label={call.held ? "Resume" : "Hold"} active={call.held} prominent={call.held && liveCalls.length < 2} toggle onClick={() => void phone.toggleHold()} disabled={call.state !== "active" || merged}>
+            <Ctl label={call.held ? t("call.resume") : t("call.hold")} active={call.held} prominent={call.held && liveCalls.length < 2} toggle onClick={() => void phone.toggleHold()} disabled={call.state !== "active" || merged}>
               {call.held ? <Play /> : <Pause />}
             </Ctl>
-            <Ctl label="Add call" onClick={() => void addCall()} disabled={call.state !== "active" || liveCalls.length >= 2 || merged}>
+            <Ctl label={t("call.addCall")} onClick={() => void addCall()} disabled={call.state !== "active" || liveCalls.length >= 2 || merged}>
               <UserPlus />
             </Ctl>
-            <Ctl label="Transfer" onClick={() => setXfer(true)} disabled={call.state !== "active" || merged}>
+            <Ctl label={t("call.transfer")} onClick={() => setXfer(true)} disabled={call.state !== "active" || merged}>
               <PhoneForwarded />
             </Ctl>
           </div>
@@ -197,17 +199,17 @@ export default function InCall({ call }: { call: Call }) {
       {failed ? (
         <div className="mx-auto flex w-full max-w-xs gap-3">
           <button className="btn flex-1 bg-white/15 text-white" onClick={() => phone.dismissCall()}>
-            Close
+            {t("common.close")}
           </button>
           <button className="btn flex-1 bg-green-500 text-white" onClick={() => phone.redial()}>
-            <Phone size={18} fill="currentColor" /> {call.dropped ? "Call back" : "Call again"}
+            <Phone size={18} fill="currentColor" /> {call.dropped ? t("call.callBack") : t("call.callAgain")}
           </button>
         </div>
       ) : (
         <div className="grid grid-cols-3 items-center">
           <span className="justify-self-center">{!pad && <PopOutButton className="!bg-white/15 !text-white" />}</span>
           <button
-            aria-label="Hang up"
+            aria-label={t("call.hangUp")}
             onClick={() => {
               haptic("success");
               if (merged) liveCalls.forEach((c) => phone.hangup(c.id)); // leaves the whole conference
@@ -220,7 +222,7 @@ export default function InCall({ call }: { call: Call }) {
           </button>
           {pad && (
             <button className="mx-auto text-sm text-white/80" onClick={() => setPad(false)}>
-              Hide
+              {t("call.hideKeypad")}
             </button>
           )}
         </div>
