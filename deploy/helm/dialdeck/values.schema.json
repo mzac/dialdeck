@@ -20,6 +20,7 @@
         "maxRtpPorts": { "type": "integer", "minimum": 1 },
         "externalTrafficPolicy": { "enum": ["Local", "Cluster"] },
         "split": { "type": "boolean" },
+        "sipSourceRanges": { "type": "array", "items": { "type": "string" } },
         "sipNodePort": { "type": "integer", "minimum": 0, "maximum": 65535 },
         "nodePortRange": {
           "type": "object",
