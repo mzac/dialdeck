@@ -219,7 +219,7 @@ function RecentList() {
                     <span className="shrink-0 text-sm text-muted">{when(r.started_at)}</span>
                   </button>
                   <FavoriteStar number={r.remote_number} name={r.remote_name} />
-                  <button aria-label="More" aria-expanded={open} className="p-2 text-muted" onClick={() => setMenu(open ? null : r.id)}>
+                  <button aria-label={`Options for ${r.remote_name || r.remote_number || "this call"}`} aria-expanded={open} className="p-2 text-muted" onClick={() => setMenu(open ? null : r.id)}>
                     <MoreVertical size={18} />
                   </button>
                 </div>
