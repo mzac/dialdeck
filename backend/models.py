@@ -113,3 +113,4 @@ class ProfileSettings(Base):
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     voicemail_number: Mapped[str] = mapped_column(String(32), default="")
     dial_rules_json: Mapped[str] = mapped_column(String(1000), default="")
+    video_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")

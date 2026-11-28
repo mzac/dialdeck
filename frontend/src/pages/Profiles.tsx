@@ -3,6 +3,8 @@ import { AlertTriangle, CheckCircle2, ChevronDown, ChevronLeft, Eye, EyeOff, Lin
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api, type Codec, type Profile } from "../api";
 import { findPreset, PRESETS } from "../lib/presets";
+import { canVideo } from "../lib/videoDevices";
+import { phone } from "../phone/engine";
 import { useApp } from "../store";
 
 const CODECS: { id: Codec; label: string }[] = [
@@ -440,6 +442,8 @@ export function ProfileForm({
         <Toggle label="Enabled" checked={f.is_enabled} onChange={(v) => up("is_enabled", v)} />
       </section>
 
+      {profile && <VideoCallsToggle profileId={profile.id} userId={ownerId ? Number(ownerId) : undefined} />}
+
       {error && <p className="text-sm whitespace-pre-line text-danger">{error}</p>}
 
       <div className="flex gap-3">
@@ -469,6 +473,47 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
       {children}
       {hint && <p className="mt-1 text-xs text-muted">{hint}</p>}
     </div>
+  );
+}
+
+/** Per-account "Video calls" opt-in. Saves on its own (it lives in the account's phone settings, not the SIP row). */
+function VideoCallsToggle({ profileId, userId }: { profileId: number; userId?: number }) {
+  const base = userId !== undefined ? `/api/users/${userId}/profiles/${profileId}/settings` : `/api/profiles/${profileId}/settings`;
+  const [on, setOn] = useState(false);
+  const [msg, setMsg] = useState("");
+  useEffect(() => {
+    api
+      .get<{ video?: boolean }>(base)
+      .then((s) => setOn(!!s.video))
+      .catch(() => {});
+  }, [base]);
+  async function change(v: boolean) {
+    setMsg("");
+    const prev = on;
+    setOn(v);
+    try {
+      const s = await api.put<{ video?: boolean; sync_error?: string }>(base, { video: v });
+      setOn(!!s.video);
+      if (s.sync_error) setMsg(`Saved, but the phone server did not accept it: ${s.sync_error}`);
+      if (userId === undefined) void phone.refreshCapabilities(profileId);
+    } catch (e) {
+      setOn(prev);
+      setMsg(String((e as Error).message ?? e));
+    }
+  }
+  return (
+    <section className="card">
+      <label className="flex min-h-12 items-center justify-between gap-3 px-4 py-2">
+        <span>
+          Video calls
+          <span className="block text-xs text-muted">
+            {canVideo() ? "Adds a video call button and lets callers ring you with video. Needs a PBX that supports video." : "This browser can't use the camera here (needs HTTPS)."}
+          </span>
+        </span>
+        <input aria-label="Video calls" type="checkbox" className="h-5 w-5 shrink-0 accent-[var(--accent)]" checked={on} onChange={(e) => void change(e.target.checked)} />
+      </label>
+      {msg && <p className="px-4 pb-3 text-sm text-danger">{msg}</p>}
+    </section>
   );
 }
 

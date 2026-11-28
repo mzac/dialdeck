@@ -1,5 +1,5 @@
 import VoicemailButton from "../components/VoicemailButton";
-import { Delete, Grid3x3, Mic, MicOff, Pause, Phone, PhoneForwarded, PhoneOff, Play, TriangleAlert, VolumeX } from "lucide-react";
+import { Delete, Grid3x3, Mic, MicOff, Pause, Phone, PhoneForwarded, PhoneOff, Play, TriangleAlert, Video, VolumeX } from "lucide-react";
 import TransferSheet from "../components/TransferSheet";
 import { useEffect, useRef, useState } from "react";
 import Dialpad from "../components/Dialpad";
@@ -9,6 +9,8 @@ import FirstRunChecklist from "../components/FirstRunChecklist";
 import FavoritesStrip, { FavoriteStar } from "../components/FavoritesStrip";
 import { canCallNow, DIAG_CODE, lastDialled, pressCall, upstreamState, useDialer } from "../lib/dialer";
 import { useMicCheck } from "../lib/mic";
+import { canVideo } from "../lib/videoDevices";
+import VideoStage, { INCALL_ROOT_ID, VideoControls } from "../components/VideoStage";
 import { type Call, cleanNumber, phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
 
@@ -36,6 +38,7 @@ function Banner({ tone = "danger", children }: { tone?: "danger" | "warn"; child
 function Dialer() {
   const { profiles, activeProfileId, setActiveProfile, setPage, status } = useApp();
   const { reg, regError } = usePhone();
+  const videoLine = usePhone((s) => activeProfileId !== null && !!s.videoByProfile[activeProfileId]) && canVideo();
   const { number, setNumber } = useDialer();
   const usable = profiles.filter((p) => p.is_enabled);
   const mic = useMicCheck(reg === "registered");
@@ -163,7 +166,22 @@ function Dialer() {
       <Dialpad onKey={(k) => setNumber((n) => n + k)} />
 
       <div className="mx-auto mt-5 grid w-full max-w-[19rem] grid-cols-3 items-center gap-x-6">
-        <span />
+        {videoLine ? (
+          <button
+            aria-label="Video call"
+            title="Video call"
+            disabled={!canCall || !number || number === DIAG_CODE}
+            onClick={() => {
+              setNumber("");
+              void phone.dial(number, undefined, { video: true });
+            }}
+            className="mx-auto flex aspect-square w-14 items-center justify-center rounded-full bg-ok/15 text-ok transition active:scale-95 disabled:opacity-40"
+          >
+            <Video size={24} />
+          </button>
+        ) : (
+          <span />
+        )}
         <button
           aria-label="Call"
           title={!number && lastNumber ? `Redial ${lastNumber}` : undefined}
@@ -263,7 +281,9 @@ function InCall({ call }: { call: Call }) {
   const dot = quality === "good" ? "bg-green-400" : quality === "fair" ? "bg-yellow-400" : "bg-red-400";
 
   return (
-    <div className="flex h-full flex-col bg-gradient-to-b from-slate-800 to-slate-950 px-6 pt-8 pb-6 text-white">
+    <div id={INCALL_ROOT_ID} className="relative h-full overflow-hidden bg-gradient-to-b from-slate-800 to-slate-950 text-white">
+      <VideoStage call={call} />
+      <div className="relative z-10 flex h-full flex-col px-6 pt-8 pb-6">
       <div className="text-center">
         <div className="truncate text-3xl font-light">{name || call.remote}</div>
         {name && name !== call.remote && <div className="mt-1 text-white/60">{call.remote}</div>}
@@ -325,6 +345,8 @@ function InCall({ call }: { call: Call }) {
         )}
       </div>
 
+      {!failed && !pad && <VideoControls call={call} />}
+
       {xfer && (
         <TransferSheet
           onTransfer={async (n) => {
@@ -361,6 +383,7 @@ function InCall({ call }: { call: Call }) {
           )}
         </div>
       )}
+      </div>
     </div>
   );
 }

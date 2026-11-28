@@ -1,6 +1,7 @@
 """Bridge between SipProfile rows and the Asterisk config."""
 
 import logging
+from dataclasses import replace
 import secrets
 
 from sqlalchemy import select
@@ -9,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from . import config, crypto
 from .asterisk.manager import asterisk
 from .asterisk.render import ProfileConf, endpoint_names
-from .models import SipProfile, User
+from .models import ProfileSettings, SipProfile, User
 from .schemas import ProfileOut
 
 log = logging.getLogger("dialdeck")
@@ -103,7 +104,20 @@ async def active_confs(db: AsyncSession) -> list[ProfileConf]:
         .where(SipProfile.is_enabled.is_(True), User.is_disabled.is_(False))
         .order_by(SipProfile.id)
     )
-    return [c for c in (to_conf(p) for p in rows) if c]
+    confs = [c for c in (to_conf(p) for p in rows) if c]
+    if confs:
+        # owner must match: SQLite can reuse a deleted profile's id, and a stale flag must not follow it
+        q = (
+            select(ProfileSettings.profile_id)
+            .join(
+                SipProfile,
+                (SipProfile.id == ProfileSettings.profile_id) & (SipProfile.owner_id == ProfileSettings.owner_id),
+            )
+            .where(ProfileSettings.video_enabled.is_(True))
+        )
+        video = set(await db.scalars(q))
+        confs = [replace(c, video=True) if c.id in video else c for c in confs]
+    return confs
 
 
 async def sync_asterisk(db: AsyncSession) -> str:
@@ -115,3 +129,8 @@ async def sync_asterisk(db: AsyncSession) -> str:
         return ""
     except Exception as exc:  # noqa: BLE001
         return str(exc)
+
+
+async def video_enabled(db: AsyncSession, profile: SipProfile) -> bool:
+    row = await db.get(ProfileSettings, profile.id)
+    return bool(row and row.owner_id == profile.owner_id and row.video_enabled)

@@ -20,8 +20,10 @@ _VM_RE = re.compile(r"^[0-9*#+]{0,20}$")
 
 
 class SettingsIn(BaseModel):
-    voicemail_number: str = Field(default="", max_length=20)
-    dial_rules: dict = Field(default_factory=dict)
+    # A field left out (None) keeps its stored value, so the video toggle can save on its own.
+    voicemail_number: str | None = Field(default=None, max_length=20)
+    dial_rules: dict | None = None
+    video: bool | None = None
 
 
 def _rules_dict(r: DialRules) -> dict:
@@ -41,7 +43,8 @@ def settings_out(row: ProfileSettings | None, owner_id: int) -> dict:
         except ValueError:
             pass
     vm = row.voicemail_number if row and row.owner_id == owner_id else ""
-    return {"voicemail_number": vm, "dial_rules": _rules_dict(rules)}
+    video = bool(row and row.owner_id == owner_id and row.video_enabled)
+    return {"voicemail_number": vm, "dial_rules": _rules_dict(rules), "video": video}
 
 
 async def _load(db: AsyncSession, owner_id: int, profile_id: int) -> dict:
@@ -55,23 +58,27 @@ async def _save(db: AsyncSession, owner_id: int, profile_id: int, body: Settings
     profile = await db.get(SipProfile, profile_id)
     if not profile or profile.owner_id != owner_id:
         raise HTTPException(404, "Account not found")
-    if not _VM_RE.match(body.voicemail_number):
+    row = await db.get(ProfileSettings, profile_id)
+    before = settings_out(row, owner_id)
+    voicemail = before["voicemail_number"] if body.voicemail_number is None else body.voicemail_number
+    if not _VM_RE.match(voicemail):
         raise HTTPException(422, "Voicemail number may only contain digits, *, # and +")
     try:
-        rules = validate_rules(body.dial_rules)
+        rules = validate_rules(before["dial_rules"] if body.dial_rules is None else body.dial_rules)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
-    row = await db.get(ProfileSettings, profile_id)
     if row is None:
         row = ProfileSettings(profile_id=profile_id, owner_id=owner_id)
         db.add(row)
-    changed = row.owner_id != owner_id or settings_out(row, owner_id)["dial_rules"] != _rules_dict(rules)
+    new_video = before["video"] if body.video is None else body.video
+    changed = row.owner_id != owner_id or before["dial_rules"] != _rules_dict(rules) or before["video"] != new_video
     row.owner_id = owner_id
-    row.voicemail_number = body.voicemail_number
+    row.video_enabled = new_video
+    row.voicemail_number = voicemail
     row.dial_rules_json = json.dumps(_rules_dict(rules))
     await db.commit()
     out = settings_out(row, owner_id)
-    if changed:  # dial rules live in the generated dialplan
+    if changed:  # dial rules and video codecs live in the generated config
         err = await sync_asterisk(db)
         if err:
             out["sync_error"] = err
