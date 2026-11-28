@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
@@ -102,6 +102,24 @@ class CallRecord(Base):
     # answered | missed | busy | failed | cancelled | answered_elsewhere (null while the call is in progress)
     disposition: Mapped[str | None] = mapped_column(String(24), nullable=True)
     hangup_cause: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # J3: annotations and call quality (written by /api/history/annotate and PATCH)
+    note: Mapped[str] = mapped_column(String(1000), default="", server_default="")
+    rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    mos: Mapped[float | None] = mapped_column(Float, nullable=True)
+    quality_json: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    tags: Mapped[str] = mapped_column(String(200), default="", server_default="")  # comma list
+    follow_up: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    pinned: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+
+
+class HistoryPrefs(Base):
+    """Per-user history settings: retention (0 = keep up to the row cap) and the missed-call digest push."""
+
+    __tablename__ = "history_prefs"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    retention_days: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    digest: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
 
 
 class ProfileSettings(Base):

@@ -374,6 +374,11 @@ async def handle_event(ev: dict[str, str]) -> None:
     if not profile:
         return
     if disposition == "missed" and not wait.declined:
+        from . import historyjobs
+
+        if await historyjobs.wants_digest(profile.owner_id):  # J3: batched into one push after 15 min quiet
+            historyjobs.add_missed(profile.owner_id, wait.profile_id, profile.label, wait.caller, wait.name)
+            return
         await send_to_user(
             profile.owner_id,
             {
