@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import IncomingCall from "./components/IncomingCall";
 import Layout from "./components/Layout";
+import { useKeyboard } from "./lib/keyboard";
 import { phone, usePhone } from "./phone/engine";
 import ChangePassword from "./pages/ChangePassword";
 import Login from "./pages/Login";
@@ -14,7 +15,7 @@ import Users from "./pages/Users";
 import { useApp } from "./store";
 
 export default function App() {
-  const { user, page, activeProfileId, loadMe, loadProfiles, loadStatus, loadFavorites } = useApp();
+  const { user, page, activeProfileId, profiles, loadMe, loadProfiles, loadStatus, loadFavorites } = useApp();
   const ready = !!user && !user.must_change_password;
 
   useEffect(() => {
@@ -41,15 +42,18 @@ export default function App() {
     return () => clearInterval(t);
   }, [ready, loadProfiles, loadStatus, loadFavorites]);
 
-  // Keep the phone registered on the active profile, whatever page is showing.
+  // Keep the phone registered on every enabled profile (so all of them ring), whatever page is showing.
+  // The active profile is the outgoing line.
+  const enabledKey = profiles.filter((p) => p.is_enabled).map((p) => p.id).join(",");
   useEffect(() => {
     if (!ready) {
       void phone.disconnect();
       return;
     }
-    if (activeProfileId) void phone.connect(activeProfileId);
-    else void phone.disconnect();
-  }, [ready, activeProfileId]);
+    phone.sync(enabledKey ? enabledKey.split(",").map(Number) : [], activeProfileId);
+  }, [ready, enabledKey, activeProfileId]);
+
+  useKeyboard(ready);
 
   // Ask before closing the tab during a call.
   const inCall = usePhone((s) => !!s.call && s.call.state !== "ended");

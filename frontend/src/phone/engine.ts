@@ -14,8 +14,12 @@ import {
   Web,
 } from "sip.js";
 import { create } from "zustand";
-import { api, type WebRtcSession } from "../api";
+import { api, ApiError, type WebRtcSession } from "../api";
+import { getDevice, micConstraints, onDeviceChange, sinkTo } from "../lib/audioDevices";
+import { emitAuthLost } from "../lib/events";
 import { closeCallNotifications, showCallNotification } from "../lib/push";
+import { clearMediaSession, holdWake, releaseWake, setMediaSession } from "../lib/wake";
+import { useApp } from "../store";
 import { startRingback, startRingtone, stopTones, unlockAudio } from "./tones";
 
 export type RegState = "off" | "connecting" | "registered" | "failed";
@@ -29,7 +33,9 @@ export type Call = {
   startedAt: number | null; // when answered
   muted: boolean;
   held: boolean;
-  endReason?: string;
+  endReason?: string; // set when the call failed; the call screen stays up until dismissed
+  profileId: number; // the account (line) this call is on
+  line: string; // its label, e.g. "Office"
 };
 
 export type Recent = {
@@ -40,20 +46,29 @@ export type Recent = {
   seconds: number;
   answered: boolean;
   profileId: number;
+  answeredElsewhere?: boolean; // another device on the same account picked up: not a missed call
+  declined?: boolean; // we pressed Decline: not a missed call
+  note?: string; // e.g. "Do not disturb", "Busy on another call"
 };
 
 export type LogEntry = { t: number; msg: string };
 
+export type LegState = { reg: RegState; regError: string };
+
 type PhoneState = {
-  profileId: number | null;
-  reg: RegState;
+  profileId: number | null; // the active (outgoing) profile
+  reg: RegState; // registration of the active profile
   regError: string;
+  regByProfile: Record<number, LegState>; // every enabled profile registers at once so all of them ring
   call: Call | null;
   recents: Recent[];
   log: LogEntry[]; // recent phone events, shown in the diagnostics screen
+  dnd: boolean; // do not disturb: reject incoming calls
+  notice: string; // transient banner, e.g. a call missed while on another call
 };
 
 const RECENTS_KEY = "dialdeck.recents";
+const DND_KEY = "dialdeck.dnd";
 const loadRecents = (): Recent[] => {
   try {
     return JSON.parse(localStorage.getItem(RECENTS_KEY) || "[]");
@@ -61,14 +76,24 @@ const loadRecents = (): Recent[] => {
     return [];
   }
 };
+const loadDnd = () => {
+  try {
+    return localStorage.getItem(DND_KEY) === "1";
+  } catch {
+    return false;
+  }
+};
 
 export const usePhone = create<PhoneState>(() => ({
   profileId: null,
   reg: "off",
   regError: "",
+  regByProfile: {},
   call: null,
   recents: loadRecents(),
   log: [],
+  dnd: loadDnd(),
+  notice: "",
 }));
 
 export function logEvent(msg: string) {
@@ -77,7 +102,6 @@ export function logEvent(msg: string) {
 
 const set = (s: Partial<PhoneState>) => {
   const prev = usePhone.getState();
-  if (s.reg && s.reg !== prev.reg) logEvent(`registration: ${prev.reg} → ${s.reg}${s.regError ? ` (${s.regError})` : ""}`);
   if (s.call && s.call.state !== prev.call?.state) logEvent(`call ${s.call.direction} ${s.call.remote}: ${s.call.state}${s.call.endReason ? ` (${s.call.endReason})` : ""}`);
   usePhone.setState(s);
 };
@@ -86,55 +110,103 @@ const patchCall = (c: Partial<Call>) => {
   if (call) set({ call: { ...call, ...c } });
 };
 
-const AUDIO_ONLY = { constraints: { audio: true, video: false } };
+const lineLabel = (pid: number) => useApp.getState().profiles.find((p) => p.id === pid)?.label ?? "";
+const audioOptions = () => ({ constraints: micConstraints() });
 
-/** Strip formatting from a typed number: "(555) 123-4567" → "5551234567". */
+/** Strip formatting from a typed or pasted number: "tel:(555) 123-4567" → "5551234567". */
 export function cleanNumber(input: string): string {
-  const s = input.trim().replace(/^sip:/i, "").split("@")[0];
+  const s = input.trim().replace(/^(sip|tel):/i, "").split("@")[0];
   return s.replace(/[\s().\- ]/g, "").replace(/[^0-9a-zA-Z+*#]/g, "");
 }
 
+const micMessage = (e: unknown) => {
+  const msg = (e as Error).message || "";
+  return /permission|NotAllowed/i.test(msg) ? "Microphone blocked. Allow it in your browser settings." : msg;
+};
+
+/** One browser registration per enabled profile. */
+type Leg = {
+  profileId: number;
+  ua: UserAgent | null;
+  registerer: Registerer | null;
+  creds: WebRtcSession | null;
+  timer: number | null;
+  delay: number;
+  lastCredsFetch: number;
+  stopped: boolean;
+};
+
 class PhoneEngine {
-  private ua: UserAgent | null = null;
-  private registerer: Registerer | null = null;
+  private legs = new Map<number, Leg>();
+  private activeId: number | null = null;
   private session: Session | null = null;
-  private creds: WebRtcSession | null = null;
-  private wanted = false;
-  private reconnectTimer: number | null = null;
-  private reconnectDelay = 1000;
+  private sessionLeg: number | null = null;
   private audio: HTMLAudioElement;
-  private lastCredsFetch = 0;
+  private elsewhere = false; // the CANCEL said another device answered
+  private localEnd = false; // we hung up / declined ourselves
+  private noticeTimer: number | null = null;
 
   constructor() {
     this.audio = document.createElement("audio");
     this.audio.autoplay = true;
     this.audio.setAttribute("playsinline", "");
     document.body.appendChild(this.audio);
-    window.addEventListener("online", () => this.wanted && this.reconnectNow());
+    const route = () => void sinkTo(this.audio, getDevice("speaker"));
+    route();
+    onDeviceChange(route);
+    window.addEventListener("online", () => this.legs.forEach((l) => void this.reconnectNow(l)));
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible" && this.wanted && usePhone.getState().reg !== "registered") {
-        this.reconnectNow();
-      }
+      if (document.visibilityState !== "visible") return;
+      this.legs.forEach((l) => {
+        if (usePhone.getState().regByProfile[l.profileId]?.reg !== "registered") void this.reconnectNow(l);
+      });
     });
   }
 
   // ---- registration ----------------------------------------------------------------------
 
-  /** Register on a profile. `force` re-fetches credentials (after a 401, a server restart, or a profile save). */
+  private setLeg(pid: number, reg: RegState, regError = "") {
+    const s = usePhone.getState();
+    const prev = s.regByProfile[pid]?.reg ?? "off";
+    if (prev !== reg) logEvent(`registration${lineLabel(pid) ? ` [${lineLabel(pid)}]` : ""}: ${prev} → ${reg}${regError ? ` (${regError})` : ""}`);
+    const patch: Partial<PhoneState> = { regByProfile: { ...s.regByProfile, [pid]: { reg, regError } } };
+    if (pid === this.activeId) Object.assign(patch, { reg, regError, profileId: pid });
+    usePhone.setState(patch);
+  }
+
+  private mirrorActive() {
+    const s = usePhone.getState();
+    const a = this.activeId !== null ? s.regByProfile[this.activeId] : undefined;
+    usePhone.setState({ profileId: this.activeId, reg: a?.reg ?? "off", regError: a?.regError ?? "" });
+  }
+
+  /** Make the set of registrations match the enabled profiles; `activeId` is the outgoing line. */
+  sync(enabledIds: number[], activeId: number | null) {
+    this.activeId = activeId;
+    this.mirrorActive();
+    for (const id of enabledIds) if (!this.legs.has(id)) void this.connect(id);
+    for (const id of [...this.legs.keys()]) {
+      if (!enabledIds.includes(id) && this.sessionLeg !== id) void this.stopLeg(id);
+    }
+  }
+
+  /** (Re-)register one profile. `force` re-fetches credentials (after a 401, a server restart, or a profile save). */
   async connect(profileId: number, force = false) {
-    if (!force && this.ua && usePhone.getState().profileId === profileId && usePhone.getState().reg !== "failed") return;
-    if (this.session) return; // never tear down a live call
-    await this.disconnect();
-    this.wanted = true;
-    set({ profileId, reg: "connecting", regError: "" });
+    const existing = this.legs.get(profileId);
+    if (existing && !force && usePhone.getState().regByProfile[profileId]?.reg !== "failed") return;
+    if (this.session && this.sessionLeg === profileId) return; // never tear down a live call
+    await this.stopLeg(profileId);
+    const leg: Leg = { profileId, ua: null, registerer: null, creds: null, timer: null, delay: 1000, lastCredsFetch: Date.now(), stopped: false };
+    this.legs.set(profileId, leg);
+    this.setLeg(profileId, "connecting");
     try {
-      this.lastCredsFetch = Date.now();
-      this.creds = await api.get<WebRtcSession>(`/api/profiles/${profileId}/webrtc`);
+      leg.creds = await api.get<WebRtcSession>(`/api/profiles/${profileId}/webrtc`);
     } catch (e) {
-      set({ reg: "failed", regError: `Couldn't start the phone: ${(e as Error).message}` });
+      if (!leg.stopped) this.setLeg(profileId, "failed", `Couldn't start the phone: ${(e as Error).message}`);
       return;
     }
-    const c = this.creds;
+    if (leg.stopped) return;
+    const c = leg.creds;
     const wsUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${c.ws_path}`;
     const ua = new UserAgent({
       uri: UserAgent.makeURI(`sip:${c.username}@${c.domain}`),
@@ -148,119 +220,153 @@ class PhoneEngine {
       },
       logLevel: "warn",
       delegate: {
-        onInvite: (inv) => this.onInvite(inv),
+        onInvite: (inv) => this.onInvite(inv, leg),
         onDisconnect: (err) => {
-          if (!this.wanted) return;
-          set({ reg: "connecting", regError: err ? "Connection lost, reconnecting…" : "" });
-          this.scheduleReconnect();
+          if (leg.stopped) return;
+          this.setLeg(profileId, "connecting", err ? "Connection lost, reconnecting…" : "");
+          void this.retryOrLogout(leg, !!err);
         },
         onConnect: () => {
-          this.reconnectDelay = 1000;
+          leg.delay = 1000;
         },
       },
     });
-    this.ua = ua;
-    this.registerer = new Registerer(ua, { expires: 300 });
-    this.registerer.stateChange.addListener((s) => {
-      if (s === RegistererState.Registered) set({ reg: "registered", regError: "" });
-      else if (s === RegistererState.Unregistered && this.wanted && usePhone.getState().reg === "registered")
-        set({ reg: "connecting" });
+    leg.ua = ua;
+    leg.registerer = new Registerer(ua, { expires: 300 });
+    leg.registerer.stateChange.addListener((s) => {
+      if (leg.stopped) return;
+      if (s === RegistererState.Registered) this.setLeg(profileId, "registered");
+      else if (s === RegistererState.Unregistered && usePhone.getState().regByProfile[profileId]?.reg === "registered")
+        this.setLeg(profileId, "connecting");
     });
     try {
       await ua.start();
-      await this.register();
+      await this.register(leg);
     } catch (e) {
-      set({ reg: "failed", regError: `Can't reach the phone server: ${(e as Error).message}` });
-      this.scheduleReconnect();
+      if (leg.stopped) return;
+      this.setLeg(profileId, "failed", `Can't reach the phone server: ${(e as Error).message}`);
+      void this.retryOrLogout(leg, true);
     }
   }
 
-  private async register() {
-    await this.registerer?.register({
+  private async register(leg: Leg) {
+    await leg.registerer?.register({
       requestDelegate: {
         onReject: (res) => {
           const code = res.message.statusCode;
-          const pid = usePhone.getState().profileId;
-          if ((code === 401 || code === 403) && pid && Date.now() - this.lastCredsFetch > 15000) {
+          if ((code === 401 || code === 403) && Date.now() - leg.lastCredsFetch > 15000) {
             // Credentials changed (server restart / profile saved elsewhere): fetch fresh ones.
             logEvent(`registration ${code}: refreshing credentials`);
-            void this.connect(pid, true);
+            void this.connect(leg.profileId, true);
             return;
           }
-          set({
-            reg: "failed",
-            regError:
-              code === 401 || code === 403
-                ? "The phone server refused this browser. Reload the page."
-                : `Registration failed: ${code} ${res.message.reasonPhrase}`,
-          });
+          this.setLeg(
+            leg.profileId,
+            "failed",
+            code === 401 || code === 403
+              ? "The phone server refused this browser. Reload the page."
+              : `Registration failed: ${code} ${res.message.reasonPhrase}`,
+          );
         },
       },
     });
   }
 
-  private scheduleReconnect() {
-    if (this.reconnectTimer !== null || !this.wanted) return;
-    this.reconnectTimer = window.setTimeout(() => {
-      this.reconnectTimer = null;
-      void this.reconnectNow();
-    }, this.reconnectDelay);
-    this.reconnectDelay = Math.min(this.reconnectDelay * 2, 30000);
+  /** The phone socket dropped. If our login session expired (the server closes with 4401), go to the Login page. */
+  private async retryOrLogout(leg: Leg, check: boolean) {
+    if (check) {
+      try {
+        await api.get("/api/auth/me");
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 401) {
+          logEvent("session expired (socket closed with 4401)");
+          emitAuthLost();
+          return;
+        }
+      }
+    }
+    this.scheduleReconnect(leg);
   }
 
-  private async reconnectNow() {
-    if (!this.ua || !this.wanted) return;
+  private scheduleReconnect(leg: Leg) {
+    if (leg.timer !== null || leg.stopped) return;
+    leg.timer = window.setTimeout(() => {
+      leg.timer = null;
+      void this.reconnectNow(leg);
+    }, leg.delay);
+    leg.delay = Math.min(leg.delay * 2, 30000);
+  }
+
+  private async reconnectNow(leg: Leg) {
+    if (!leg.ua || leg.stopped) return;
     logEvent("reconnecting websocket");
     try {
-      if (!this.ua.isConnected()) await this.ua.reconnect();
-      await this.register();
+      if (!leg.ua.isConnected()) await leg.ua.reconnect();
+      await this.register(leg);
     } catch {
-      this.scheduleReconnect();
+      void this.retryOrLogout(leg, true);
     }
   }
 
-  async disconnect() {
-    this.wanted = false;
-    if (this.reconnectTimer !== null) clearTimeout(this.reconnectTimer);
-    this.reconnectTimer = null;
-    this.hangup();
+  private async stopLeg(pid: number) {
+    const leg = this.legs.get(pid);
+    if (!leg) return;
+    leg.stopped = true;
+    if (leg.timer !== null) clearTimeout(leg.timer);
+    leg.timer = null;
+    this.legs.delete(pid);
     try {
-      await this.registerer?.unregister();
+      await leg.registerer?.unregister();
     } catch {
       /* already gone */
     }
     try {
-      await this.ua?.stop();
+      await leg.ua?.stop();
     } catch {
       /* ignore */
     }
-    this.ua = null;
-    this.registerer = null;
-    set({ reg: "off", profileId: null, regError: "" });
+    const by = { ...usePhone.getState().regByProfile };
+    delete by[pid];
+    usePhone.setState({ regByProfile: by });
+    this.mirrorActive();
+  }
+
+  /** Drop every registration (sign-out). */
+  async disconnect() {
+    this.hangup();
+    await Promise.all([...this.legs.keys()].map((id) => this.stopLeg(id)));
+    usePhone.setState({ regByProfile: {} });
+    this.mirrorActive();
   }
 
   // ---- calls -------------------------------------------------------------------------------
 
+  private get activeLeg() {
+    return this.activeId !== null ? this.legs.get(this.activeId) : undefined;
+  }
+
   get wsUrl() {
-    return this.creds ? `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${this.creds.ws_path}` : "";
+    const c = this.activeLeg?.creds;
+    return c ? `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${c.ws_path}` : "";
   }
 
   get iceServers() {
-    return this.creds?.ice_servers ?? [];
+    return this.activeLeg?.creds?.ice_servers ?? [];
   }
 
   get uaConnected() {
-    return this.ua?.isConnected() ?? false;
+    return this.activeLeg?.ua?.isConnected() ?? false;
   }
 
-  async dial(input: string) {
+  async dial(input: string, profileId?: number) {
     unlockAudio();
     const number = cleanNumber(input);
-    if (!number || !this.ua || !this.creds || this.session) return;
-    const target = UserAgent.makeURI(`sip:${encodeURIComponent(number)}@${this.creds.domain}`);
+    const leg = profileId !== undefined ? this.legs.get(profileId) : this.activeLeg;
+    if (!number || !leg?.ua || !leg.creds || this.session) return;
+    const target = UserAgent.makeURI(`sip:${encodeURIComponent(number)}@${leg.creds.domain}`);
     if (!target) return;
-    const inviter = new Inviter(this.ua, target, { sessionDescriptionHandlerOptions: AUDIO_ONLY });
-    this.track(inviter, { direction: "out", remote: number, remoteName: "", state: "dialing" });
+    const inviter = new Inviter(leg.ua, target, { sessionDescriptionHandlerOptions: audioOptions() });
+    this.track(inviter, { direction: "out", remote: number, remoteName: "", state: "dialing" }, leg.profileId);
     try {
       await inviter.invite({
         requestDelegate: {
@@ -271,29 +377,86 @@ class PhoneEngine {
               else stopTones();
             }
           },
-          onReject: (res) => patchCall({ endReason: describe(res.message.statusCode ?? 0, res.message.reasonPhrase ?? "") }),
+          onReject: (res) => {
+            const code = res.message.statusCode ?? 0;
+            if (code !== 487) patchCall({ endReason: describe(code, res.message.reasonPhrase ?? "") });
+          },
         },
       });
     } catch (e) {
-      const msg = (e as Error).message || "";
-      patchCall({
-        endReason: /permission|NotAllowed/i.test(msg) ? "Microphone blocked. Allow it in your browser settings." : msg,
-      });
+      if (!this.localEnd) patchCall({ endReason: micMessage(e) });
     }
   }
 
-  private onInvite(inv: Invitation) {
+  /** Call the number of the failed call on screen again, on the same line. */
+  redial() {
+    const c = usePhone.getState().call;
+    if (!c) return;
+    this.dismissCall();
+    void this.dial(c.remote, c.profileId);
+  }
+
+  /** Close the call screen that stayed up to show why a call failed. */
+  dismissCall() {
+    if (usePhone.getState().call?.state === "ended") set({ call: null });
+  }
+
+  setDnd(on: boolean) {
+    try {
+      localStorage.setItem(DND_KEY, on ? "1" : "0");
+    } catch {
+      /* ignore */
+    }
+    usePhone.setState({ dnd: on });
+    logEvent(`do not disturb ${on ? "on" : "off"}`);
+  }
+
+  dismissNotice() {
+    usePhone.setState({ notice: "" });
+  }
+
+  private notify(text: string) {
+    usePhone.setState({ notice: text });
+    if (this.noticeTimer !== null) clearTimeout(this.noticeTimer);
+    this.noticeTimer = window.setTimeout(() => usePhone.setState({ notice: "" }), 8000);
+  }
+
+  private addRecent(r: Omit<Recent, "at">) {
+    const recents = [{ ...r, at: Date.now() }, ...usePhone.getState().recents].slice(0, 100);
+    try {
+      localStorage.setItem(RECENTS_KEY, JSON.stringify(recents));
+    } catch {
+      /* ignore */
+    }
+    usePhone.setState({ recents });
+  }
+
+  private onInvite(inv: Invitation, leg: Leg) {
+    const id = inv.remoteIdentity;
+    const remote = id.uri.user ?? "";
+    const remoteName = id.displayName && id.displayName !== id.uri.user ? id.displayName : "";
+    const missed = { direction: "in" as const, remote, remoteName, seconds: 0, answered: false, profileId: leg.profileId };
     if (this.session) {
+      // Only one call at a time: tell the caller we're busy, but don't lose track of it.
       void inv.reject({ statusCode: 486 });
+      this.addRecent({ ...missed, note: "Busy on another call" });
+      this.notify(`Missed call from ${remoteName || remote || "unknown"} while you were on a call`);
       return;
     }
-    const id = inv.remoteIdentity;
-    this.track(inv, {
-      direction: "in",
-      remote: id.uri.user ?? "",
-      remoteName: id.displayName && id.displayName !== id.uri.user ? id.displayName : "",
-      state: "incoming",
-    });
+    if (usePhone.getState().dnd) {
+      void inv.reject({ statusCode: 486 });
+      this.addRecent({ ...missed, note: "Do not disturb" });
+      logEvent(`do not disturb: rejected call from ${remote}`);
+      return;
+    }
+    inv.delegate = {
+      onCancel: (cancel) => {
+        // Asterisk adds "Reason: Q.850;cause=26;text=..." when another device on the account answered.
+        const reason = cancel.request.getHeader("Reason") ?? "";
+        if (/cause=26|completed elsewhere/i.test(reason)) this.elsewhere = true;
+      },
+    };
+    this.track(inv, { direction: "in", remote, remoteName, state: "incoming" }, leg.profileId);
     startRingtone();
     if (document.visibilityState !== "visible") {
       const c = usePhone.getState().call;
@@ -307,9 +470,9 @@ class PhoneEngine {
     const s = this.session;
     if (s instanceof Invitation && s.state === SessionState.Initial) {
       try {
-        await s.accept({ sessionDescriptionHandlerOptions: AUDIO_ONLY });
+        await s.accept({ sessionDescriptionHandlerOptions: audioOptions() });
       } catch (e) {
-        patchCall({ endReason: `Couldn't answer: ${(e as Error).message}` });
+        patchCall({ endReason: `Couldn't answer: ${micMessage(e)}` });
       }
     }
   }
@@ -318,6 +481,7 @@ class PhoneEngine {
     const s = this.session;
     if (!s) return;
     stopTones();
+    this.localEnd = true;
     switch (s.state) {
       case SessionState.Initial:
       case SessionState.Establishing:
@@ -330,9 +494,14 @@ class PhoneEngine {
     }
   }
 
-  private track(s: Session, call: Omit<Call, "startedAt" | "muted" | "held">) {
+  private track(s: Session, call: Pick<Call, "direction" | "remote" | "remoteName" | "state">, profileId: number) {
     this.session = s;
-    set({ call: { ...call, startedAt: null, muted: false, held: false } });
+    this.sessionLeg = profileId;
+    this.elsewhere = false;
+    this.localEnd = false;
+    set({ call: { ...call, startedAt: null, muted: false, held: false, profileId, line: lineLabel(profileId) } });
+    holdWake();
+    setMediaSession(call.remoteName || call.remote || "DialDeck call", { hangup: () => this.hangup(), mute: () => this.toggleMute() });
     s.stateChange.addListener((state) => {
       if (state === SessionState.Established || state === SessionState.Terminated) void closeCallNotifications();
       if (state === SessionState.Established) {
@@ -352,32 +521,34 @@ class PhoneEngine {
     const stream = new MediaStream();
     pc.getReceivers().forEach((r) => r.track && stream.addTrack(r.track));
     this.audio.srcObject = stream;
+    void sinkTo(this.audio, getDevice("speaker"));
     void this.audio.play().catch(() => {});
   }
 
   private finish() {
     const call = usePhone.getState().call;
     this.session = null;
+    this.sessionLeg = null;
     this.audio.srcObject = null;
+    releaseWake();
+    clearMediaSession();
     if (!call) return;
-    const recent: Recent = {
+    const answered = call.startedAt !== null;
+    this.addRecent({
       direction: call.direction,
       remote: call.remote,
       remoteName: call.remoteName,
-      at: Date.now(),
-      seconds: call.startedAt ? Math.round((Date.now() - call.startedAt) / 1000) : 0,
-      answered: call.startedAt !== null,
-      profileId: usePhone.getState().profileId ?? 0,
-    };
-    const recents = [recent, ...usePhone.getState().recents].slice(0, 100);
-    try {
-      localStorage.setItem(RECENTS_KEY, JSON.stringify(recents));
-    } catch {
-      /* ignore */
-    }
-    set({ call: { ...call, state: "ended" }, recents });
+      seconds: answered ? Math.round((Date.now() - call.startedAt!) / 1000) : 0,
+      answered,
+      profileId: call.profileId,
+      ...(this.elsewhere && !answered ? { answeredElsewhere: true } : {}),
+      ...(call.direction === "in" && !answered && this.localEnd ? { declined: true } : {}),
+    });
+    set({ call: { ...call, state: "ended" } });
+    // Normal hang-ups clear themselves; a failed call stays up (with its reason) until dismissed.
     window.setTimeout(() => {
-      if (usePhone.getState().call?.state === "ended") set({ call: null });
+      const c = usePhone.getState().call;
+      if (c?.state === "ended" && !c.endReason) set({ call: null });
     }, 1500);
   }
 

@@ -1,4 +1,5 @@
 // Ringtone, ringback and keypad beeps synthesised with WebAudio (no audio files).
+import { canPickOutput, getDevice, onDeviceChange, sinkTo } from "../lib/audioDevices";
 
 let ctx: AudioContext | null = null;
 const audio = () => (ctx ??= new AudioContext());
@@ -16,11 +17,40 @@ const DTMF: Record<string, [number, number]> = {
   "*": [941, 1209], "0": [941, 1336], "#": [941, 1477],
 };
 
-function play(freqs: number[], seconds: number, gain = 0.08, at = 0) {
+// When a ringer output device is chosen, ring/ringback go through a MediaStream into an <audio>
+// element that setSinkId() can point at that device. Falls back to the default destination.
+let ringerDest: MediaStreamAudioDestinationNode | null = null;
+let ringerEl: HTMLAudioElement | null = null;
+let ringerFor = "";
+
+function ringerNode(c: AudioContext): AudioNode {
+  const id = getDevice("ringer");
+  if (!id || !canPickOutput() || !c.createMediaStreamDestination) return c.destination;
+  if (!ringerDest || ringerFor !== id) {
+    ringerDest ??= c.createMediaStreamDestination();
+    if (!ringerEl) {
+      ringerEl = document.createElement("audio");
+      ringerEl.setAttribute("playsinline", "");
+      ringerEl.srcObject = ringerDest.stream;
+      document.body.appendChild(ringerEl);
+    }
+    ringerFor = id;
+    void sinkTo(ringerEl, id).then(() => ringerEl?.play().catch(() => {}));
+  } else if (ringerEl?.paused) {
+    void ringerEl.play().catch(() => {});
+  }
+  return ringerDest;
+}
+
+onDeviceChange(() => {
+  ringerFor = ""; // re-route on next sound
+});
+
+function play(freqs: number[], seconds: number, gain = 0.08, at = 0, ring = false) {
   const c = audio();
   const g = c.createGain();
   g.gain.value = gain;
-  g.connect(c.destination);
+  g.connect(ring ? ringerNode(c) : c.destination);
   const t = c.currentTime + at;
   for (const f of freqs) {
     const o = c.createOscillator();
@@ -81,7 +111,7 @@ function playCadence(r: Region, gain: number) {
   const { freqs, cadence } = REGIONS[r];
   let t = 0;
   cadence.forEach((d, i) => {
-    if (i % 2 === 0) play(freqs, d, gain, t);
+    if (i % 2 === 0) play(freqs, d, gain, t, true);
     t += d;
   });
   return t * 1000;
