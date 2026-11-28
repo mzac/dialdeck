@@ -68,6 +68,8 @@ class UserCreate(BaseModel):
     password: str = Field(min_length=1, max_length=256)
     role: Literal["admin", "user"] = "user"
     must_change_password: bool = False  # ask the user to pick their own password at first sign-in
+    admin_password: str | None = Field(default=None, max_length=256)  # the acting admin's own, to re-authenticate
+    admin_totp: str | None = Field(default=None, max_length=16)
 
     @field_validator("username")
     @classmethod
@@ -83,6 +85,8 @@ class UserUpdate(BaseModel):
     is_disabled: bool | None = None
     password: str | None = Field(default=None, min_length=1, max_length=256)
     must_change_password: bool | None = None
+    admin_password: str | None = Field(default=None, max_length=256)  # re-authentication for role / password changes
+    admin_totp: str | None = Field(default=None, max_length=16)
 
 
 # ---- SIP profiles -------------------------------------------------------------------

@@ -47,6 +47,21 @@ async def subscribe(
     if not sub:
         sub = PushSubscription(endpoint=body.endpoint)
         db.add(sub)
+    elif sub.user_id != user.id:
+        # An endpoint is a capability URL for one browser. Taking it over is fine on a shared device after the previous
+        # user signed out (their session is gone), but not while that user still has a live session on it.
+        owner_live = await db.scalar(
+            select(UserSession.id)
+            .join(PushHealth, PushHealth.session_id == UserSession.id)
+            .where(
+                PushHealth.subscription_id == sub.id,
+                UserSession.user_id == sub.user_id,
+                UserSession.revoked.is_(False),
+            )
+            .limit(1)
+        )
+        if owner_live:
+            raise HTTPException(409, "That device is registered to another signed-in user")
     sub.user_id, sub.p256dh, sub.auth = user.id, body.keys.p256dh, body.keys.auth
     await db.flush()
     # Bind it to this device's session (so Devices shows its health and signing the device out removes it).

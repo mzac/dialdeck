@@ -15,7 +15,13 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import config, totp
-from ..auth import hash_password, issue_session as core_issue_session, throttle, totp_throttle
+from ..auth import (
+    claim_totp_step,
+    hash_password,
+    issue_session as core_issue_session,
+    throttle,
+    totp_throttle,
+)
 from ..crypto import decrypt
 from ..database import get_db
 from ..deps import current_user, require_admin
@@ -23,6 +29,7 @@ from ..models import User
 from ..models_ops import UserTotp
 from ..models_provision import ProvisionToken
 from ..schemas import USERNAME_RE
+from .auth import reauth
 
 log = logging.getLogger("dialdeck.provision")
 router = APIRouter(prefix="/api/provision", tags=["provision"])
@@ -82,6 +89,8 @@ async def _mint(db: AsyncSession, purpose: str, user: User, creator: User) -> di
 
 class QrIn(BaseModel):
     user_id: int | None = None
+    admin_password: str | None = Field(default=None, max_length=256)  # needed to mint a code for someone else
+    admin_totp: str | None = Field(default=None, max_length=16)
 
 
 @router.post("/qr", status_code=201)
@@ -91,6 +100,7 @@ async def create_qr(body: QrIn, me: User = Depends(current_user), db: AsyncSessi
     if body.user_id is not None and body.user_id != me.id:
         if me.role != "admin":
             raise HTTPException(404, "User not found")
+        await reauth(me, db, body.admin_password, body.admin_totp)
         target = await db.get(User, body.user_id)
     if not target or target.is_disabled:
         raise HTTPException(404, "User not found")
@@ -101,6 +111,8 @@ class InviteIn(BaseModel):
     user_id: int | None = None
     username: str | None = None  # create a new user with this name
     role: str = "user"
+    admin_password: str | None = Field(default=None, max_length=256)
+    admin_totp: str | None = Field(default=None, max_length=16)
 
     @field_validator("username")
     @classmethod
@@ -115,6 +127,7 @@ class InviteIn(BaseModel):
 
 @router.post("/invite", status_code=201)
 async def create_invite(body: InviteIn, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
+    await reauth(admin, db, body.admin_password, body.admin_totp)
     if (body.user_id is None) == (body.username is None):
         raise HTTPException(400, "Give either user_id or username")
     if body.user_id is not None:
@@ -225,11 +238,10 @@ async def redeem(body: RedeemIn, request: Request, response: Response, db: Async
         if not body.totp:
             raise HTTPException(401, "totp_required")
         step = totp.verify(decrypt(t.secret_encrypted), body.totp, t.last_step)
-        if step is None:
+        if step is None or not await claim_totp_step(db, user.id, step):
             throttle.fail(key)
             totp_throttle.fail(str(user.id))
             raise HTTPException(401, "Wrong code")
-        t.last_step = step
         totp_throttle.reset(str(user.id))
     # Claim atomically: of two concurrent redeems exactly one updates a row.
     claimed = await db.execute(

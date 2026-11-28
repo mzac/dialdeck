@@ -1,6 +1,7 @@
 """Password hashing, session tokens (JWT in an httpOnly cookie) and login throttling."""
 
 import asyncio
+import secrets
 import time
 import uuid
 from collections import defaultdict, deque
@@ -28,6 +29,21 @@ def verify_password(password: str, hashed: str) -> bool:
         return bcrypt.checkpw(password.encode()[:72], hashed.encode())
     except ValueError:
         return False
+
+
+_DUMMY_HASH: str | None = None
+
+
+def verify_or_dummy(password: str, hashed: str | None) -> bool:
+    """bcrypt-check against `hashed`, or against a throwaway hash when there is none, so an unknown username costs the
+    same time as a wrong password (no user enumeration by timing). Never true for the dummy."""
+    global _DUMMY_HASH
+    if hashed is None:
+        if _DUMMY_HASH is None:
+            _DUMMY_HASH = hash_password(secrets.token_urlsafe(16))
+        verify_password(password, _DUMMY_HASH)
+        return False
+    return verify_password(password, hashed)
 
 
 def cookie_secure(request) -> bool:
@@ -80,6 +96,29 @@ def read_token(token: str) -> tuple[int, int] | None:
         return int(data["sub"]), int(data["ver"])
     except (jwt.PyJWTError, KeyError, ValueError):
         return None
+
+
+def device_known(token: str | None, user_id: int) -> bool:
+    """Does this cookie carry a genuine signature for this user, even if it has since expired or been revoked? Used to
+    keep a username lockout (set off by strangers) from locking out the person's own browser."""
+    try:
+        data = jwt.decode(token or "", derive("jwt"), algorithms=["HS256"], options={"verify_exp": False})
+        return int(data["sub"]) == user_id
+    except (jwt.PyJWTError, KeyError, ValueError):
+        return False
+
+
+async def claim_totp_step(db, user_id: int, step: int) -> bool:
+    """Record `step` as used, atomically: of two requests replaying one code exactly one gets True."""
+    from .models_ops import UserTotp
+
+    res = await db.execute(
+        update(UserTotp)
+        .where(UserTotp.user_id == user_id, UserTotp.last_step < step)
+        .values(last_step=step)
+        .execution_options(synchronize_session=False)
+    )
+    return res.rowcount == 1
 
 
 def token_sid(token: str | None) -> str | None:
@@ -168,6 +207,51 @@ async def issue_session(db, request, response, user, hours=None, via=None, reuse
     return row.id
 
 
+async def revoke_provision_tokens(db, user_id: int, purposes: tuple[str, ...] = ("qr", "invite")) -> None:
+    """Void the user's unused one-time sign-in links. Caller commits."""
+    from .models_provision import ProvisionToken
+
+    await db.execute(
+        update(ProvisionToken)
+        .where(
+            ProvisionToken.user_id == user_id,
+            ProvisionToken.purpose.in_(purposes),
+            ProvisionToken.used_at.is_(None),
+            ProvisionToken.revoked_at.is_(None),
+        )
+        .values(revoked_at=datetime.now(timezone.utc))
+        .execution_options(synchronize_session=False)
+    )
+
+
+# Open phone WebSockets by user id: revoking a session closes its sockets at once (they also re-check every few s).
+_sockets: dict[int, set] = defaultdict(set)
+
+
+class SocketHandle:
+    def __init__(self, user_id: int, sid: str | None, close):
+        self.user_id, self.sid, self.close = user_id, sid, close  # close: callable scheduling the socket's close
+
+
+def register_socket(h: "SocketHandle") -> None:
+    _sockets[h.user_id].add(h)
+
+
+def unregister_socket(h: "SocketHandle") -> None:
+    _sockets[h.user_id].discard(h)
+    if not _sockets[h.user_id]:
+        _sockets.pop(h.user_id, None)
+
+
+def close_user_sockets(user_id: int, keep_sid: str | None = None, only_sid: str | None = None) -> None:
+    for h in list(_sockets.get(user_id, ())):
+        if only_sid and h.sid != only_sid:
+            continue
+        if keep_sid and h.sid == keep_sid:
+            continue
+        h.close()
+
+
 async def revoke_sessions(db, user_id: int, keep: str | None = None, only: str | None = None) -> list[str]:
     """Revoke a user's sessions (all but `keep`, or just `only`) and drop their push subscriptions. Caller commits."""
     q = select(UserSession.id).where(UserSession.user_id == user_id, UserSession.revoked.is_(False))
@@ -176,12 +260,15 @@ async def revoke_sessions(db, user_id: int, keep: str | None = None, only: str |
     if only:
         q = q.where(UserSession.id == only)
     sids = list((await db.scalars(q)).all())
+    if not only:  # a credential or factor changed: unused sign-in QR codes minted before it are void too
+        await revoke_provision_tokens(db, user_id, ("qr",))
     if sids:
         await db.execute(update(UserSession).where(UserSession.id.in_(sids)).values(revoked=True))
         sub_ids = select(PushHealth.subscription_id).where(PushHealth.session_id.in_(sids))
         await db.execute(delete(PushSubscription).where(PushSubscription.id.in_(sub_ids)))
     for sid in sids:
         forget_session(sid)
+    close_user_sockets(user_id, keep_sid=keep, only_sid=only)
     return sids
 
 
