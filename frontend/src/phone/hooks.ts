@@ -50,8 +50,8 @@ export class Emitter<E extends Record<string, unknown[]>> {
 export type IncomingVerdict = {
   autoAnswer?: { afterMs: number; muted: boolean };
   silent?: boolean; // no ringtone / call-waiting tone
-  ringPattern?: string; // stored on the call (`call.ringPattern`) for the ringtone code
-  badge?: string; // stored on the call (`call.badge`), e.g. "Intercom"
+  ringPattern?: string; // stored on the call (as ringPattern) for the ringtone code
+  badge?: string; // stored on the call (as badge), e.g. "Intercom"
 };
 export type IncomingInterceptor = (call: Call, headers: InviteHeaders) => IncomingVerdict | void;
 export type DialOpts = { video?: boolean; postDial?: string; headers?: string[] };

@@ -21,6 +21,12 @@ export let serviceWorkerError = "";
 export async function registerServiceWorker(): Promise<ServiceWorkerRegistration | null> {
   if (!("serviceWorker" in navigator) || !window.isSecureContext) return null;
   try {
+    // BASE_PATH changed (e.g. "/" -> "/dd"): a root-scope worker from the old deployment would still control this page.
+    const here = apiUrl("/");
+    for (const r of await navigator.serviceWorker.getRegistrations()) {
+      const scope = new URL(r.scope).pathname;
+      if (scope !== here && here.startsWith(scope)) await r.unregister();
+    }
     const reg = await navigator.serviceWorker.register(apiUrl("/sw.js"), { scope: apiUrl("/") });
     serviceWorkerError = "";
     return reg;

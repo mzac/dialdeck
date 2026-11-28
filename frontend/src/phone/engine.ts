@@ -58,6 +58,7 @@ import {
   type MediaPrefs,
   type OutgoingHeaders,
 } from "./hooks";
+import { wsUrl as wsUrlOf } from "../lib/base";
 import { sleep, WeakNetMonitor, watchLifecycle, watchNetwork, withTimeout } from "./resilience";
 import { startCallWaitingTone, startRingback, startRingtone, stopTones, unlockAudio } from "./tones";
 
@@ -561,7 +562,7 @@ class PhoneEngine {
     if (leg.stopped || this.gens.get(profileId) !== gen) return;
     const c = leg.creds;
     usePhone.setState((st) => ({ videoByProfile: { ...st.videoByProfile, [profileId]: !!c.video } }));
-    const wsUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${c.ws_path}`;
+    const wsUrl = wsUrlOf("ws-sip");
     const ua = new UserAgent({
       uri: UserAgent.makeURI(`sip:${c.username}@${c.domain}`),
       authorizationUsername: c.username,
@@ -721,7 +722,7 @@ class PhoneEngine {
 
   get wsUrl() {
     const c = this.activeLeg?.creds;
-    return c ? `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${c.ws_path}` : "";
+    return c ? wsUrlOf("ws-sip") : "";
   }
 
   get iceServers() {

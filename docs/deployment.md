@@ -60,6 +60,53 @@ labels:
 A self-signed certificate works only after each user accepts the browser warning. Use a real certificate (Let's
 Encrypt) or an internal CA your devices trust.
 
+## Hosting under a sub-path
+
+To serve DialDeck at `https://example.com/dialdeck` instead of a dedicated host name, set `BASE_PATH=/dialdeck`
+(letters, digits, `.`, `_`, `-`) and, optionally, `PUBLIC_URL=https://example.com/dialdeck` (used for passkeys, QR
+and bookmarklet links, webhook payloads). The app serves everything (UI, `/api`, `/ws-sip`, the service worker and
+the session cookie) under that prefix, so the proxy must **forward the prefix unchanged, not strip it**, and must pass
+WebSocket upgrades on `<prefix>/ws-sip`. Visit `https://example.com/dialdeck/` (with the trailing slash). After
+changing `BASE_PATH` an old root-scope service worker is unregistered automatically on the next page load. OIDC
+users must register the redirect URL `https://example.com/dialdeck/api/auth/oidc/callback`.
+
+### nginx
+
+```nginx
+location /dialdeck/ {
+    proxy_pass http://127.0.0.1:8080;   # no URI part: the prefix is passed through
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_read_timeout 3600s;
+}
+```
+
+### Traefik (labels)
+
+```yaml
+labels:
+  - traefik.enable=true
+  - traefik.http.routers.dialdeck.rule=Host(`example.com`) && PathPrefix(`/dialdeck`)
+  - traefik.http.routers.dialdeck.tls.certresolver=letsencrypt
+  - traefik.http.services.dialdeck.loadbalancer.server.port=8000
+```
+
+(Do not add a StripPrefix middleware.)
+
+### Caddy
+
+```
+example.com {
+    handle /dialdeck* {
+        reverse_proxy dialdeck:8000
+    }
+}
+```
+
 ## Running on the same host as a PBX (FreePBX, Asterisk, 3CX…)
 
 This works. DialDeck's Asterisk runs inside the container and its internal ports (HTTP/WebSocket 8088, AMI 5038)

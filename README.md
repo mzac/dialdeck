@@ -148,6 +148,8 @@ Everything is optional.
 | `SIP_PORT` | `5060` | SIP port toward your PBX. Publish it 1:1 (`-p 5060:5060/udp`), or change both if 5060 is taken |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | Reverse proxy IP(s) whose `X-Forwarded-For` is trusted (comma-separated) |
 | `VAPID_SUBJECT` | project URL | Contact (`mailto:` or `https:`) sent to push services |
+| `BASE_PATH` | `/` | Serve the app under a sub-path (`/dialdeck`). The proxy must NOT strip the prefix. See [docs/deployment.md](docs/deployment.md#hosting-under-a-sub-path) |
+| `PUBLIC_URL` | derived per request | The address users type, incl. any sub-path (`https://example.com/dialdeck`). Used for passkeys, QR / bookmarklet links and webhooks. Also editable in Settings |
 | `LOG_LEVEL` | `INFO` | `DEBUG` also logs every Asterisk call step |
 
 ## Image tags, SSO and backups

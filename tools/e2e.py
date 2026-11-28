@@ -590,6 +590,14 @@ def main() -> int:
 
         e2e_ring.checks(browser, alice, bob, sys.modules[__name__])
 
+        import e2e_dialing
+
+        e2e_dialing.checks(browser, alice, bob, sys.modules[__name__])
+
+        import e2e_i18n  # last: it switches bob to en-XA and back (restored in its own finally)
+
+        e2e_i18n.checks(browser, alice, bob, sys.modules[__name__])
+
         # ---- 8. remaining screens -------------------------------------------------------------------
         time.sleep(2)
         if not alice.get_by_role("button", name=re.compile(r"(^|\s)Recents$")).count():

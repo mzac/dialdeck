@@ -11,6 +11,10 @@ docker build -t dialdeck-dev -f Dockerfile.dev .                       # once: t
 docker run --rm -v $PWD:/src dialdeck-dev pytest -q                    # backend tests (no Asterisk needed)
 docker run --rm -v $PWD:/src -u $(id -u) dialdeck-dev black backend tests   # format (line length 120)
 cd frontend && npm ci && npm run build                                 # typecheck + build → ../static
+cd frontend && npm test -- --run                                     # Vitest unit tests (src/**/*.test.ts)
+cd frontend && npm run lint                                            # oxlint, --max-warnings baseline (52); don't add warnings
+cd frontend && npm run i18n:check                                      # every t() key defined in src/i18n/en/*.json
+E2E_WEBKIT=1 tools/e2e.sh                                              # optional Safari-engine smoke (tools/e2e_webkit.py)
 docker compose -f docker-compose.demo.yml up -d --build --wait         # full stack + demo PBX on :8080
 tools/e2e.sh                                                           # two browser phones place real calls
 LOG_LEVEL=DEBUG docker compose -f docker-compose.demo.yml up -d        # Asterisk call steps in the logs
@@ -23,6 +27,7 @@ docker exec dialdeck-demo-dialdeck-1 ast -rx "pjsip show registrations"
 - Every profile value that reaches an Asterisk config must be validated in `schemas.py` *and* go through `render.esc()`.
 - Special extensions (`h`, `i`, `t`) need exact matches in every generated context, or the catch-all pattern re-runs `Dial()`.
 - Pin `from_domain` on browser endpoints. Asterisk's default is the hostname (container ID), which SIP.js rejects when it starts with a digit.
+- `BASE_PATH` (sub-path hosting): never hard-code a leading "/" in frontend URLs; use `apiUrl()` / `wsUrl()` / `absUrl()` from `lib/base.ts`. The proxy forwards the prefix unchanged.
 - Asterisk listens on 127.0.0.1 only (HTTP/WS, AMI). The app is the only way in.
 - Generated config with secrets lives in `ASTERISK_RUN_DIR` (/tmp), never in /data.
 - Users only ever see their own profiles. Return 404 (not 403) for other users' IDs.

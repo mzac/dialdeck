@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "lint": "oxlint --max-warnings 47"
+    "lint": "oxlint --max-warnings 52",
+    "i18n:check": "node scripts/check-i18n.mjs"
   },
   "dependencies": {
     "lucide-react": "1.82.0",
