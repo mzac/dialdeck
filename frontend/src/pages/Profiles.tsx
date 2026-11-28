@@ -1,5 +1,5 @@
 import DialRulesEditor from "../components/DialRulesEditor";
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronLeft, Eye, EyeOff, Link2, Loader2, Plus, Star } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronLeft, Eye, EyeOff, Link2, Loader2, Plus, SlidersHorizontal, Star } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api, type Codec, type Profile } from "../api";
 import { humanSipError, humanTransportError } from "../lib/sipErrors";
@@ -393,12 +393,24 @@ export function ProfileForm({
         </Field>
       </section>
 
-      <button type="button" className="flex items-center gap-1 text-sm font-medium text-muted" onClick={() => setAdvanced(!advanced)}>
-        <ChevronDown size={16} className={advanced ? "rotate-180" : ""} /> Advanced
+      <button
+        type="button"
+        aria-expanded={advanced}
+        aria-controls="advanced-settings"
+        onClick={() => setAdvanced(!advanced)}
+        className={`card flex w-full items-center gap-3 px-4 py-3 text-left transition active:bg-surface-2 ${advanced ? "rounded-b-none border-b-0" : ""}`}
+      >
+        <SlidersHorizontal size={18} className="shrink-0 text-accent" />
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium">Advanced settings</span>
+          <span className="block truncate text-xs text-muted">Port, transport, auth username, domain, codecs, expiry</span>
+        </span>
+        <span className="shrink-0 text-xs font-medium text-accent">{advanced ? "Hide" : "Show"}</span>
+        <ChevronDown size={20} className={`shrink-0 text-muted transition-transform ${advanced ? "rotate-180" : ""}`} />
       </button>
 
       {advanced && (
-        <section className="card space-y-4 p-4">
+        <section id="advanced-settings" className="card -mt-4 space-y-4 rounded-t-none border-t border-t-border p-4">
           <div className="grid grid-cols-2 gap-3">
             <Field label="Port">
               <input className="input" type="number" inputMode="numeric" min={1} max={65535} value={f.server_port} onChange={(e) => up("server_port", Number(e.target.value))} />

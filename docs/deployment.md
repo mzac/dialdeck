@@ -60,6 +60,39 @@ labels:
 A self-signed certificate works only after each user accepts the browser warning. Use a real certificate (Let's
 Encrypt) or an internal CA your devices trust.
 
+## Running on the same host as a PBX (FreePBX, Asterisk, 3CX…)
+
+This works. DialDeck's Asterisk runs inside the container and its internal ports (HTTP/WebSocket 8088, AMI 5038)
+are bound to the container's own loopback, so they don't clash with a PBX on the host. What can clash are the ports
+DialDeck **publishes on the host**:
+
+| DialDeck default | Typical PBX on the host | Clash? | What to do |
+|---|---|---|---|
+| `5060/udp+tcp`: SIP from your PBX | PBX listens on `5060` | **Yes** | Set `SIP_PORT=5070` and publish `5070:5070/udp` + `5070:5070/tcp` |
+| `10000-10099/udp`: call audio | Asterisk/FreePBX default RTP `10000-20000` | **Yes**, overlaps | Move DialDeck: `RTP_START=30000`, `RTP_END=30099`, publish `30000-30099:30000-30099/udp` (or shrink the PBX's range) |
+| `8080` web | PBX web GUI (80/443, sometimes 8080) | Sometimes | Publish another port, e.g. `8443:8000` behind your proxy |
+| internal `8088` / `5038` | FreePBX uses 8088/8089 (WebRTC) and 5038 (AMI) | Only with `network_mode: host` or Kubernetes `hostNetwork` | Set `ASTERISK_HTTP_PORT=18088`, `ASTERISK_AMI_PORT=15038` |
+
+Then:
+
+- In the DialDeck account, use the **host's LAN IP** as the SIP server (not `localhost`/`127.0.0.1`: inside the
+  container that's the container itself).
+- Set `EXTERNAL_IP` to the same host IP.
+- In the PBX, allow the extension to register from the host IP (FreePBX: check the firewall/fail2ban "trusted"
+  zone and the extension's *Permit/Deny*). With bridge networking the PBX sees DialDeck's traffic coming from the
+  host's IP or the Docker gateway.
+- `SIP_PORT`, `RTP_START`/`RTP_END` and `EXTERNAL_IP` can also be changed later from **More → Server settings**
+  (DialDeck restarts its phone engine when no calls are active).
+
+Example `docker run` next to a FreePBX on the same machine:
+
+```bash
+docker run -d --name dialdeck --restart unless-stopped \
+  -p 8443:8000 -p 5070:5070/udp -p 5070:5070/tcp -p 30000-30099:30000-30099/udp \
+  -e SIP_PORT=5070 -e RTP_START=30000 -e RTP_END=30099 -e EXTERNAL_IP=192.168.1.10 \
+  -e SECRET_KEY="$(openssl rand -base64 48)" -v dialdeck-data:/data ghcr.io/mzac/dialdeck:latest
+```
+
 ## NAT and `EXTERNAL_IP`
 
 Browsers send audio straight to DialDeck's UDP ports. DialDeck tells them where using its own IP addresses, plus
