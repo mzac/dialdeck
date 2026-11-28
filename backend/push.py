@@ -21,10 +21,13 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-from sqlalchemy import delete, select
+from datetime import datetime, timezone
+
+from sqlalchemy import delete, select, update
 
 from . import config, database
 from .models import PushSubscription, SipProfile
+from .models_sessions import PushHealth, UserSession, ua_summary
 
 log = logging.getLogger("dialdeck.push")
 
@@ -122,28 +125,89 @@ def _post(sub: PushSubscription, body: bytes, ttl: int) -> int:
         return e.code
 
 
-async def send_to_user(user_id: int, message: dict, ttl: int = 30) -> int:
+async def _deliver(db, sub: PushSubscription, body: bytes, ttl: int) -> tuple[bool, int | None]:
+    """Send one push and record the outcome in push_health. 404/410 delete the subscription (and mark its device).
+    Returns (accepted, http status or None). The caller commits."""
+    status: int | None = None
+    error = ""
+    try:
+        status = await asyncio.to_thread(_post, sub, body, ttl)
+    except Exception as exc:  # noqa: BLE001  (network error, bad keys...)
+        log.warning("push to %s failed: %s", urlparse(sub.endpoint).netloc, exc)
+        error = type(exc).__name__
+    now = datetime.now(timezone.utc)
+    health = await db.get(PushHealth, sub.id)
+    if health is None:
+        health = PushHealth(subscription_id=sub.id, fail_count=0)
+        db.add(health)
+    health.last_status = status
+    if status is not None and 200 <= status < 300:
+        health.last_ok_at, health.last_error, health.fail_count, health.failing_since = now, "", 0, None
+        return True, status
+    if status in (404, 410):  # browser unsubscribed / expired: forget it, but remember which device lost it
+        if health.session_id:
+            await db.execute(update(UserSession).where(UserSession.id == health.session_id).values(push_expired_at=now))
+        await db.execute(delete(PushSubscription).where(PushSubscription.id == sub.id))
+        db.expunge(health)
+        return False, status
+    if status is not None:
+        log.warning("push to %s rejected: HTTP %s", urlparse(sub.endpoint).netloc, status)
+    health.last_fail_at = now
+    health.last_error = error or f"HTTP {status}"
+    health.fail_count = (health.fail_count or 0) + 1
+    health.failing_since = health.failing_since or now
+    return False, status
+
+
+async def send_to_user(user_id: int, message: dict, ttl: int = 30, exclude_session: str | None = None) -> int:
     """Push to all of a user's subscribed devices. Returns how many accepted it."""
     async with database.SessionLocal() as db:
-        subs = (await db.scalars(select(PushSubscription).where(PushSubscription.user_id == user_id))).all()
+        q = select(PushSubscription).where(PushSubscription.user_id == user_id)
+        if exclude_session:
+            skip = select(PushHealth.subscription_id).where(PushHealth.session_id == exclude_session)
+            q = q.where(PushSubscription.id.not_in(skip))
+        subs = (await db.scalars(q)).all()
         body = json.dumps(message).encode()
-        delivered, gone = 0, []
+        delivered = 0
         for sub in subs:
-            try:
-                status = await asyncio.to_thread(_post, sub, body, ttl)
-            except OSError as exc:
-                log.warning("push to %s failed: %s", urlparse(sub.endpoint).netloc, exc)
-                continue
-            if status in (404, 410):  # browser unsubscribed / expired
-                gone.append(sub.id)
-            elif 200 <= status < 300:
-                delivered += 1
-            else:
-                log.warning("push to %s rejected: HTTP %s", urlparse(sub.endpoint).netloc, status)
-        if gone:
-            await db.execute(delete(PushSubscription).where(PushSubscription.id.in_(gone)))
-            await db.commit()
+            ok, _ = await _deliver(db, sub, body, ttl)
+            delivered += ok
+        await db.commit()
         return delivered
+
+
+async def send_to_session(user_id: int, sid: str, message: dict, ttl: int = 60) -> tuple[bool, int | None] | None:
+    """Push to one device (the subscription bound to its session). None if that device has no subscription."""
+    async with database.SessionLocal() as db:
+        sub = await db.scalar(
+            select(PushSubscription)
+            .join(PushHealth, PushHealth.subscription_id == PushSubscription.id)
+            .where(PushSubscription.user_id == user_id, PushHealth.session_id == sid)
+        )
+        if sub is None:
+            return None
+        result = await _deliver(db, sub, json.dumps(message).encode(), ttl)
+        await db.commit()
+        return result
+
+
+async def notify_signin(user_id: int, new_sid: str, user_agent: str) -> None:
+    """A new device signed in: tell the user's other devices. Coarse browser/OS and time only, never an IP."""
+    try:
+        await send_to_user(
+            user_id,
+            {
+                "type": "signin",
+                "device": ua_summary(user_agent),
+                "title": "New sign-in",
+                "body": f"New sign-in: {ua_summary(user_agent)}",
+                "ts": int(time.time() * 1000),
+            },
+            ttl=3600,
+            exclude_session=new_sid,
+        )
+    except Exception:  # noqa: BLE001  an alert must never break a login
+        log.exception("sign-in alert failed")
 
 
 _ringing: dict[str, asyncio.Event] = {}  # uid -> set once the "ringing" push for that call has been delivered

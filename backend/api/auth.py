@@ -13,9 +13,11 @@ from .. import config, sso, totp
 from ..auth import (
     COOKIE_NAME,
     cookie_secure,
+    current_sid,
     hash_password,
+    issue_session,
     reauth_throttle,
-    set_session_cookie,
+    revoke_sessions,
     throttle,
     totp_throttle,
     user_throttle,
@@ -87,7 +89,7 @@ async def login(body: LoginBody, request: Request, response: Response, db: Async
     throttle.reset(key)
     user.last_login_at = datetime.now(timezone.utc)
     await db.commit()
-    set_session_cookie(response, request, user)
+    await issue_session(db, request, response, user)
     return user
 
 
@@ -116,6 +118,16 @@ async def logout(request: Request, response: Response, db: AsyncSession = Depend
                 )
             )
             await db.commit()
+    sid = current_sid(request)
+    if sid:  # the cookie is signed, so it is safe to revoke what it names even when the session already lapsed
+        from sqlalchemy import update
+
+        from ..auth import forget_session
+        from ..models_sessions import UserSession
+
+        await db.execute(update(UserSession).where(UserSession.id == sid).values(revoked=True))
+        await db.commit()
+        forget_session(sid)
     response.delete_cookie(COOKIE_NAME, path="/")
     return {"ok": True}
 
@@ -131,7 +143,7 @@ async def me(
     if sso.proxy_header_active(request):  # current_user_any already resolved `user` from the header
         current = await user_from_cookie(request.cookies.get(COOKIE_NAME), db)
         if not current or current.id != user.id:
-            set_session_cookie(response, request, user, via="proxy")
+            await issue_session(db, request, response, user, via="proxy")
     return user
 
 
@@ -151,7 +163,9 @@ async def change_password(
     user.must_change_password = False
     user.token_version += 1  # sign out other sessions
     await db.commit()
-    set_session_cookie(response, request, user)
+    keep = await issue_session(db, request, response, user, reuse=True)
+    await revoke_sessions(db, user.id, keep=keep)
+    await db.commit()
     return user
 
 
@@ -165,7 +179,9 @@ async def logout_others(
     """Sign out every other device: bump the token version, keep this one signed in."""
     user.token_version += 1
     await db.commit()
-    set_session_cookie(response, request, user)
+    keep = await issue_session(db, request, response, user, reuse=True)
+    await revoke_sessions(db, user.id, keep=keep)
+    await db.commit()
     return {"ok": True}
 
 
@@ -245,7 +261,9 @@ async def totp_enable(
     row.enabled, row.last_step = True, step
     user.token_version += 1  # every other session was created without the second factor: sign them out
     await db.commit()
-    set_session_cookie(response, request, user)
+    keep = await issue_session(db, request, response, user, reuse=True)
+    await revoke_sessions(db, user.id, keep=keep)
+    await db.commit()
     return {"enabled": True}
 
 
@@ -271,7 +289,9 @@ async def totp_disable(
     await db.delete(row)
     user.token_version += 1
     await db.commit()
-    set_session_cookie(response, request, user)
+    keep = await issue_session(db, request, response, user, reuse=True)
+    await revoke_sessions(db, user.id, keep=keep)
+    await db.commit()
     return {"enabled": False}
 
 
@@ -440,6 +460,6 @@ async def oidc_callback(
         await db.rollback()
         return _oidc_fail("Sign-in conflicted with another request. Please try again")
     resp = RedirectResponse("/", status_code=303)
-    set_session_cookie(resp, request, user, hours=config.OIDC_SESSION_HOURS)
+    await issue_session(db, request, resp, user, hours=config.OIDC_SESSION_HOURS)
     resp.delete_cookie(OIDC_COOKIE, path="/api/auth/oidc")
     return resp
