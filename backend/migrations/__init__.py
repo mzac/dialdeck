@@ -58,6 +58,7 @@ from .settings import m_a1_app_settings  # noqa: E402
 from .video import m_a2_profile_video  # noqa: E402
 from .color import m_f3_profile_color  # noqa: E402
 from .locale import m_g2_prefs_locale  # noqa: E402
+from .srv import m_h1_profile_port_explicit  # noqa: E402
 
 MIGRATIONS: list[Callable[[Connection], None]] = [
     _m1_baseline,
@@ -65,6 +66,7 @@ MIGRATIONS: list[Callable[[Connection], None]] = [
     m_a2_profile_video,
     m_f3_profile_color,
     m_g2_prefs_locale,
+    m_h1_profile_port_explicit,
 ]
 
 _VERSION_DDL = (

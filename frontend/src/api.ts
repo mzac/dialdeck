@@ -64,6 +64,8 @@ export type Profile = {
   is_enabled: boolean;
   server_host: string;
   server_port: number;
+  /** false: the port was left empty (5060 unless DNS SRV says otherwise). */
+  server_port_explicit?: boolean;
   transport: "udp" | "tcp";
   username: string;
   auth_username: string;
@@ -82,6 +84,8 @@ export type ProfileStatus = {
   enabled: boolean;
   upstream: string;
   browsers: number;
+  /** Set when DialDeck found the server through DNS SRV. */
+  srv?: { target: string; port: number } | null;
 };
 
 export type Status = { asterisk: string; last_error: string; profiles: ProfileStatus[] };

@@ -53,9 +53,10 @@ from . import logbuffer
 from .api import logs as logs_api
 from .asterisk import ami
 from .asterisk.manager import asterisk
+from . import sipsrv
 from .auth import hash_password
 from .models import User
-from .profiles import active_confs
+from .profiles import active_confs, sipsrv_refresh_loop
 
 if "OUTBOUND_ALLOWED_HOSTS" not in app_settings.SPECS:  # once per process (tests import main repeatedly)
     app_settings.register(carddav.GROUP, carddav.settings_specs())
@@ -127,14 +128,19 @@ async def lifespan(app: FastAPI):
         asterisk.on_incoming_offline = notify_incoming
         asterisk.on_event = handle_event
         async with database.SessionLocal() as db:
-            await asterisk.start(await active_confs(db))
+            confs = await active_confs(db)
+            sipsrv.applied = {c.id: c.srv for c in confs}
+            await asterisk.start(confs)
     sync_task = asyncio.create_task(carddav.sync_loop())
+    srv_task = asyncio.create_task(sipsrv_refresh_loop()) if config.ASTERISK_ENABLED else None
     yield
-    sync_task.cancel()
-    try:
-        await sync_task
-    except asyncio.CancelledError:
-        pass
+    for t in (sync_task, srv_task):
+        if t:
+            t.cancel()
+            try:
+                await t
+            except asyncio.CancelledError:
+                pass
     if config.ASTERISK_ENABLED:
         await asterisk.stop()
     backup.release_app_lock()

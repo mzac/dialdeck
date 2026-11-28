@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import config, crypto, push
+from .. import config, crypto, push, sipsrv
 from ..asterisk.manager import asterisk
 from ..asterisk.render import BROWSER_DOMAIN, endpoint_names
 from ..database import get_db
@@ -31,10 +31,12 @@ async def _clear_other_defaults(db: AsyncSession, user: User, keep_id: int) -> N
 
 def _apply(p: SipProfile, body: ProfileCreate | ProfileUpdate) -> None:
     for field in (
-        "label", "is_default", "is_enabled", "server_host", "server_port", "transport",
+        "label", "is_default", "is_enabled", "server_host", "transport",
         "username", "auth_username", "domain", "display_name", "expiry",
     ):  # fmt: skip
         setattr(p, field, getattr(body, field))
+    p.server_port = body.server_port or 5060
+    p.server_port_explicit = body.server_port is not None
     p.codecs = ",".join(body.codecs)
     if body.password:
         p.secret_ciphertext = crypto.encrypt(body.password)
@@ -86,6 +88,7 @@ async def _delete(p: SipProfile, owner: User, db: AsyncSession) -> None:
     await db.commit()
     asterisk.forget_profile(p.id)
     push.forget_profile(p.id)
+    sipsrv.forget(p.id)
     await sync_asterisk(db)
 
 
@@ -197,6 +200,11 @@ async def admin_delete(
     await _delete(await _own(profile_id, owner, db), owner, db)
 
 
+def _srv_out(pid: int) -> dict | None:
+    t = sipsrv.found(pid)
+    return {"target": t.target or t.ip, "port": t.port} if t else None
+
+
 status_router = APIRouter(prefix="/api/status", tags=["status"])
 
 
@@ -220,6 +228,7 @@ async def status(user: User = Depends(current_user), db: AsyncSession = Depends(
                 "enabled": p.is_enabled,
                 "upstream": st["upstream"].get(n["up"], "Not configured" if not p.is_enabled else "Unknown"),
                 "browsers": st["browsers"].get(n["web"], 0),
+                "srv": _srv_out(p.id),
             }
         )
     return {"asterisk": st["asterisk"], "last_error": asterisk.last_error, "profiles": profiles}

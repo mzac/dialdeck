@@ -139,14 +139,17 @@ function ClickToCall() {
   );
 }
 
-type FormState = Omit<Profile, "id" | "owner_id" | "has_password"> & { password: string };
+type FormState = Omit<Profile, "id" | "owner_id" | "has_password" | "server_port"> & {
+  password: string;
+  server_port: number | null; // null = automatic: 5060, or the port DNS SRV gives for a domain
+};
 
 const EMPTY: FormState = {
   label: "",
   is_default: false,
   is_enabled: true,
   server_host: "",
-  server_port: 5060,
+  server_port: null,
   transport: "udp",
   username: "",
   auth_username: "",
@@ -168,7 +171,9 @@ export function ProfileForm({
   focusPassword?: boolean;
   base?: string; // admins editing someone else's accounts use /api/users/{id}/profiles
 }) {
-  const [f, setF] = useState<FormState>(profile ? { ...profile, password: "" } : EMPTY);
+  const [f, setF] = useState<FormState>(
+    profile ? { ...profile, server_port: profile.server_port_explicit === false ? null : profile.server_port, password: "" } : EMPTY,
+  );
   const [advanced, setAdvanced] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -197,7 +202,7 @@ export function ProfileForm({
     setF((s) => ({
       ...s,
       server_host: p.server_host ?? s.server_host,
-      server_port: p.server_port,
+      server_port: p.server_port === 5060 ? null : p.server_port,
       transport: p.transport,
       codecs: p.codecs,
     }));
@@ -262,7 +267,7 @@ export function ProfileForm({
   }
 
   if (phase !== "form") {
-    const hostPort = `${f.server_host}:${f.server_port}`;
+    const hostPort = f.server_port ? `${f.server_host}:${f.server_port}` : f.server_host;
     return (
       <div className="mx-auto max-w-2xl space-y-4 p-4 pb-10" role="status">
         <h1 className="text-xl font-semibold">{profile ? "Edit account" : "Add account"}</h1>
@@ -414,8 +419,8 @@ export function ProfileForm({
       {advanced && (
         <section id="advanced-settings" className="card -mt-4 space-y-4 rounded-t-none border-t border-t-border p-4">
           <div className="grid grid-cols-2 gap-3">
-            <Field label="Port">
-              <input className="input" type="number" inputMode="numeric" min={1} max={65535} value={f.server_port} onChange={(e) => up("server_port", Number(e.target.value))} />
+            <Field label="Port" hint="Leave empty for 5060, or the port DNS SRV records give for a domain.">
+              <input className="input" type="number" inputMode="numeric" min={1} max={65535} value={f.server_port ?? ""} placeholder="Auto" onChange={(e) => up("server_port", e.target.value === "" ? null : Number(e.target.value))} />
             </Field>
             <Field label="Transport">
               <select className="input" value={f.transport} onChange={(e) => up("transport", e.target.value as "udp" | "tcp")}>

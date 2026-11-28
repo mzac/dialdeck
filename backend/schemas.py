@@ -93,7 +93,7 @@ class ProfileBase(BaseModel):
     is_default: bool = False
     is_enabled: bool = True
     server_host: str
-    server_port: int = Field(default=5060, ge=1, le=65535)
+    server_port: int | None = Field(default=None, ge=1, le=65535)  # None = automatic (5060, or DNS SRV for a domain)
     transport: Literal["udp", "tcp"] = "udp"
     username: str
     auth_username: str = ""
@@ -173,6 +173,7 @@ class ProfileOut(BaseModel):
     is_enabled: bool
     server_host: str
     server_port: int
+    server_port_explicit: bool = True  # False: port left empty, so DNS SRV may choose it for a domain server
     transport: str
     username: str
     auth_username: str

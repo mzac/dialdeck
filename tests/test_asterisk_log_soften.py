@@ -7,7 +7,8 @@ def test_resolver_error_is_softened():
     assert (
         "ERROR[" not in out
         and out.startswith("[2026-11-28 20:52:50] NOTICE[39]")
-        and "SRV/NAPTR lookups are unavailable" in out
+        and "DialDeck resolves SRV" in out
+        and "are unavailable: use an IP" not in out
         and "harmless" not in out
     )
 
