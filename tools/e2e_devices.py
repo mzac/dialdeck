@@ -17,6 +17,7 @@ def checks(browser, alice, bob, h) -> None:
     check = h.check
     _, before = h.api(alice, "GET", "/api/devices")  # earlier checks left sessions behind
     n0 = len(before or [])
+    ids0 = {d.get("id") for d in (before or [])}
     second = h.new_page(browser)
     try:
         h.login(second, "admin", "admin-pass-1")
@@ -38,22 +39,27 @@ def checks(browser, alice, bob, h) -> None:
         alice.get_by_role("button", name="Settings", exact=True).click()
         devices = alice.get_by_label("Devices", exact=True)
         expect(devices).to_be_visible(timeout=15000)
+        # Compare with what the API says now rather than a count taken earlier: the number of sessions left behind by
+        # earlier modules depends on which modules ran in this shard.
+        _, now = h.api(alice, "GET", "/api/devices")
+        n1 = len(now or [])
         try:
-            expect(devices.locator("li")).to_have_count(n0 + 1, timeout=15000)
+            expect(devices.locator("li")).to_have_count(n1, timeout=15000)
         except AssertionError:  # the list may have been fetched before the second sign-in: reload it once
             alice.reload()
             h.wait_ready(alice)
             alice.get_by_role("button", name="Settings", exact=True).click()
             devices = alice.get_by_label("Devices", exact=True)
-            expect(devices.locator("li")).to_have_count(n0 + 1, timeout=30000)
-        check("Devices lists the new session", devices.locator("li").count() == n0 + 1)
+            expect(devices.locator("li")).to_have_count(n1, timeout=30000)
+        new_ids = {d.get("id") for d in (now or [])} - ids0
+        check("Devices lists the new session", bool(new_ids) and devices.locator("li").count() == n1, f"{n0} -> {n1} sessions")
         check("one of them is flagged 'This device'", devices.get_by_text("This device").count() == 1)
 
         # Revoke the second device from the first
         devices.get_by_role("button", name="Sign out", exact=False).first.click()
         devices.get_by_role("button", name="Sign out", exact=False).first.click()  # confirm
-        expect(devices.locator("li")).to_have_count(n0, timeout=15000)
-        check("revoked device disappears from the list", devices.locator("li").count() == n0)
+        expect(devices.locator("li")).to_have_count(n1 - 1, timeout=15000)
+        check("revoked device disappears from the list", devices.locator("li").count() == n1 - 1)
 
         # the second device's next API call bounces it to the login page; the first stays signed in
         time.sleep(0.5)
