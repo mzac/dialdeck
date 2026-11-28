@@ -150,8 +150,12 @@ class ScrubFilter(logging.Filter):
 
     def filter(self, record: logging.LogRecord) -> bool:
         try:
-            record.msg = scrub(record.getMessage(), None)
-            record.args = None
+            if record.name == "uvicorn.access" and isinstance(record.args, tuple):
+                # uvicorn's formatter unpacks the args tuple itself: keep its shape, scrub the strings (query tokens)
+                record.args = tuple(scrub(a, None) if isinstance(a, str) else a for a in record.args)
+            else:
+                record.msg = scrub(record.getMessage(), None)
+                record.args = None
             if record.exc_info and not record.exc_text:
                 record.exc_text = logging.Formatter().formatException(record.exc_info)
             if record.exc_text:

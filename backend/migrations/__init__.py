@@ -81,6 +81,20 @@ def latest() -> int:
     return len(MIGRATIONS)
 
 
+KEEP_BACKUPS = 2  # pre-migration copies hold every user's data (incl. deleted users); don't keep them forever
+
+
+def _prune_backups(db_file: Path, keep: int = KEEP_BACKUPS) -> None:
+    """Delete all but the newest `keep` `<db>.bak-v<N>` files (highest N = newest)."""
+    found: list[tuple[int, Path]] = []
+    for f in db_file.parent.glob(f"{db_file.name}.bak-v*"):
+        tail = f.name.rsplit(".bak-v", 1)[1]
+        if tail.isdigit():
+            found.append((int(tail), f))
+    for _, f in sorted(found)[:-keep] if keep else sorted(found):
+        f.unlink(missing_ok=True)
+
+
 def _backup(db_file: Path, version: int) -> Path:
     dest = db_file.with_name(f"{db_file.name}.bak-v{version}")
     if dest.exists():  # keep the first (pre-migration) copy; a later retry must not replace it with a half-migrated one
@@ -93,6 +107,7 @@ def _backup(db_file: Path, version: int) -> Path:
     finally:
         dst.close()
         src.close()
+    _prune_backups(db_file)
     return dest
 
 

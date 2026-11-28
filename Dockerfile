@@ -20,11 +20,18 @@ LABEL org.opencontainers.image.title="DialDeck" \
 # Asterisk is the hidden media engine: WebRTC (browser) <-> plain SIP/RTP (your PBX).
 # Package versions come from the pinned Alpine 3.24 release (Asterisk 22 LTS). apk can't pin
 # exact versions reliably: Alpine drops superseded builds from its mirrors.
-RUN apk add --no-cache tini asterisk asterisk-opus asterisk-srtp
+# `apk upgrade` pulls in OS security fixes released after the (pinned) base image was built, e.g. OpenSSL.
+RUN apk upgrade --no-cache && apk add --no-cache tini asterisk asterisk-opus asterisk-srtp
 
 WORKDIR /app
 COPY requirements.txt .
-RUN pip install --no-cache-dir --root-user-action=ignore --require-hashes -r requirements.txt
+# pip, setuptools and wheel are build tools (and carry their own vendored libraries with CVEs): the app never needs
+# them at runtime, so they are removed once the requirements are installed.
+RUN pip install --no-cache-dir --root-user-action=ignore --require-hashes -r requirements.txt \
+    && (pip uninstall -y --root-user-action=ignore pip setuptools wheel || true) \
+    && rm -rf /usr/local/lib/python3.15/site-packages/pip* /usr/local/lib/python3.15/site-packages/setuptools* \
+              /usr/local/lib/python3.15/site-packages/wheel* /usr/local/lib/python3.15/site-packages/pkg_resources \
+              /usr/local/lib/python3.15/ensurepip /usr/local/bin/pip /usr/local/bin/pip3*
 
 COPY backend/ ./backend/
 COPY --from=frontend /app/static ./static/

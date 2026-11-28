@@ -93,3 +93,19 @@ def test_backup_never_overwrites_the_first_copy(tmp_path):
     c.close()
     migrations._backup(path, 3)
     assert _cols(first, "t") == ["a"]
+
+
+def test_old_migration_backups_are_pruned(tmp_path):
+    db = tmp_path / "x.db"
+    for v in (0, 1, 2, 9, 10):
+        (tmp_path / f"x.db.bak-v{v}").write_text("b")
+    (tmp_path / "x.db.bak-vfoo").write_text("keep: not a backup we manage")
+    migrations._prune_backups(db)
+    assert sorted(p.name for p in tmp_path.glob("x.db.bak-v*")) == ["x.db.bak-v10", "x.db.bak-v9", "x.db.bak-vfoo"]
+
+
+async def test_connections_overwrite_deleted_data(app):
+    from backend import database
+
+    async with database.engine.connect() as conn:
+        assert (await conn.exec_driver_sql("PRAGMA secure_delete")).scalar() == 1

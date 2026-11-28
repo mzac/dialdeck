@@ -254,7 +254,13 @@ def test_stdout_handler_scrubs_sip_traces():
             lg.exception("failed")
     finally:
         logging.getLogger().removeHandler(handler)
+        access = ("1.2.3.4:5", "GET", "/ws-sip?token=abc123def456", "1.1", 200)  # uvicorn's args tuple must survive
+        logging.getLogger("uvicorn.access").handlers.append(handler)
+        logbuffer.install()
+        logging.getLogger("uvicorn.access").info('%s - "%s %s HTTP/%s" %d', *access)
+        logging.getLogger("uvicorn.access").handlers.remove(handler)
     out = stream.getvalue()
+    assert "abc123def456" not in out and "GET /ws-sip" in out
     for secret in ("deadbeef0123", "n0nce", "zz99", "hunter2", "tok123456"):
         assert secret not in out
     assert "alice" in out and "REGISTER sip:pbx.example.com" in out and "[scrubbed]" in out
