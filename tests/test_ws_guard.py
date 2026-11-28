@@ -214,3 +214,48 @@ def test_tags_cannot_be_laundered_through_forged_invites():
     assert allowed(g, refer("<sip:1003@pbx?Replaces=mine%40host%3Bto-tag%3Dftag%3Bfrom-tag%3Dttag>"))
     assert not allowed(g, refer("<sip:1003@pbx?Replaces=mine%40host%3Bto-tag%3Dttag%3Bfrom-tag%3Df2>"))
     assert not allowed(g, refer("<sip:1003@pbx?Replaces=mine%40host%3Bto-tag%3Dttag>"))  # one tag is not enough
+
+
+# ---- whitespace-only line: pjsip keeps parsing headers after it, the proxy must not stop there ------------------
+
+
+def _ws_frame(hidden: str) -> str:
+    return (
+        "REFER sip:1001@pbx SIP/2.0\r\nVia: SIP/2.0/WSS x.invalid;branch=z9hG4bK2\r\nFrom: <sip:1002@pbx>;tag=abc\r\n"
+        "To: <sip:1001@pbx>;tag=def\r\nCall-ID: referid\r\nCSeq: 5 REFER\r\nContent-Length: 80\r\nX-A: a\r\n \r\n"
+        + hidden
+        + "\r\n\r\n"
+        + "\r\n" * 40
+    )
+
+
+def test_whitespace_only_line_hides_replaces_header():
+    g = guard_with_dialog()
+    assert not allowed(g, _ws_frame("Replaces: victim@host;to-tag=a;from-tag=b"))
+    assert g.reject == 400
+
+
+def test_whitespace_only_line_hides_refer_to():
+    g = guard_with_dialog()
+    assert not allowed(g, _ws_frame("Refer-To: <sip:1003@pbx?Replaces=victim%40host%3Bto-tag%3Da%3Bfrom-tag%3Db>"))
+
+
+def test_whitespace_only_line_with_tab_and_bare_lf():
+    g = guard_with_dialog()
+    raw = "REFER sip:1001@pbx SIP/2.0\nCall-ID: x\nCSeq: 1 REFER\n\t\nReplaces: v;to-tag=a;from-tag=b\n\n"
+    assert not allowed(g, raw)
+
+
+def test_replaces_backstop_outside_known_headers():
+    g = guard_with_dialog()
+    assert not allowed(g, refer("<sip:1003@pbx>", name="X-Evil", extra=["X-More: replaces"]))
+    assert not allowed(g, msg("OPTIONS sip:a@b SIP/2.0", ["Call-ID: z", "CSeq: 1 OPTIONS", "X-Y: %52eplaces"]))
+    # option tags are fine
+    assert allowed(
+        g, msg("OPTIONS sip:a@b SIP/2.0", ["Call-ID: z", "CSeq: 1 OPTIONS", "Supported: replaces, outbound"])
+    )
+
+
+def test_folded_header_is_still_allowed():
+    g = guard_with_dialog()
+    assert allowed(g, msg("OPTIONS sip:a@b SIP/2.0", ["Call-ID: z", "CSeq: 1 OPTIONS", "X-A: one", " two"]))
