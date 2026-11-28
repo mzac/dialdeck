@@ -80,7 +80,11 @@ class CallRecord(Base):
     """One call on one profile, written from dialplan UserEvents (so calls made while no tab is open count too)."""
 
     __tablename__ = "call_records"
-    __table_args__ = (Index("ix_call_records_owner_started", "owner_id", "started_at"),)
+    __table_args__ = (
+        Index("ix_call_records_owner_started", "owner_id", "started_at"),
+        # one row per Asterisk channel: Start and End events for the same call must meet in the same row
+        Index("ix_call_records_owner_uniqueid", "owner_id", "uniqueid", unique=True),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))

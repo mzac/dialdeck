@@ -139,6 +139,7 @@ type Leg = {
 
 class PhoneEngine {
   private legs = new Map<number, Leg>();
+  private gens = new Map<number, number>(); // per-profile connect() generation
   private activeId: number | null = null;
   private session: Session | null = null;
   private sessionLeg: number | null = null;
@@ -187,7 +188,7 @@ class PhoneEngine {
     this.mirrorActive();
     for (const id of enabledIds) if (!this.legs.has(id)) void this.connect(id);
     for (const id of [...this.legs.keys()]) {
-      if (!enabledIds.includes(id) && this.sessionLeg !== id) void this.stopLeg(id);
+      if (!enabledIds.includes(id) && this.sessionLeg !== id) void this.cancelLeg(id);
     }
   }
 
@@ -196,7 +197,12 @@ class PhoneEngine {
     const existing = this.legs.get(profileId);
     if (existing && !force && usePhone.getState().regByProfile[profileId]?.reg !== "failed") return;
     if (this.session && this.sessionLeg === profileId) return; // never tear down a live call
+    // Generation counter: concurrent connect() calls for one profile must not each create a UserAgent.
+    // Only the newest call may proceed after an await; older ones bail out (and their leg is stopped).
+    const gen = (this.gens.get(profileId) ?? 0) + 1;
+    this.gens.set(profileId, gen);
     await this.stopLeg(profileId);
+    if (this.gens.get(profileId) !== gen) return; // superseded while stopping the old leg
     const leg: Leg = { profileId, ua: null, registerer: null, creds: null, timer: null, delay: 1000, lastCredsFetch: Date.now(), stopped: false };
     this.legs.set(profileId, leg);
     this.setLeg(profileId, "connecting");
@@ -206,7 +212,7 @@ class PhoneEngine {
       if (!leg.stopped) this.setLeg(profileId, "failed", `Couldn't start the phone: ${(e as Error).message}`);
       return;
     }
-    if (leg.stopped) return;
+    if (leg.stopped || this.gens.get(profileId) !== gen) return;
     const c = leg.creds;
     const wsUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${c.ws_path}`;
     const ua = new UserAgent({
@@ -242,6 +248,10 @@ class PhoneEngine {
     });
     try {
       await ua.start();
+      if (leg.stopped || this.gens.get(profileId) !== gen) {
+        await ua.stop().catch(() => {});
+        return;
+      }
       await this.register(leg);
     } catch (e) {
       if (leg.stopped) return;
@@ -309,6 +319,12 @@ class PhoneEngine {
     }
   }
 
+  /** Stop a leg and invalidate any connect() still in flight for it. */
+  private async cancelLeg(pid: number) {
+    this.gens.set(pid, (this.gens.get(pid) ?? 0) + 1);
+    await this.stopLeg(pid);
+  }
+
   private async stopLeg(pid: number) {
     const leg = this.legs.get(pid);
     if (!leg) return;
@@ -335,7 +351,7 @@ class PhoneEngine {
   /** Drop every registration (sign-out). */
   async disconnect() {
     this.hangup();
-    await Promise.all([...this.legs.keys()].map((id) => this.stopLeg(id)));
+    await Promise.all([...new Set([...this.legs.keys(), ...this.gens.keys()])].map((id) => this.cancelLeg(id)));
     usePhone.setState({ regByProfile: {} });
     this.mirrorActive();
   }

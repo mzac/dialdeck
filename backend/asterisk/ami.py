@@ -23,7 +23,9 @@ async def _read_message(reader: asyncio.StreamReader) -> dict[str, str]:
                 return msg
             continue
         key, _, value = line.partition(":")
-        msg[key.strip()] = value.strip()
+        # Keep the FIRST value of a duplicate header: values we don't control (e.g. caller name) must
+        # never be able to override the headers the dialplan wrote before them.
+        msg.setdefault(key.strip(), value.strip())
 
 
 def _encode(fields: dict[str, str]) -> bytes:

@@ -203,8 +203,33 @@ def test_call_history_events_are_per_profile():
     assert 'REGEX("^PJSIP/p2-web-"' in out
     # free text from the caller is URI-encoded so a comma can't inject extra UserEvent fields
     assert "URIENCODE(${CALLERID(name)})" in inn
-    # the offline-push event still fires
-    assert "UserEvent(DialDeckIncomingOffline,Profile: 2," in inn
+    # the offline-push event still fires, with caller data URI-encoded (a ",Profile: 2" in a name can't inject a header)
+    assert "UserEvent(DialDeckIncomingOffline,Profile: 2,CallerNum: ${DD_NUM},CallerName: ${DD_NAME})" in inn
+    assert "Set(DD_NAME=${URIENCODE(${CALLERID(name)})})" in inn and "Set(DD_NUM=${URIENCODE(${CALLERID(num)})})" in inn
+    assert "CallerName: ${CALLERID" not in inn
+
+
+def test_upstream_endpoint_refuses_refer():
+    pj = render_profiles([conf(1)])["pjsip_profiles.conf"]
+    up = pj.split("[p1-up]\ntype=endpoint")[1].split("type=registration")[0]
+    assert "allow_transfer=no" in up
+    web = pj.split("[p1-web]\ntype=endpoint")[1]
+    assert "allow_transfer=yes" in web
+
+
+def test_transferred_inbound_call_is_closed_as_answered_in_out_context():
+    out = contexts(render_profiles([conf(1), conf(2)])["extensions_profiles.conf"])["p2-out"]
+    lines = [ln.strip() for ln in out.splitlines()]
+    i = next(i for i, ln in enumerate(lines) if "n(xfer)" in ln)
+    j = next(i for i, ln in enumerate(lines) if "n(dial)" in ln)
+    assert i < j
+    block = "\n".join(lines[i:j])
+    assert 'GotoIf($["${DD_REC}"!="1"]?dial)' in block
+    assert "UserEvent(DialDeckCallEnd,Profile: 2," in block and "Status: ANSWER" in block
+    assert "Answered: ${ANSWEREDTIME}" in block and "Set(DD_REC=)" in block
+    # web-leg calls skip the xfer block (they jump to dial after recording the start)
+    assert any(ln.endswith("Goto(dial)") for ln in lines[:i])
+    assert "Goto(p" not in out.replace("Goto(dial)", "")  # same-context labels only
 
 
 def test_blind_transfer_is_pinned_to_own_context():

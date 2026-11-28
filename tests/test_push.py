@@ -64,3 +64,14 @@ async def test_subscribe_is_per_user(make_user):
     assert (await alice.post("/api/push/subscribe", json={**sub, "endpoint": "http://insecure"})).status_code == 422
     bad = {**sub, "endpoint": "https://push.example.com/x", "keys": {"p256dh": "nope", "auth": auth}}
     assert (await alice.post("/api/push/subscribe", json=bad)).status_code == 422
+
+
+async def test_ami_parser_keeps_first_duplicate_header():
+    import asyncio
+
+    from backend.asterisk.ami import _read_message
+
+    r = asyncio.StreamReader()
+    r.feed_data(b"Event: UserEvent\r\nProfile: 1\r\nCallerName: x\r\nProfile: 2\r\n\r\n")
+    msg = await _read_message(r)
+    assert msg["Profile"] == "1"

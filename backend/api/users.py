@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth import hash_password
 from ..database import get_db
 from ..deps import require_admin
-from ..models import Favorite, PushSubscription, SipProfile, User
+from ..models import CallRecord, Favorite, PushSubscription, SipProfile, User
 from ..asterisk.render import endpoint_names
 from ..profiles import sync_asterisk, upstream_states
 from ..schemas import UserCreate, UserOut, UserUpdate
@@ -85,6 +85,7 @@ async def delete_user(user_id: int, admin: User = Depends(require_admin), db: As
         raise HTTPException(400, "You can't delete yourself")
     await db.execute(delete(SipProfile).where(SipProfile.owner_id == user.id))
     await db.execute(delete(PushSubscription).where(PushSubscription.user_id == user.id))
+    await db.execute(delete(CallRecord).where(CallRecord.owner_id == user.id))
     await db.execute(delete(Favorite).where(Favorite.owner_id == user.id))
     await db.delete(user)
     await db.commit()

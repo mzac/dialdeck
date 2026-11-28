@@ -175,7 +175,7 @@ def main() -> int:
             check("hold / resume (re-INVITE)", False, str(e).splitlines()[0])
 
         # navigate away and back mid-call: call must survive
-        alice.get_by_role("button", name="Recents").click()
+        alice.get_by_role("button", name="Recents", exact=True).click()
         expect(alice.get_by_text("Call in progress")).to_be_visible()
         before = stats(alice).get("bytesReceived", 0)
         time.sleep(2)
@@ -246,7 +246,7 @@ def main() -> int:
         expect(alice.get_by_label("Number")).to_be_visible(timeout=5000)
 
         # ---- 4. admin adds a second user ----------------------------------------------------------
-        alice.get_by_role("button", name="More").click()
+        alice.get_by_role("button", name="More", exact=True).click()
         alice.get_by_role("button", name="Users").click()
         alice.get_by_role("button", name="Add", exact=True).click()
         alice.get_by_placeholder("Username").fill("bob")
@@ -298,9 +298,22 @@ def main() -> int:
                 sa.get("bytesReceived", 0) > 5000 and sb.get("bytesReceived", 0) > 5000,
                 f"alice recv={sa.get('bytesReceived')}B bob recv={sb.get('bytesReceived')}B",
             )
-            bob.get_by_role("button", name="Hang up").click()
+            # blind transfer: bob sends alice to the echo test; alice's audio keeps flowing, bob is free
+            bob.get_by_role("button", name="Transfer").click()
+            bob.get_by_placeholder("Number or extension").fill("600")
+            bob.get_by_role("button", name="Transfer", exact=True).last.click()
+            try:
+                expect(bob.get_by_label("Number")).to_be_visible(timeout=10000)
+                before = stats(alice).get("bytesReceived", 0)
+                time.sleep(3)
+                after = stats(alice).get("bytesReceived", 0)
+                chans = ast("core show channels concise")
+                check("blind transfer: transferee reconnected, transferor freed", after > before and "p1-" in chans, f"alice recv {before}→{after}B")
+            except AssertionError as e:
+                check("blind transfer", False, str(e).splitlines()[0])
+            alice.get_by_role("button", name="Hang up").click()
             expect(alice.get_by_label("Number")).to_be_visible(timeout=5000)
-            check("hang-up on one side ends both", True)
+            check("hang-up ends the call", True)
         except AssertionError as e:
             check("alice → bob call", False, str(e).splitlines()[0])
             print(ast("pjsip show contacts"))
@@ -364,11 +377,18 @@ def main() -> int:
         except AssertionError as e:
             check("inbound call from PBX", False, str(e).splitlines()[0])
 
+        # ---- 7b. server-side call history ----------------------------------------------------------
+        hist = alice.evaluate("fetch('/api/history').then(r => r.json())")
+        dirs = {(h.get("direction"), h.get("disposition")) for h in hist} if isinstance(hist, list) else set()
+        check("server-side call history recorded", ("out", "answered") in dirs and any(d[0] == "in" for d in dirs), f"{len(hist) if isinstance(hist, list) else hist} rows: {sorted(dirs)}")
+        bob_hist = bob.evaluate("fetch('/api/history').then(r => r.json())")
+        check("history is per user", isinstance(bob_hist, list) and all(h.get("id") not in {x.get("id") for x in hist} for h in bob_hist))
+
         # ---- 8. remaining screens -------------------------------------------------------------------
         time.sleep(2)
-        alice.get_by_role("button", name="Recents").click()
+        alice.get_by_role("button", name="Recents", exact=True).click()
         shot(alice, "14-recents")
-        alice.get_by_role("button", name="More").click()
+        alice.get_by_role("button", name="More", exact=True).click()
         shot(alice, "15-more")
         alice.get_by_role("button", name="Connection status", exact=True).click()
         time.sleep(1)

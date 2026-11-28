@@ -35,6 +35,8 @@ type AppState = {
   loadFavorites: () => Promise<void>;
   addFavorite: (name: string, number: string) => Promise<void>;
   removeFavorite: (id: number) => Promise<void>;
+  authLost: boolean; // the login session expired; App signs out once any call in progress has ended
+  dropSession: () => void;
   status: Status | null;
   activeProfileId: number | null;
   theme: Theme;
@@ -125,11 +127,15 @@ export const useApp = create<AppState>((set, get) => ({
 
   logout: async () => {
     await api.post("/api/auth/logout").catch(() => {});
-    set({ user: null, profiles: [], favorites: [], status: null, page: "phone" });
+    set({ user: null, profiles: [], favorites: [], status: null, page: "phone", authLost: false });
   },
+
+  authLost: false,
+  dropSession: () => set({ user: null, profiles: [], favorites: [], status: null, page: "phone", authLost: false }),
 }));
 
-// Session expired (a 401 from the API or the phone socket): drop back to the Login page.
+// Session expired (a 401 from the API or the phone socket). Only flag it: App signs out right away,
+// or once the current call ends (signing out tears down the phone and would hang up a live call).
 onAuthLost(() => {
-  if (useApp.getState().user) useApp.setState({ user: null, profiles: [], favorites: [], status: null, page: "phone" });
+  if (useApp.getState().user) useApp.setState({ authLost: true });
 });

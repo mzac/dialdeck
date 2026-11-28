@@ -1,5 +1,6 @@
 from collections.abc import AsyncIterator
 
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
@@ -20,6 +21,14 @@ def init_engine(url: str | None = None) -> None:
         config.DATA_DIR.mkdir(parents=True, exist_ok=True)
         url = f"sqlite+aiosqlite:///{config.DATA_DIR / 'dialdeck.db'}"
     engine = create_async_engine(url)
+
+    @event.listens_for(engine.sync_engine, "connect")
+    def _sqlite_fk_on(dbapi_conn, _record):
+        # SQLite ignores FOREIGN KEY / ON DELETE CASCADE unless this is set on every connection.
+        cur = dbapi_conn.cursor()
+        cur.execute("PRAGMA foreign_keys=ON")
+        cur.close()
+
     SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 
 

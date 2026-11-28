@@ -10,6 +10,7 @@ import os
 import secrets
 import shutil
 import socket
+from urllib.parse import unquote
 from pathlib import Path
 
 from .. import config
@@ -74,6 +75,9 @@ class AsteriskManager:
         self.on_incoming_offline = None  # async (profile_id, caller_num, caller_name) -> None
         self.on_event = None  # async (event dict) -> None, for every user event
         self._bg: set[asyncio.Task] = set()
+        # History events (Start/End of a call) must be handled in order: one consumer drains this queue.
+        self._event_queue: asyncio.Queue[dict[str, str]] = asyncio.Queue()
+        self._consumer_task: asyncio.Task | None = None
         self._events_task: asyncio.Task | None = None
 
     # ---- files ---------------------------------------------------------------------
@@ -113,6 +117,16 @@ class AsteriskManager:
         self.prepare(profiles)
         self._task = asyncio.create_task(self._supervise())
         self._events_task = asyncio.create_task(self._listen())
+        self._consumer_task = asyncio.create_task(self._consume_events())
+
+    async def _consume_events(self) -> None:
+        while True:
+            ev = await self._event_queue.get()
+            try:
+                if self.on_event:
+                    await self.on_event(ev)
+            except Exception:  # noqa: BLE001
+                log.exception("event handler failed")
 
     async def _listen(self) -> None:
         """Long-lived AMI connection for dialplan UserEvents (incoming call while offline → push)."""
@@ -120,17 +134,19 @@ class AsteriskManager:
             try:
                 async for ev in ami.events(self.ami_secret):
                     if self.on_event and ev.get("UserEvent"):
-                        t = asyncio.create_task(self.on_event(ev))
-                        self._bg.add(t)
-                        t.add_done_callback(self._bg.discard)
+                        self._event_queue.put_nowait(ev)
                     if ev.get("UserEvent") == "DialDeckIncomingOffline" and self.on_incoming_offline:
                         try:
                             pid = int(ev.get("Profile", "0"))
                         except ValueError:
                             continue
-                        asyncio.create_task(
-                            self.on_incoming_offline(pid, ev.get("CallerNum", ""), ev.get("CallerName", ""))
+                        t = asyncio.create_task(
+                            self.on_incoming_offline(
+                                pid, unquote(ev.get("CallerNum", "")), unquote(ev.get("CallerName", ""))
+                            )
                         )
+                        self._bg.add(t)  # push events are independent of each other; keep a reference
+                        t.add_done_callback(self._bg.discard)
             except (OSError, ami.AMIError, asyncio.IncompleteReadError):
                 pass
             await asyncio.sleep(2)  # Asterisk starting/restarting
@@ -170,7 +186,7 @@ class AsteriskManager:
                 await asyncio.wait_for(self.proc.wait(), 10)
             except TimeoutError:
                 self.proc.kill()
-        for task in (self._task, self._events_task):
+        for task in (self._task, self._events_task, self._consumer_task):
             if task:
                 task.cancel()
 

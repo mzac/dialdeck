@@ -41,6 +41,7 @@ async def lifespan(app: FastAPI):
         database.init_engine()
     await database.create_all()
     await ensure_admin()
+    await history.close_stale()
     if config.ASTERISK_ENABLED:
         from .push import notify_incoming
 

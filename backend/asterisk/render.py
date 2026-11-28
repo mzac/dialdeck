@@ -108,6 +108,9 @@ force_rport=yes
 rewrite_contact=yes
 dtmf_mode=rfc4733
 send_rpid=yes
+; res_pjsip_refer is loaded for the browser leg; without this the PBX could REFER this
+; endpoint too, and the transferred call would land in {n['in']}.
+allow_transfer=no
 
 [{n['up']}]
 type=registration
@@ -176,11 +179,18 @@ def render_profile_dialplan(p: ProfileConf) -> str:
  same => n,Set(NUMBER=${{FILTER(0-9A-Za-z+*#,${{EXTEN}})}})
  same => n,GotoIf($["${{NUMBER}}"!="${{EXTEN}}"]?bad)
  ; Record only calls that start on the browser leg; a party transferred away re-enters this context.
- same => n,GotoIf($[${{REGEX("^PJSIP/{n['web']}-" ${{CHANNEL(name)}})}}]?rec:dial)
+ same => n,GotoIf($[${{REGEX("^PJSIP/{n['web']}-" ${{CHANNEL(name)}})}}]?rec:xfer)
  same => n(rec),Set(DD_REC=1)
  same => n,Set(DD_DIR=out)
  same => n,Set(DD_NUM=${{NUMBER}})
  same => n,UserEvent(DialDeckCallStart,Profile: {p.id},Uniqueid: ${{UNIQUEID}},Direction: out,Number: ${{NUMBER}})
+ same => n,Goto(dial)
+ ; A recorded inbound call (pN-up channel, DD_REC=1) that was blind-transferred re-enters here. It was already
+ ; answered, so close its history row now (the transfer leg's DIALSTATUS would turn it into "missed")
+ ; and clear DD_REC so `h` doesn't log it a second time.
+ same => n(xfer),GotoIf($["${{DD_REC}}"!="1"]?dial)
+ same => n,UserEvent(DialDeckCallEnd,Profile: {p.id},Uniqueid: ${{UNIQUEID}},Direction: ${{DD_DIR}},Number: ${{DD_NUM}},Name: ${{DD_NAME}},Status: ANSWER,Answered: ${{ANSWEREDTIME}},Cause: 16)
+ same => n,Set(DD_REC=)
  same => n(dial),Dial(PJSIP/${{NUMBER}}@{n['up']},120)
  same => n,Hangup()
  same => n(bad),Hangup(21)
@@ -196,7 +206,8 @@ def render_profile_dialplan(p: ProfileConf) -> str:
  same => n,GotoIf($["${{TARGETS}}"!=""]?dial)
  ; No browser online: tell the app (it pushes a notification), keep the caller ringing
  ; and wait up to {WAKE_SECONDS}s for a device to wake up and register.
- same => n,UserEvent(DialDeckIncomingOffline,Profile: {p.id},CallerNum: ${{CALLERID(num)}},CallerName: ${{CALLERID(name)}})
+ ; DD_NUM/DD_NAME are URI-encoded: a "," in a caller name must not inject extra UserEvent headers.
+ same => n,UserEvent(DialDeckIncomingOffline,Profile: {p.id},CallerNum: ${{DD_NUM}},CallerName: ${{DD_NAME}})
  same => n,Ringing()
  same => n,Set(WAITED=0)
  same => n(wait),Wait(1)

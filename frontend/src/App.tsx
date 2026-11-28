@@ -64,6 +64,12 @@ export default function App() {
 
   // Ask before closing the tab during a call.
   const inCall = usePhone((s) => !!s.call && s.call.state !== "ended");
+  // Session expired: sign out now, or after the current call (the media socket outlives the login cookie).
+  const authLost = useApp((s) => s.authLost);
+  const dropSession = useApp((s) => s.dropSession);
+  useEffect(() => {
+    if (authLost && !inCall) dropSession();
+  }, [authLost, inCall, dropSession]);
   useEffect(() => {
     if (!inCall) return;
     const h = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -85,6 +91,11 @@ export default function App() {
       {page === "status" && <StatusPage />}
       {page === "diag" && <Diagnostics />}
       <IncomingCall />
+      {authLost && inCall && (
+        <div role="status" className="fixed inset-x-4 top-3 z-50 rounded-lg bg-surface-2 px-3 py-2 text-center text-sm text-muted shadow">
+          Signed out, finish your call
+        </div>
+      )}
     </Layout>
   );
 }

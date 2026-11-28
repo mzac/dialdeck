@@ -7,6 +7,7 @@ from urllib.parse import unquote
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import database
@@ -24,7 +25,8 @@ def disposition_for(direction: str, status: str, answered_secs: int, cause: int 
     if status == "ANSWER" or answered_secs > 0:
         return "answered"
     if status == "BUSY":
-        return "busy"
+        # inbound BUSY is the browser declining (486 for DND/busy), which is a missed call for the user
+        return "missed" if direction == "in" else "busy"
     if status in ("CHANUNAVAIL", "CONGESTION"):
         return "failed"
     if direction == "in":
@@ -69,40 +71,76 @@ async def handle_event(ev: dict[str, str]) -> None:
     direction = ev.get("Direction", "")
     if pid is None or not uid or direction not in ("in", "out"):
         return
-    try:
-        async with database.SessionLocal() as db:
-            owner = await db.scalar(select(SipProfile.owner_id).where(SipProfile.id == pid))
-            if owner is None:
-                return
-            rec = await db.scalar(
-                select(CallRecord).where(CallRecord.uniqueid == uid, CallRecord.owner_id == owner).limit(1)
+    for attempt in (1, 2):
+        try:
+            await _record(kind, pid, uid, direction, ev)
+            return
+        except IntegrityError:
+            # A concurrent writer inserted the row for this uniqueid first: retry as an update.
+            if attempt == 2:
+                log.exception("could not record call event")
+        except Exception:  # noqa: BLE001  (never let a bad row kill the AMI listener)
+            log.exception("could not record call event")
+            return
+
+
+async def _record(kind: str, pid: int, uid: str, direction: str, ev: dict[str, str]) -> None:
+    async with database.SessionLocal() as db:
+        owner = await db.scalar(select(SipProfile.owner_id).where(SipProfile.id == pid))
+        if owner is None:
+            return
+        rec = await db.scalar(
+            select(CallRecord).where(CallRecord.uniqueid == uid, CallRecord.owner_id == owner).limit(1)
+        )
+        number = _text(ev.get("Number"))
+        name = _text(ev.get("Name"))
+        if rec is None:
+            rec = CallRecord(
+                owner_id=owner, profile_id=pid, uniqueid=uid, direction=direction, remote_number=number,
+                remote_name=name, started_at=now(),
+            )  # fmt: skip
+            db.add(rec)
+        if kind == "DialDeckCallEnd":
+            ended = now()
+            secs = max(_int(ev.get("Answered")) or 0, 0)
+            cause = _int(ev.get("Cause"))
+            rec.ended_at = ended
+            rec.hangup_cause = cause
+            rec.disposition = disposition_for(direction, ev.get("Status", ""), secs, cause)
+            if rec.disposition == "answered":
+                rec.answered_at = ended - timedelta(seconds=secs)
+            if number and not rec.remote_number:
+                rec.remote_number = number
+            if name and not rec.remote_name:
+                rec.remote_name = name
+        await db.flush()
+        await _prune(db, owner)
+        await db.commit()
+
+
+STALE_AFTER = timedelta(hours=3)
+
+
+async def close_stale() -> int:
+    """Startup housekeeping: a lost End event (crash/restart mid-call) leaves a row "in progress" forever.
+
+    Close rows still open after STALE_AFTER: unanswered inbound -> missed, everything else -> failed
+    (an answered call that lost its End event has no reliable duration, so it is not claimed as answered).
+    """
+    cutoff = now() - STALE_AFTER
+    async with database.SessionLocal() as db:
+        rows = await db.scalars(
+            select(CallRecord).where(
+                CallRecord.ended_at.is_(None), CallRecord.disposition.is_(None), CallRecord.started_at < cutoff
             )
-            number = _text(ev.get("Number"))
-            name = _text(ev.get("Name"))
-            if rec is None:
-                rec = CallRecord(
-                    owner_id=owner, profile_id=pid, uniqueid=uid, direction=direction, remote_number=number,
-                    remote_name=name, started_at=now(),
-                )  # fmt: skip
-                db.add(rec)
-            if kind == "DialDeckCallEnd":
-                ended = now()
-                secs = max(_int(ev.get("Answered")) or 0, 0)
-                cause = _int(ev.get("Cause"))
-                rec.ended_at = ended
-                rec.hangup_cause = cause
-                rec.disposition = disposition_for(direction, ev.get("Status", ""), secs, cause)
-                if rec.disposition == "answered":
-                    rec.answered_at = ended - timedelta(seconds=secs)
-                if number and not rec.remote_number:
-                    rec.remote_number = number
-                if name and not rec.remote_name:
-                    rec.remote_name = name
-            await db.flush()
-            await _prune(db, owner)
-            await db.commit()
-    except Exception:  # noqa: BLE001  (never let a bad row kill the AMI listener)
-        log.exception("could not record call event")
+        )
+        n = 0
+        for r in rows:
+            r.ended_at = r.started_at
+            r.disposition = "missed" if r.direction == "in" else "failed"
+            n += 1
+        await db.commit()
+    return n
 
 
 # ---- API -------------------------------------------------------------------------------
@@ -138,7 +176,10 @@ async def list_history(
 ):
     rows = await db.execute(
         select(CallRecord, SipProfile.label)
-        .outerjoin(SipProfile, SipProfile.id == CallRecord.profile_id)
+        .outerjoin(
+            SipProfile,
+            (SipProfile.id == CallRecord.profile_id) & (SipProfile.owner_id == CallRecord.owner_id),
+        )
         .where(CallRecord.owner_id == user.id)
         .order_by(CallRecord.started_at.desc(), CallRecord.id.desc())
         .limit(limit)

@@ -7,7 +7,7 @@ from ..asterisk.manager import asterisk
 from ..asterisk.render import BROWSER_DOMAIN, endpoint_names
 from ..database import get_db
 from ..deps import current_user, require_admin
-from ..models import SipProfile, User
+from ..models import CallRecord, SipProfile, User
 from ..profiles import registration, sync_asterisk, to_out, web_password
 from ..schemas import ProfileCreate, ProfileOut, ProfileUpdate
 
@@ -65,6 +65,8 @@ async def _create(body: ProfileCreate, owner: User, db: AsyncSession) -> dict:
 
 async def _delete(p: SipProfile, owner: User, db: AsyncSession) -> None:
     was_default = p.is_default
+    # profile ids can be reused by SQLite: detach history so it never points at a future profile
+    await db.execute(update(CallRecord).where(CallRecord.profile_id == p.id).values(profile_id=None))
     await db.delete(p)
     await db.flush()
     if was_default:

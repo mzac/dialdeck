@@ -116,3 +116,81 @@ async def test_history_pruned_per_user(admin):
     async with database.SessionLocal() as db:
         assert await db.scalar(select(func.count()).select_from(CallRecord)) == MAX_PER_USER
         assert await db.scalar(select(CallRecord.id).where(CallRecord.uniqueid == "new.1"))
+
+
+async def test_start_end_back_to_back_make_one_row(admin):
+    import asyncio
+
+    pid = await make_profile(admin)
+    await asyncio.gather(
+        handle_event(start(pid, "9.1", "out", "300")),
+        handle_event(end(pid, "9.1", "out", "CHANUNAVAIL", cause="34")),
+    )
+    r = (await admin.get("/api/history")).json()
+    assert len(r) == 1 and r[0]["disposition"] == "failed"
+
+
+async def test_manager_queue_processes_events_in_order(admin):
+    import asyncio
+
+    from backend.asterisk.manager import AsteriskManager
+
+    pid = await make_profile(admin)
+    mgr = AsteriskManager()
+    mgr.on_event = handle_event
+    consumer = asyncio.create_task(mgr._consume_events())
+    for ev in (start(pid, "8.1", "out", "300"), end(pid, "8.1", "out", "NOANSWER", cause="19")):
+        mgr._event_queue.put_nowait(ev)
+    await asyncio.wait_for(_drain(mgr), 5)
+    consumer.cancel()
+    r = (await admin.get("/api/history")).json()
+    assert len(r) == 1 and r[0]["disposition"] == "cancelled"
+
+
+async def _drain(mgr):
+    import asyncio
+
+    while not mgr._event_queue.empty():
+        await asyncio.sleep(0.01)
+    await asyncio.sleep(0.2)
+
+
+def test_inbound_busy_is_missed():
+    assert disposition_for("in", "BUSY", 0, 17) == "missed"
+    assert disposition_for("out", "BUSY", 0, 17) == "busy"
+
+
+async def test_deleted_user_history_is_not_inherited(admin, make_user):
+    alice = await make_user("alice")
+    pid = await make_profile(alice)
+    await handle_event(start(pid, "7.1", "in", "555"))
+    assert len((await alice.get("/api/history")).json()) == 1
+    uid = next(u["id"] for u in (await admin.get("/api/users")).json() if u["username"] == "alice")
+    assert (await admin.delete(f"/api/users/{uid}")).status_code == 204
+    async with database.SessionLocal() as db:
+        assert await db.scalar(select(func.count()).select_from(CallRecord)) == 0
+    # SQLite reuses the max id: the next user gets the same id and must see nothing
+    bob = await make_user("bob")
+    new_id = next(u["id"] for u in (await admin.get("/api/users")).json() if u["username"] == "bob")
+    assert new_id == uid
+    assert (await bob.get("/api/history")).json() == []
+
+
+async def test_stale_open_calls_are_closed_on_startup(admin):
+    from datetime import timedelta
+
+    from backend.api.history import close_stale
+    from backend.models import now
+
+    pid = await make_profile(admin)
+    await handle_event(start(pid, "6.1", "in", "1"))
+    await handle_event(start(pid, "6.2", "out", "2"))
+    await handle_event(start(pid, "6.3", "out", "3"))
+    async with database.SessionLocal() as db:
+        for r in (await db.scalars(select(CallRecord))).all():
+            if r.uniqueid != "6.3":
+                r.started_at = now() - timedelta(hours=4)
+        await db.commit()
+    assert await close_stale() == 2
+    by = {x["remote_number"]: x["disposition"] for x in (await admin.get("/api/history")).json()}
+    assert by == {"1": "missed", "2": "failed", "3": None}
