@@ -13,7 +13,7 @@ import time
 from collections import OrderedDict, defaultdict, deque
 from contextlib import closing
 
-from . import ldap_net, ldapmin, schemas
+from . import ldapmin, netguard, schemas
 from .ldapmin import LdapError
 
 log = logging.getLogger("dialdeck.ldap")
@@ -244,12 +244,20 @@ def _number_attrs() -> list[str]:
     return [a for a in cfg("LDAP_ATTR_NUMBERS").split(",") if a]
 
 
+def _allowed_target(host: str, port: int) -> list[str]:
+    """Blocking wrapper around netguard.check_host (runs in worker threads, never on the event loop)."""
+    try:
+        return asyncio.run(netguard.check_host(host, port, "ldap"))
+    except netguard.NetguardError as exc:
+        raise LdapError(str(exc)) from None
+
+
 def _connect() -> ldapmin.Connection:
     host, mode = cfg("LDAP_SERVER"), cfg("LDAP_TLS")
     if mode == "none" and not cfg("LDAP_ALLOW_PLAINTEXT"):
         raise LdapError("unencrypted LDAP is off (enable 'Allow unencrypted LDAP' or use StartTLS / LDAPS)")
     port = cfg("LDAP_PORT") or (636 if mode == "ldaps" else 389)
-    ips = ldap_net.allowed_target(host, port)
+    ips = _allowed_target(host, port)
     conn = ldapmin.Connection(host, port, tls=mode, ca_pem=cfg("LDAP_CA_PEM"), connect_ip=ips[0])
     conn.open()
     try:

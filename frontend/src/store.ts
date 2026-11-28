@@ -4,8 +4,8 @@ import { useContacts } from "./lib/contactsStore";
 import { onAuthLost } from "./lib/events";
 import { api, type Favorite, type Profile, type Status, type User } from "./api";
 
-export type Page = "phone" | "recents" | "contacts" | "profiles" | "settings" | "users" | "status" | "diag" | "adminsettings" | "logs";
-const PAGES: Page[] = ["phone", "recents", "contacts", "profiles", "settings", "users", "status", "diag", "adminsettings", "logs"];
+export type Page = "phone" | "recents" | "contacts" | "profiles" | "settings" | "users" | "status" | "diag" | "adminsettings" | "logs" | "directory";
+const PAGES: Page[] = ["phone", "recents", "contacts", "profiles", "settings", "users", "status", "diag", "adminsettings", "logs", "directory"];
 
 /** The page in the URL hash (#recents …), so reloads and the back button keep your place. */
 export function pageFromHash(): Page {

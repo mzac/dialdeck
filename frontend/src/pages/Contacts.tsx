@@ -8,6 +8,8 @@ import MergeSheet from "../components/MergeSheet";
 import { findDuplicates } from "../lib/contacts";
 import { downloadExport } from "../lib/vcard";
 import { type Contact, openAddContact, useContacts } from "../lib/contactsStore";
+import { badgeLabel } from "../lib/badgeLabel";
+import { useT } from "../lib/i18n";
 import { phone, usePhone } from "../phone/engine";
 
 const CHUNK = 200;
@@ -30,6 +32,7 @@ const matcher = (q: string) => {
 };
 
 export default function Contacts() {
+  const t = useT();
   const { contacts, loaded, load } = useContacts();
   const sourceContacts = useContacts((s) => s.sourceContacts);
   const reg = usePhone((s) => s.reg);
@@ -122,11 +125,11 @@ export default function Contacts() {
         <div className="card mb-3 flex items-center gap-2 p-2.5 text-sm">
           <GitMerge size={18} className="shrink-0 text-muted" />
           <span className="min-w-0 flex-1 truncate">
-            {dups[0][0].name} and {dups[0][1].name} share a number
-            {dups.length > 1 ? ` (+${dups.length - 1} more)` : ""}
+            {t("directory.dup.share", { a: dups[0][0].name, b: dups[0][1].name })}
+            {dups.length > 1 ? ` ${t("directory.dup.more", { n: dups.length - 1 })}` : ""}
           </span>
           <button className="btn-ghost shrink-0" onClick={() => setMerging(dups[0])}>
-            Merge
+            {t("directory.merge.button")}
           </button>
         </div>
       )}
@@ -140,7 +143,7 @@ export default function Contacts() {
       {loaded && contacts.length === 0 && srcGroups.length === 0 && <p className="py-8 text-center text-muted">No contacts yet. Tap + to add one.</p>}
       {contacts.length > 0 && groups.length === 0 && srcGroups.length === 0 && <p className="py-8 text-center text-muted">No matches.</p>}
       {shown.map(([letter, list]) => (
-        <section key={letter} id={`az-${letter}`} aria-label={`Contacts ${letter}`} className="scroll-mt-1">
+        <section key={letter} id={`az-${letter}`} aria-label={t("directory.az.section", { letter })} className="scroll-mt-1">
           <h2 className="sticky top-0 z-10 bg-bg/95 px-1 py-1 text-xs font-semibold text-muted backdrop-blur">{letter}</h2>
           <ul className="card mb-3 divide-y divide-border overflow-hidden">
             {list.map((c) => (
@@ -163,8 +166,8 @@ export default function Contacts() {
         </button>
       )}
       {srcGroups.map((s) => (
-        <section key={s.id} aria-label={s.id === "users" ? "DialDeck users" : `${s.badge} directory`} className="mt-4">
-          <h2 className="px-1 py-1 text-xs font-semibold text-muted uppercase">{s.id === "users" ? "DialDeck users" : `${s.badge} directory`}</h2>
+        <section key={s.id} aria-label={s.id === "users" ? t("directory.users") : t("directory.source", { badge: badgeLabel(s.badge) })} className="mt-4">
+          <h2 className="px-1 py-1 text-xs font-semibold text-muted uppercase">{s.id === "users" ? t("directory.users") : t("directory.source", { badge: badgeLabel(s.badge) })}</h2>
           <ul className="card mb-3 divide-y divide-border overflow-hidden">
             {s.contacts.map((c) => (
               <li key={c.id} className="flex items-center">
@@ -173,13 +176,13 @@ export default function Contacts() {
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{c.name}</span>
                     <span className="block truncate text-xs text-muted">
-                      {s.badge} · {c.company || c.numbers[0]?.number || ""}
+                      {badgeLabel(c.badge ?? s.badge)} · {c.company || c.numbers[0]?.number || ""}
                     </span>
                   </span>
                 </button>
                 {s.id === "users" && c.numbers[0] && (
                   <button
-                    aria-label={`Call ${c.name} ${c.numbers[0].number}`}
+                    aria-label={t("directory.callUser", { name: c.name, number: c.numbers[0].number })}
                     disabled={reg !== "registered"}
                     className="mr-2 rounded-full bg-ok/15 p-2.5 text-ok disabled:opacity-40"
                     onClick={() => void phone.dialConfirm(c.numbers[0].number)}

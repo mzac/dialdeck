@@ -85,7 +85,7 @@ export default function Layout({ children }: { children: ReactNode }) {
     setBadge(missed + vm);
   }, [missed, vm]);
 
-  const current = page === "users" || page === "status" || page === "adminsettings" || page === "logs" ? "settings" : page === "diag" ? "phone" : page;
+  const current = page === "users" || page === "directory" || page === "status" || page === "adminsettings" || page === "logs" ? "settings" : page === "diag" ? "phone" : page;
 
   return (
     <div className="flex h-full flex-col">

@@ -1,18 +1,20 @@
 import { BookUser, RefreshCw, Trash2 } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { type CarddavAccount, carddavApi } from "../../lib/carddavApi";
+import { t, useT } from "../../lib/i18n";
 
 function ago(ms: number | null): string {
-  if (!ms) return "never synced";
+  if (!ms) return t("directory.books.never");
   const m = Math.round((Date.now() - ms) / 60000);
-  if (m < 1) return "synced just now";
-  if (m < 60) return `synced ${m} min ago`;
+  if (m < 1) return t("directory.books.justNow");
+  if (m < 60) return t("directory.books.minAgo", { n: m });
   const h = Math.round(m / 60);
-  return h < 48 ? `synced ${h} h ago` : `synced ${Math.round(h / 24)} days ago`;
+  return h < 48 ? t("directory.books.hAgo", { n: h }) : t("directory.books.dAgo", { n: Math.round(h / 24) });
 }
 
 /** "Contact sync": read-only CardDAV address books (Nextcloud, Radicale, iCloud...). */
 export default function AddressBooksSection() {
+  const t = useT();
   const [accounts, setAccounts] = useState<CarddavAccount[] | null>(null);
   const [enabled, setEnabled] = useState(true);
   const [adding, setAdding] = useState(false);
@@ -65,7 +67,7 @@ export default function AddressBooksSection() {
   }
 
   async function remove(a: CarddavAccount) {
-    if (!window.confirm(`Remove address book "${a.label}"? Its contacts disappear from this app only.`)) return;
+    if (!window.confirm(t("directory.books.confirmRemove", { label: a.label }))) return;
     try {
       await carddavApi.remove(a.id);
       setAccounts((l) => (l ?? []).filter((x) => x.id !== a.id));
@@ -74,25 +76,24 @@ export default function AddressBooksSection() {
     }
   }
 
-  if (!accounts) return <p className="p-4 text-sm text-muted">{error || "Loading…"}</p>;
+  if (!accounts) return <p className="p-4 text-sm text-muted">{error || t("directory.loading")}</p>;
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
 
   return (
     <div className="space-y-3 p-4">
       <div className="flex items-center gap-2">
         <BookUser size={16} className="text-muted" />
-        <h2 className="font-semibold">Contact sync</h2>
+        <h2 className="font-semibold">{t("directory.books.title")}</h2>
         {enabled && accounts.length < 3 && (
-          <button className="btn-ghost ms-auto min-h-9 px-2" aria-label="Add address book" onClick={() => setAdding(!adding)}>
-            Add
+          <button className="btn-ghost ms-auto min-h-9 px-2" aria-label={t("directory.books.addAria")} onClick={() => setAdding(!adding)}>
+            {t("directory.books.add")}
           </button>
         )}
       </div>
       <p className="text-sm text-muted">
-        Read-only copies of a CardDAV address book. Your edits stay in DialDeck and never go back to the server. Use an app
-        password, not your main one.
+        {t("directory.books.intro")}
       </p>
-      {!enabled && <p className="text-sm text-muted">Address-book sync is turned off by your admin.</p>}
+      {!enabled && <p className="text-sm text-muted">{t("directory.books.off")}</p>}
       {error && (
         <p role="alert" className="text-sm text-danger">
           {error}
@@ -100,34 +101,34 @@ export default function AddressBooksSection() {
       )}
       {adding && (
         <form onSubmit={add} className="space-y-2 rounded-xl border border-border p-3">
-          <input className="input" aria-label="Address book name" placeholder="Name (e.g. Nextcloud)" required maxLength={64} value={f.label} onChange={set("label")} />
-          <input className="input" aria-label="Address book URL" placeholder="https://cloud.example.com/remote.php/dav/" required type="url" inputMode="url" autoCapitalize="none" value={f.url} onChange={set("url")} />
-          <input className="input" aria-label="Address book username" placeholder="Username" autoComplete="off" autoCapitalize="none" value={f.username} onChange={set("username")} />
-          <input className="input" aria-label="Address book app password" placeholder="App password" type="password" autoComplete="new-password" value={f.password} onChange={set("password")} />
+          <input className="input" aria-label={t("directory.books.nameAria")} placeholder={t("directory.books.namePh")} required maxLength={64} value={f.label} onChange={set("label")} />
+          <input className="input" aria-label={t("directory.books.urlAria")} placeholder="https://cloud.example.com/remote.php/dav/" required type="url" inputMode="url" autoCapitalize="none" value={f.url} onChange={set("url")} />
+          <input className="input" aria-label={t("directory.books.userAria")} placeholder={t("directory.books.userPh")} autoComplete="off" autoCapitalize="none" value={f.username} onChange={set("username")} />
+          <input className="input" aria-label={t("directory.books.passAria")} placeholder={t("directory.books.passPh")} type="password" autoComplete="new-password" value={f.password} onChange={set("password")} />
           <button className="btn-primary w-full" type="submit" disabled={busy === "add"}>
-            {busy === "add" ? "Adding…" : "Add and sync"}
+            {busy === "add" ? t("directory.books.adding") : t("directory.books.addSync")}
           </button>
         </form>
       )}
-      {accounts.length === 0 && !adding && <p className="text-sm text-muted">No address books yet.</p>}
+      {accounts.length === 0 && !adding && <p className="text-sm text-muted">{t("directory.books.none")}</p>}
       <ul className="divide-y divide-border rounded-xl border border-border empty:hidden">
         {accounts.map((a) => (
           <li key={a.id} className="flex items-center gap-2 px-3 py-2">
             <div className="min-w-0 flex-1">
               <div className="truncate font-medium">{a.label}</div>
               <div className="truncate text-sm text-muted">
-                {a.card_count} contacts · {ago(a.last_sync_at)}
+                {t("directory.books.count", { n: a.card_count })} · {ago(a.last_sync_at)}
               </div>
               {a.last_error && (
-                <div role="status" className="text-sm text-danger" aria-label={`Sync error for ${a.label}`}>
+                <div role="status" className="text-sm text-danger" aria-label={t("directory.books.errorAria", { label: a.label })}>
                   {a.last_error}
                 </div>
               )}
             </div>
-            <button className="btn-ghost min-h-9 px-2" aria-label={`Sync address book ${a.label}`} disabled={busy === a.id || !enabled} onClick={() => sync(a)}>
-              <RefreshCw size={16} className={busy === a.id ? "animate-spin" : ""} /> Sync now
+            <button className="btn-ghost min-h-9 px-2" aria-label={t("directory.books.syncAria", { label: a.label })} disabled={busy === a.id || !enabled} onClick={() => sync(a)}>
+              <RefreshCw size={16} className={busy === a.id ? "animate-spin" : ""} /> {t("directory.books.syncNow")}
             </button>
-            <button className="btn-ghost min-h-9 px-2" aria-label={`Remove address book ${a.label}`} onClick={() => remove(a)}>
+            <button className="btn-ghost min-h-9 px-2" aria-label={t("directory.books.removeAria", { label: a.label })} onClick={() => remove(a)}>
               <Trash2 size={16} />
             </button>
           </li>

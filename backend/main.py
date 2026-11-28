@@ -12,7 +12,9 @@ from . import (
     backup,
     config,
     database,
+    models_carddav,
     models_contacts,
+    models_directory,
     models_screening,
     models_ops,
     models_provision,
@@ -24,6 +26,9 @@ from . import (
 from .api import (
     admin,
     auth,
+    carddav as carddav_api,
+    directory,
+    ldap as ldap_api,
     devices,
     dialrules,
     contacts,
@@ -42,6 +47,7 @@ from .api import (
     users,
     voicemail,
 )
+from . import carddav, ldapdir
 from . import settings as app_settings
 from . import logbuffer
 from .api import logs as logs_api
@@ -50,6 +56,10 @@ from .asterisk.manager import asterisk
 from .auth import hash_password
 from .models import User
 from .profiles import active_confs
+
+if "OUTBOUND_ALLOWED_HOSTS" not in app_settings.SPECS:  # once per process (tests import main repeatedly)
+    app_settings.register(carddav.GROUP, carddav.settings_specs())
+    app_settings.register(ldapdir.GROUP, ldapdir.SETTINGS)
 
 logging.basicConfig(level=config.LOG_LEVEL, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logbuffer.install()
@@ -118,7 +128,13 @@ async def lifespan(app: FastAPI):
         asterisk.on_event = handle_event
         async with database.SessionLocal() as db:
             await asterisk.start(await active_confs(db))
+    sync_task = asyncio.create_task(carddav.sync_loop())
     yield
+    sync_task.cancel()
+    try:
+        await sync_task
+    except asyncio.CancelledError:
+        pass
     if config.ASTERISK_ENABLED:
         await asterisk.stop()
     backup.release_app_lock()
@@ -150,6 +166,9 @@ app.include_router(prefs.router)
 app.include_router(ringtones.router)
 app.include_router(screening.router)
 app.include_router(provision.router)
+app.include_router(carddav_api.router)
+app.include_router(ldap_api.router)
+app.include_router(directory.router)
 app.include_router(logs_api.router)
 
 

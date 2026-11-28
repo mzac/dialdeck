@@ -5,6 +5,7 @@ import { setRingtoneResolver } from "../phone/tones";
 import { matchContact } from "./contacts";
 import { emitAuthLost } from "./events";
 import { apiUrl } from "./base";
+import { loadCards } from "./carddavApi";
 
 export type NumberLabel = "mobile" | "work" | "home" | "other" | "sip";
 export const LABELS: NumberLabel[] = ["mobile", "work", "home", "other", "sip"];
@@ -59,7 +60,7 @@ export const useContacts = create<S>((set, get) => ({
         const old = prev.find((p) => p.id === src.id);
         const head = { id: src.id, badge: src.badge ?? src.id, readOnly: src.readOnly ?? true };
         try {
-          const list = (await src.loader()).map((c) => ({ ...c, source: head.id, readOnly: head.readOnly, badge: head.badge }));
+          const list = (await src.loader()).map((c) => ({ ...c, source: head.id, readOnly: head.readOnly, badge: c.badge ?? head.badge }));
           // keep the old array when nothing changed so the match index is not rebuilt
           if (old && JSON.stringify(old.contacts) === JSON.stringify(list)) return old;
           return { ...head, contacts: list };
@@ -139,7 +140,7 @@ function fetchDirectory(): Promise<Directory> {
   if (dirCache && Date.now() - dirCache.at < 3000) return Promise.resolve(dirCache.data);
   const g = gen;
   const run = (async () => {
-    const res = await fetch("/api/directory", {
+    const res = await fetch(apiUrl("/api/directory"), {
       credentials: "same-origin",
       headers: dirCache?.etag ? { "If-None-Match": dirCache.etag } : undefined,
     });
@@ -187,6 +188,22 @@ registerContactSource(
       numbers: [{ label: "work" as NumberLabel, number: u.extension, digits: u.extension.replace(/\D/g, "") }],
     })),
   { readOnly: true, badge: "User" },
+);
+
+registerContactSource(
+  "carddav",
+  async () =>
+    (await loadCards()).map((c) => ({
+      id: -(2_000_000 + c.id),
+      name: c.name,
+      company: c.company,
+      notes: "",
+      ringtone: "",
+      preferred_profile_id: null,
+      badge: c.badge,
+      numbers: c.numbers.map((n) => ({ label: (LABELS as string[]).includes(n.label) ? (n.label as NumberLabel) : "other", number: n.number, digits: n.digits })),
+    })),
+  { readOnly: true, badge: "Address book" },
 );
 
 /** Open the add-contact sheet from anywhere (Recents menu, in-call name tap). Needs `<ContactSheetHost/>` mounted. */

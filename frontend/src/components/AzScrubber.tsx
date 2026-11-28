@@ -1,3 +1,4 @@
+import { useT } from "../lib/i18n";
 import { useRef, useState } from "react";
 
 /**
@@ -5,6 +6,7 @@ import { useRef, useState } from "react";
  * is one tab stop; Up/Down move between letters that exist (Home/End for the ends) and jump as they go.
  */
 export default function AzScrubber({ letters, onJump }: { letters: string[]; onJump: (letter: string) => void }) {
+  const t = useT();
   const [cur, setCur] = useState(letters[0] ?? "");
   const rail = useRef<HTMLDivElement>(null);
   const all = letters; // letters present, in list order
@@ -26,7 +28,7 @@ export default function AzScrubber({ letters, onJump }: { letters: string[]; onJ
       ref={rail}
       role="toolbar"
       aria-orientation="vertical"
-      aria-label="Jump to letter"
+      aria-label={t("directory.az.aria")}
       tabIndex={0}
       className="fixed top-1/2 right-0.5 z-20 flex max-h-[70dvh] -translate-y-1/2 touch-none flex-col items-center rounded-full bg-surface-2/80 px-1 py-1 text-[10px] leading-tight font-semibold text-accent backdrop-blur select-none focus-visible:ring-2 focus-visible:ring-accent"
       onPointerDown={(e) => {

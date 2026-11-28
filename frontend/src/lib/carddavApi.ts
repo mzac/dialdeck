@@ -1,3 +1,4 @@
+import { apiUrl } from "./base";
 import { api } from "../api";
 
 /** Read-only CardDAV address books. The password is write-only: the server never returns it. */
@@ -38,7 +39,7 @@ export const carddavApi = {
 let cardsEtag = "";
 let cardsCache: CarddavCard[] = [];
 export async function loadCards(): Promise<CarddavCard[]> {
-  const res = await fetch("/api/carddav/cards", {
+  const res = await fetch(apiUrl("/api/carddav/cards"), {
     credentials: "same-origin",
     headers: cardsEtag ? { "If-None-Match": cardsEtag } : undefined,
   });

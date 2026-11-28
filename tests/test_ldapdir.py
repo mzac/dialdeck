@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from backend import ldapdir, ldap_net
+from backend import ldapdir, netguard
 from backend.ldapmin import LdapError
 
 _spec = importlib.util.spec_from_file_location(
@@ -28,7 +28,7 @@ def server():
 @pytest.fixture
 def configured(server, monkeypatch):
     """Point the directory at the fixture (loopback is allowed past the stand-in guard only in tests)."""
-    monkeypatch.setattr(ldap_net, "allowed_target", lambda host, port: ["127.0.0.1"])
+    monkeypatch.setattr(ldapdir, "_allowed_target", lambda host, port: ["127.0.0.1"])
     env = {
         "LDAP_SERVER": "localhost",
         "LDAP_PORT": str(server.port),
@@ -86,7 +86,10 @@ def test_setting_validators():
 def test_settings_do_not_collide_with_existing_keys():
     from backend import settings
 
-    assert not set(ldapdir.SETTINGS) & set(settings.SPECS)
+    from backend import main  # noqa: F401  (registers the group)
+
+    assert set(ldapdir.SETTINGS) <= set(settings.SPECS)
+    assert all(settings.SPECS[k] is s for k, s in ldapdir.SETTINGS.items())  # registered once, no duplicates
 
 
 # ---- search / lookup ---------------------------------------------------------------------------------------------
@@ -162,15 +165,15 @@ async def test_plaintext_needs_the_switch(configured, monkeypatch):
     assert not r["ok"] and "unencrypted" in r["message"]
 
 
-def test_stand_in_guard_blocks_loopback_and_unlisted(monkeypatch):
+def test_netguard_blocks_loopback_and_unlisted(monkeypatch):
     monkeypatch.setenv("OUTBOUND_ALLOWED_HOSTS", "")
-    with pytest.raises(LdapError, match="allowed outbound"):
-        ldap_net.allowed_target("localhost", 389)
-    monkeypatch.setenv("OUTBOUND_ALLOWED_HOSTS", "localhost,*.corp.example,ldap.x:636")
+    with pytest.raises(LdapError, match="allowed"):
+        ldapdir._allowed_target("localhost", 389)
+    monkeypatch.setenv("OUTBOUND_ALLOWED_HOSTS", "localhost,ldap.x:636")
     with pytest.raises(LdapError, match="loopback"):
-        ldap_net.allowed_target("localhost", 389)  # listed, but still never loopback
-    assert ldap_net._listed("a.corp.example", 389) and not ldap_net._listed("corp.example", 389)
-    assert ldap_net._listed("ldap.x", 636) and not ldap_net._listed("ldap.x", 389)
+        ldapdir._allowed_target("localhost", 389)  # listed, but still never loopback
+    with pytest.raises(LdapError, match="allowed"):
+        ldapdir._allowed_target("ldap.x", 389)
 
 
 def test_connection_test(configured, monkeypatch):

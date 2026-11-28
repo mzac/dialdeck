@@ -5,6 +5,8 @@ import { api } from "../api";
 import { contactHasNumber, findDuplicates } from "../lib/contacts";
 import { toast } from "../lib/toast";
 import MergeSheet from "./MergeSheet";
+import { badgeLabel } from "../lib/badgeLabel";
+import { useT } from "../lib/i18n";
 import { type Contact, openEditContact, useContacts } from "../lib/contactsStore";
 import { phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
@@ -14,6 +16,7 @@ import { FavoriteStar } from "./FavoritesStrip";
 type Call = { id: number; direction: "in" | "out"; remote_number: string; started_at: number; seconds: number; disposition: string | null };
 
 export default function ContactDetail({ contact, onBack }: { contact: Contact; onBack: () => void }) {
+  const t = useT();
   const reg = usePhone((s) => s.reg);
   const profiles = useApp((s) => s.profiles);
   const remove = useContacts((s) => s.remove);
@@ -36,7 +39,7 @@ export default function ContactDetail({ contact, onBack }: { contact: Contact; o
         preferred_profile_id: null,
         numbers: contact.numbers.map((n) => ({ label: n.label, number: n.number })),
       });
-      toast(`Copied ${contact.name} to your contacts`, { tone: "success" });
+      toast(t("directory.detail.copied", { name: contact.name }), { tone: "success" });
     } catch (e) {
       setError((e as Error).message);
     }
@@ -67,8 +70,8 @@ export default function ContactDetail({ contact, onBack }: { contact: Contact; o
         </button>
         <div className="ml-auto flex gap-1">
           {ro ? (
-            <button aria-label="Copy to my contacts" className="btn-ghost flex items-center gap-1 text-sm" onClick={() => void copy()}>
-              <Copy size={18} /> Copy to my contacts
+            <button aria-label={t("directory.detail.copy")} className="btn-ghost flex items-center gap-1 text-sm" onClick={() => void copy()}>
+              <Copy size={18} /> {t("directory.detail.copy")}
             </button>
           ) : (
             <>
@@ -87,10 +90,10 @@ export default function ContactDetail({ contact, onBack }: { contact: Contact; o
         <Avatar name={contact.name} size={80} />
         <h1 className="text-xl font-semibold">{contact.name}</h1>
         {contact.company && <div className="text-sm text-muted">{contact.company}</div>}
-        {ro && <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs text-muted">{contact.badge}</span>}
+        {ro && <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs text-muted">{badgeLabel(contact.badge ?? "")}</span>}
         {dup && (
           <button className="btn-ghost flex items-center gap-1 text-sm" onClick={() => setMerging(dup)}>
-            <GitMerge size={16} /> Merge with {dup[0].id === contact.id ? dup[1].name : dup[0].name}
+            <GitMerge size={16} /> {t("directory.detail.mergeWith", { name: dup[0].id === contact.id ? dup[1].name : dup[0].name })}
           </button>
         )}
         {merging && <MergeSheet a={merging[0]} b={merging[1]} onClose={() => (setMerging(null), onBack())} />}
@@ -127,7 +130,7 @@ export default function ContactDetail({ contact, onBack }: { contact: Contact; o
             </div>
             <FavoriteStar number={n.number} name={contact.name} />
             {!ro && (
-              <button aria-label={`Block ${n.number}`} title="Block number" className="p-2 text-muted" onClick={() => void blockNumber(n.number, contact.name)}>
+              <button aria-label={`Block ${n.number}`} title={t("directory.detail.block")} className="p-2 text-muted" onClick={() => void blockNumber(n.number, contact.name)}>
                 <ShieldOff size={18} />
               </button>
             )}

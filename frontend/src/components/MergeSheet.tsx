@@ -3,6 +3,7 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../api";
 import { type Contact, type ContactInput, useContacts } from "../lib/contactsStore";
+import { t as tr, useT } from "../lib/i18n";
 import { toast } from "../lib/toast";
 import { useApp } from "../store";
 
@@ -31,6 +32,7 @@ export function unionNumbers(a: Contact, b: Contact) {
 
 /** Pick a value per field from either contact; numbers are always the union. `a` survives (same id), `b` is removed. */
 export default function MergeSheet({ a, b, onClose }: { a: Contact; b: Contact; onClose: () => void }) {
+  const t = useT();
   const profiles = useApp((s) => s.profiles);
   const load = useContacts((s) => s.load);
   const [pick, setPick] = useState<Record<string, Side | "both">>({
@@ -43,7 +45,7 @@ export default function MergeSheet({ a, b, onClose }: { a: Contact; b: Contact; 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const numbers = unionNumbers(a, b);
-  const lineName = (c: Contact) => profiles.find((p) => p.id === c.preferred_profile_id)?.label ?? "Default";
+  const lineName = (c: Contact) => profiles.find((p) => p.id === c.preferred_profile_id)?.label ?? t("directory.merge.default");
 
   const pickOf = (c: Side, field: "name" | "company" | "ringtone") => (c === "a" ? a : b)[field];
   const result = (): ContactInput => {
@@ -66,17 +68,17 @@ export default function MergeSheet({ a, b, onClose }: { a: Contact; b: Contact; 
       const out = await api.post<Contact>("/api/contacts/merge", { keep_id: a.id, remove_id: b.id, merged: result() });
       await load();
       onClose();
-      toast(`Merged into ${out.name}`, {
+      toast(t("directory.merge.merged", { name: out.name }), {
         ms: 8000,
         action: {
-          label: "Undo",
+          label: t("directory.merge.undo"),
           run: () => {
             void (async () => {
               try {
                 await api.put(`/api/contacts/${a.id}`, before[0]);
                 await api.post("/api/contacts", before[1]);
               } catch {
-                toast("Could not undo the merge", { tone: "error" });
+                toast(tr("directory.merge.undoFailed"), { tone: "error" });
               }
               await load();
             })();
@@ -95,13 +97,13 @@ export default function MergeSheet({ a, b, onClose }: { a: Contact; b: Contact; 
       {(["a", "b"] as const).map((s) => (
         <label key={s} className="flex items-center gap-2 text-sm">
           <input type="radio" name={`merge-${field}`} checked={pick[field] === s} onChange={() => setPick({ ...pick, [field]: s })} />
-          <span className="min-w-0 flex-1 truncate">{(s === "a" ? va : vb) || <span className="text-muted">(empty)</span>}</span>
+          <span className="min-w-0 flex-1 truncate">{(s === "a" ? va : vb) || <span className="text-muted">{t("directory.merge.empty")}</span>}</span>
         </label>
       ))}
       {both && (
         <label className="flex items-center gap-2 text-sm">
           <input type="radio" name={`merge-${field}`} checked={pick[field] === "both"} onChange={() => setPick({ ...pick, [field]: "both" })} />
-          Keep both
+          {t("directory.merge.both")}
         </label>
       )}
     </fieldset>
@@ -113,23 +115,23 @@ export default function MergeSheet({ a, b, onClose }: { a: Contact; b: Contact; 
       onClick={(e) => e.target === e.currentTarget && onClose()}
       onKeyDown={(e) => e.key === "Escape" && onClose()}
     >
-      <div role="dialog" aria-modal="true" aria-label="Merge contacts" className="pb-safe max-h-[92dvh] w-full max-w-md space-y-3 overflow-y-auto rounded-t-2xl bg-surface p-4 shadow-xl md:rounded-2xl">
+      <div role="dialog" aria-modal="true" aria-label={t("directory.merge.title")} className="pb-safe max-h-[92dvh] w-full max-w-md space-y-3 overflow-y-auto rounded-t-2xl bg-surface p-4 shadow-xl md:rounded-2xl">
         <div className="flex items-center">
-          <div className="font-semibold">Merge contacts</div>
-          <button aria-label="Close" className="ml-auto p-1 text-muted" onClick={onClose}>
+          <div className="font-semibold">{t("directory.merge.title")}</div>
+          <button aria-label={t("common.close")} className="ml-auto p-1 text-muted" onClick={onClose}>
             <X size={20} />
           </button>
         </div>
         <p className="text-sm text-muted">
-          {a.name} and {b.name} share a number. Pick what to keep. All numbers are kept once.
+          {t("directory.merge.intro", { a: a.name, b: b.name })}
         </p>
-        {row("name", "Name", a.name, b.name)}
-        {row("company", "Company", a.company, b.company)}
-        {row("notes", "Notes", a.notes, b.notes, !!a.notes && !!b.notes && a.notes !== b.notes)}
-        {row("ringtone", "Ringtone", a.ringtone, b.ringtone)}
-        {profiles.length > 1 && row("line", "Line", lineName(a), lineName(b))}
+        {row("name", t("directory.field.name"), a.name, b.name)}
+        {row("company", t("directory.field.company"), a.company, b.company)}
+        {row("notes", t("directory.field.notes"), a.notes, b.notes, !!a.notes && !!b.notes && a.notes !== b.notes)}
+        {row("ringtone", t("directory.merge.ringtone"), a.ringtone, b.ringtone)}
+        {profiles.length > 1 && row("line", t("directory.merge.line"), lineName(a), lineName(b))}
         <div>
-          <div className="label">Numbers</div>
+          <div className="label">{t("directory.merge.numbers")}</div>
           <ul className="text-sm">
             {numbers.map((n, i) => (
               <li key={i} className="truncate">
@@ -141,10 +143,10 @@ export default function MergeSheet({ a, b, onClose }: { a: Contact; b: Contact; 
         {error && <p className="text-sm text-danger">{error}</p>}
         <div className="flex justify-end gap-2">
           <button className="btn-ghost" onClick={onClose}>
-            Cancel
+            {t("directory.cancel")}
           </button>
           <button className="btn-primary" disabled={busy} onClick={() => void merge()}>
-            Merge
+            {t("directory.merge.button")}
           </button>
         </div>
       </div>
