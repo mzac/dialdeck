@@ -24,6 +24,7 @@ def _hangup(page) -> None:
 
 
 def _long_press(page, locator, ms: int = 800) -> None:
+    locator.scroll_into_view_if_needed()  # mouse events hit whatever is at the point, so it must be on screen
     box = locator.bounding_box()
     page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
     page.mouse.down()
@@ -33,6 +34,14 @@ def _long_press(page, locator, ms: int = 800) -> None:
 
 def checks(browser, alice, bob, h) -> None:
     check = h.check
+    # the suite may leave alice on another tab (Recents) or in a call: start from an idle dialer
+    alice.get_by_role("button", name="Phone", exact=True).click()
+    if alice.get_by_role("button", name="Hang up").count():
+        alice.get_by_role("button", name="Hang up").click()
+    expect(alice.get_by_label("Number")).to_be_visible(timeout=10000)
+    # the "new sign-in" banner eats the height the in-call keypad needs at 390x844 (keys end up under the tab bar)
+    if alice.get_by_role("button", name="Dismiss new sign-in").count():
+        alice.get_by_role("button", name="Dismiss new sign-in").click()
 
     # ---- #25 + #67: "602,4242#" rings 602, then sends 4242# after connect; the keypad shows the sent tones ----
     try:
@@ -42,17 +51,27 @@ def checks(browser, alice, bob, h) -> None:
         time.sleep(7)  # 0.8 s settle + 2 s pause + tones + PBX log delay
         got = _heard(h)
         check("dial string 602,4242# sends 4242 after connect (pause digit)", "4242" in got, f"PBX heard: {got[-1] if got else 'nothing'}")
+        # 602 hangs up once it has read the digits: repeat on the echo line (stays up) to inspect the keypad
+        try:
+            _hangup(alice)
+        except AssertionError:
+            pass
+        alice.get_by_label("Number").fill("600,4242")  # Echo() ends on "#", so no terminator here
+        alice.get_by_role("button", name="Call", exact=True).click()
+        expect(alice.get_by_role("button", name="Keypad")).to_be_enabled(timeout=12000)
+        time.sleep(5)
         alice.get_by_role("button", name="Keypad").click()
         sent = alice.get_by_label("Sent tones")
         expect(sent).to_be_visible(timeout=3000)
-        check("keypad shows the tones already sent", "4242#" in (sent.inner_text() or ""), sent.inner_text())
+        check("keypad shows the tones already sent", "4242" in (sent.inner_text() or ""), sent.inner_text())
         # a held key sends a long tone and is added to the history
-        one = alice.get_by_role("button", name=re.compile(r"^1( |$)"))
+        one = alice.get_by_role("button", name="1", exact=True).last  # the in-call keypad is the top one
         _long_press(alice, one, 700)
         time.sleep(0.5)
         check("long-press on an in-call key is recorded once", (sent.inner_text() or "").endswith("1"), sent.inner_text())
-    except AssertionError as e:
+    except Exception as e:  # Playwright timeouts are not AssertionErrors
         check("dial string with pause digit", False, str(e).splitlines()[0])
+        print("DEBUG alice:", alice.url, alice.inner_text("body")[:400].replace("\n", " | "))
     try:
         _hangup(alice)
     except AssertionError:
@@ -83,7 +102,7 @@ def checks(browser, alice, bob, h) -> None:
         alice.reload()
         expect(alice.get_by_label("Number")).to_be_visible(timeout=15000)
         h.wait_ready(alice)
-        _long_press(alice, alice.get_by_role("button", name=re.compile(r"^1( |$)")), 800)
+        _long_press(alice, alice.get_by_role("button", name="1", exact=True), 800)
         try:
             expect(alice.get_by_role("button", name="Hang up")).to_be_visible(timeout=10000)
             check("long-press 1 dials the voicemail number (600)", alice.get_by_text("600", exact=True).count() > 0)
@@ -93,7 +112,7 @@ def checks(browser, alice, bob, h) -> None:
         check("long-press 1 does not type a 1", alice.get_by_label("Number").input_value() == "")
         # without a voicemail number: a toast, no call
         h.api(alice, "PUT", "/api/profiles/1/settings", {"voicemail_number": "", "dial_rules": rules})
-        _long_press(alice, alice.get_by_role("button", name=re.compile(r"^1( |$)")), 800)
+        _long_press(alice, alice.get_by_role("button", name="1", exact=True), 800)
         time.sleep(1)
         check("no voicemail number: long-press 1 places no call", alice.get_by_role("button", name="Hang up").count() == 0)
     finally:
@@ -117,7 +136,7 @@ def checks(browser, alice, bob, h) -> None:
         expect(alice.get_by_role("button", name="Hang up")).to_be_visible(timeout=10000)
         check("call is placed on the chosen line", alice.get_by_text("Second").count() > 0)
         _hangup(alice)
-        check("the active line did not change", "Second" not in (alice.get_by_role("button", name="Account").inner_text() or ""))
+        check("the active line did not change", "Second" not in (alice.get_by_role("button", name="Account", exact=True).inner_text() or ""))
         # a plain tap still calls on the active line
         alice.get_by_label("Number").fill("600")
         alice.get_by_role("button", name="Call", exact=True).click()
@@ -125,6 +144,7 @@ def checks(browser, alice, bob, h) -> None:
         _hangup(alice)
     except AssertionError as e:
         check("line sheet for this call", False, str(e).splitlines()[0])
+        print("DEBUG alice:", alice.url, alice.inner_text("body")[:500].replace("\n", " | "))
         try:
             _hangup(alice)
         except AssertionError:

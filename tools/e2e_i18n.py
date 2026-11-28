@@ -59,7 +59,7 @@ def checks(browser, alice, bob, h) -> None:
 
         # ---- pseudo-RTL ----
         bob.locator("#lang-select").select_option("en-XA")
-        bob.wait_for_function("document.documentElement.dir === 'rtl'", timeout=10000)
+        bob.wait_for_function("() => document.documentElement.dir === 'rtl'", timeout=10000)
         info = _html(bob)
         check("i18n: en-XA sets html dir=rtl and lang", info["dir"] == "rtl" and info["lang"] == "en-XA", str(info))
         xa_preview = _preview(bob)
@@ -84,17 +84,17 @@ def checks(browser, alice, bob, h) -> None:
             phone_x_rtl > settings_x_rtl and phone_x_rtl > phone_x_ltr,
             f"{phone_x_ltr} -> {phone_x_rtl}",
         )
-        key1 = _x(bob, 'button[aria-label="1"]')
-        key3 = _x(bob, 'button[aria-label="3"]')
+        key1 = bob.get_by_role("button", name=re.compile(r"^1( |$)")).first.bounding_box()["x"]
+        key3 = bob.get_by_role("button", name=re.compile(r"^3( |$)")).first.bounding_box()["x"]
         check("i18n: keypad stays left-to-right", 0 <= key1 < key3, f"1 at {key1}, 3 at {key3}")
-        check("i18n: keypad island is dir=ltr", bob.locator('[dir="ltr"]:has(button[aria-label="1"])').count() > 0)
+        check("i18n: keypad island is dir=ltr", bob.locator('[dir="ltr"]').filter(has=bob.get_by_role("button", name=re.compile(r"^1( |$)"))).count() > 0)
         check("i18n: number field is dir=ltr", bob.locator('input[type="tel"][dir="ltr"]').count() > 0)
         h.shot(bob, "i18n-rtl-phone")
 
         # ---- back to English (automatic) ----
         _open_settings(bob)
         bob.locator("#lang-select").select_option("")
-        bob.wait_for_function("document.documentElement.dir === 'ltr'", timeout=10000)
+        bob.wait_for_function("() => document.documentElement.dir === 'ltr'", timeout=10000)
         time.sleep(0.5)
         back = _html(bob)
         check("i18n: reset restores ltr and English", back["dir"] == "ltr" and back["lang"].startswith("en"), str(back))
