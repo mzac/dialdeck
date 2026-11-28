@@ -30,8 +30,8 @@ def _call(alice, bob):
     alice.get_by_role("button", name="Call", exact=True).click()
     expect(bob.get_by_role("dialog", name="Incoming call")).to_be_visible(timeout=15000)
     bob.get_by_role("button", name="Answer", exact=True).click()
-    expect(bob.get_by_role("button", name="Hang up")).to_be_visible(timeout=10000)
-    expect(alice.get_by_role("button", name="Hang up")).to_be_visible(timeout=10000)
+    expect(bob.get_by_role("button", name="Hang up")).to_be_visible(timeout=15000)
+    expect(alice.get_by_role("button", name="Hang up")).to_be_visible(timeout=15000)
     time.sleep(2)
 
 
@@ -54,14 +54,13 @@ def checks(browser, alice, bob, mod) -> None:
     # ---- 1. offline for 4 s during a call ---------------------------------------------------------------
     try:
         _call(alice, bob)
-        before = _recv(alice)
-        time.sleep(2)
-        check("network: call is up with growing media", _recv(alice) > before)
+        before, after = mod.grows(alice, 2)
+        check("network: call is up with growing media", after > before)
         chans = _channels(mod)
         alice.context.set_offline(True)
         overlay = alice.get_by_role("status", name="Reconnecting")
         try:
-            expect(overlay).to_be_visible(timeout=5000)
+            expect(overlay).to_be_visible(timeout=15000)
             check("network: 'Reconnecting' overlay appears while offline", True)
         except AssertionError:
             check("network: 'Reconnecting' overlay appears while offline", False)
@@ -70,14 +69,13 @@ def checks(browser, alice, bob, mod) -> None:
         alice.context.set_offline(False)
 
         outcome = ""
-        deadline = time.time() + 25
+        deadline = time.time() + 45
         while time.time() < deadline and not outcome:
             if alice.get_by_role("button", name="Call back").count():
                 outcome = "dropped"
             elif overlay.count() == 0 and alice.get_by_role("button", name="Hang up").count():
-                a = _recv(alice)
-                time.sleep(2)
-                if _recv(alice) > a:
+                a, b = mod.grows(alice, 2, timeout=8)
+                if b > a:
                     outcome = "recovered"
             else:
                 time.sleep(1)
@@ -89,7 +87,7 @@ def checks(browser, alice, bob, mod) -> None:
             check("network: call dropped with a 'Call back' affordance (fallback: ICE restart not accepted)", True)
             mod.shot(alice, "31-call-dropped")
         else:
-            check("network: call recovered or showed 'Call back' within 25 s", False)
+            check("network: call recovered or showed 'Call back' within 45 s", False)
     except AssertionError as e:
         check("network: offline/online during a call", False, " | ".join(str(e).splitlines()[:3]))
     finally:
@@ -99,14 +97,13 @@ def checks(browser, alice, bob, mod) -> None:
 
     # ---- 2. tab freeze/resume with no call: registration returns -----------------------------------------
     try:
-        expect(alice.get_by_label("Number")).to_be_visible(timeout=10000)
+        expect(alice.get_by_label("Number")).to_be_visible(timeout=15000)
         cdp = alice.context.new_cdp_session(alice)
         cdp.send("Page.enable")
         cdp.send("Page.setWebLifecycleState", {"state": "frozen"})
         time.sleep(25)  # longer than the 20 s heartbeat gap
         cdp.send("Page.setWebLifecycleState", {"state": "active"})
-        time.sleep(4)
-        regs = mod.ast("pjsip show contacts")
+        regs = mod.wait_until(lambda: (lambda r: r if "p1-web" in r else "")(mod.ast("pjsip show contacts")), 40) or mod.ast("pjsip show contacts")
         check("freeze/resume: alice's browser contact is registered again", "p1-web" in regs or "web" in regs, regs.splitlines()[0] if regs else "")
         # the phone still works afterwards
         _call(alice, bob)

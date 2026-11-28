@@ -1,0 +1,54 @@
+name: e2e stack
+description: >
+  Build the DialDeck, demo PBX and fixtures images with the GitHub Actions layer cache, then bring up the demo stack
+  (isolated overlay, project dialdeck-e2e, port 18080) and wait until it is healthy. Sets COMPOSE_ARGS for later steps.
+inputs:
+  overlays:
+    description: Extra compose files, e.g. "-f tools/docker-compose.basepath.yml".
+    default: ""
+  fixtures:
+    description: "true to start the CardDAV + LDAP fixtures service too."
+    default: "false"
+  cache-to:
+    description: "true to write the layer cache (one job per workflow run is enough)."
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+    - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      with:
+        context: .
+        load: true
+        tags: dialdeck-ci/dialdeck:ci
+        cache-from: type=gha,scope=dialdeck
+        cache-to: ${{ inputs.cache-to == 'true' && 'type=gha,scope=dialdeck,mode=max' || '' }}
+    - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      with:
+        context: demo/pbx
+        load: true
+        tags: dialdeck-ci/pbx:ci
+        cache-from: type=gha,scope=pbx
+        cache-to: ${{ inputs.cache-to == 'true' && 'type=gha,scope=pbx,mode=max' || '' }}
+    - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      if: inputs.fixtures == 'true'
+      with:
+        context: .
+        file: demo/fixtures/Dockerfile
+        load: true
+        tags: dialdeck-ci/fixtures:ci
+        cache-from: type=gha,scope=fixtures
+        cache-to: ${{ inputs.cache-to == 'true' && 'type=gha,scope=fixtures,mode=max' || '' }}
+    - shell: bash
+      env:
+        OVERLAYS: ${{ inputs.overlays }}
+        FIXTURES: ${{ inputs.fixtures }}
+      run: |
+        files="-f docker-compose.demo.yml -f tools/docker-compose.e2e.yml -f tools/docker-compose.ci.yml $OVERLAYS"
+        profile=""
+        if [ "$FIXTURES" = "true" ]; then
+          profile="--profile fixtures"
+          files="$files -f tools/docker-compose.fixtures.yml"
+        fi
+        echo "COMPOSE_ARGS=-p dialdeck-e2e $profile $files" >> "$GITHUB_ENV"
+        docker compose -p dialdeck-e2e $profile $files up -d --no-build --wait

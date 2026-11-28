@@ -38,7 +38,7 @@ def _recv(page) -> int:
     return (page.evaluate("window.dialdeck.stats()") or {}).get("bytesReceived", 0)
 
 
-def _grows(page, secs: float = 3, timeout: float = 15) -> tuple[int, int]:
+def _grows(page, secs: float = 3, timeout: float = 30) -> tuple[int, int]:
     """Bytes received before/after. Waits at least `secs`, then keeps sampling up to `timeout` until they grow:
     ICE/DTLS setup and re-INVITEs after a transfer or resume are slow on small CI runners."""
     a = _recv(page)
@@ -46,7 +46,7 @@ def _grows(page, secs: float = 3, timeout: float = 15) -> tuple[int, int]:
     b = _recv(page)
     deadline = time.time() + max(0.0, timeout - secs)
     while b <= a and time.time() < deadline:
-        time.sleep(1.5)
+        time.sleep(1)
         b = _recv(page)
     return a, b
 
@@ -57,7 +57,7 @@ _grows_within = _grows
 def _answer(page):
     expect(page.get_by_role("dialog", name="Incoming call")).to_be_visible(timeout=15000)
     page.get_by_role("button", name="Answer", exact=True).click()
-    expect(page.get_by_role("button", name="Hang up").first).to_be_visible(timeout=10000)
+    expect(page.get_by_role("button", name="Hang up").first).to_be_visible(timeout=15000)
 
 
 def _cleanup(*pages):
@@ -112,11 +112,11 @@ def checks(browser, alice, bob, mod) -> None:
         bob.get_by_placeholder("Number or extension").fill("1003")
         bob.get_by_role("button", name="Consult first").click()
         _answer(carol)
-        expect(bob.get_by_role("button", name="Complete transfer")).to_be_enabled(timeout=10000)
+        expect(bob.get_by_role("button", name="Complete transfer")).to_be_enabled(timeout=15000)
         check("attended transfer: consult call connects, Complete transfer + Cancel offered", bob.get_by_role("button", name="Cancel", exact=True).count() == 1)
         mod.shot(bob, "22-consult")
         bob.get_by_role("button", name="Complete transfer").click()
-        expect(bob.get_by_label("Number")).to_be_visible(timeout=12000)
+        expect(bob.get_by_label("Number")).to_be_visible(timeout=15000)
         check("attended transfer: bob is freed", True)
         time.sleep(2)
         ha = alice.get_by_role("button", name="Hang up").count() == 1
@@ -126,8 +126,8 @@ def checks(browser, alice, bob, mod) -> None:
         check("attended transfer: alice and carol are connected with audio flowing", ha and hc and a2 > a1 and c2 > c1, f"alice {a1}->{a2} carol {c1}->{c2}")
         mod.shot(alice, "23-after-transfer")
         _cleanup(alice, carol)
-        expect(alice.get_by_label("Number")).to_be_visible(timeout=8000)
-        expect(carol.get_by_label("Number")).to_be_visible(timeout=8000)
+        expect(alice.get_by_label("Number")).to_be_visible(timeout=15000)
+        expect(carol.get_by_label("Number")).to_be_visible(timeout=15000)
     except AssertionError as e:
         check("attended transfer", False, " | ".join(str(e).splitlines()[:3]))
         mod.shot(bob, "22x-fail-bob")
@@ -143,11 +143,11 @@ def checks(browser, alice, bob, mod) -> None:
         bob.get_by_role("button", name="Consult first").click()
         _answer(carol)
         bob.get_by_role("button", name="Cancel", exact=True).click()
-        expect(carol.get_by_label("Number")).to_be_visible(timeout=10000)
+        expect(carol.get_by_label("Number")).to_be_visible(timeout=15000)
         a, b = _grows_within(bob)
         check("consult Cancel: consult call hung up, bob back on alice's call", b > a and bob.get_by_role("button", name="Hang up").count() == 1, f"{a}->{b}")
         _cleanup(bob, alice)
-        expect(alice.get_by_label("Number")).to_be_visible(timeout=8000)
+        expect(alice.get_by_label("Number")).to_be_visible(timeout=15000)
     except AssertionError as e:
         check("consult Cancel", False, " | ".join(str(e).splitlines()[:3]))
         _cleanup(alice, bob, carol)
@@ -161,15 +161,18 @@ def checks(browser, alice, bob, mod) -> None:
         bob.get_by_label("Add call number").fill("1003")
         bob.get_by_role("button", name="Place second call").click()
         _answer(carol)
-        expect(bob.get_by_role("button", name="Merge calls")).to_be_enabled(timeout=10000)
+        expect(bob.get_by_role("button", name="Merge calls")).to_be_enabled(timeout=15000)
         bob.get_by_role("button", name="Merge calls").click()
-        expect(bob.get_by_text("Conference").first).to_be_visible(timeout=8000)
+        expect(bob.get_by_text("Conference").first).to_be_visible(timeout=15000)
         time.sleep(2)
-        got = {}
-        for who, page in (("alice", alice), ("bob", bob), ("carol", carol)):
-            got[who] = _recv(page)
+        pages = (("alice", alice), ("bob", bob), ("carol", carol))
+        got = {who: _recv(page) for who, page in pages}
         time.sleep(3)
-        grew = {who: _recv(page) - got[who] for who, page in (("alice", alice), ("bob", bob), ("carol", carol))}
+        grew = {who: _recv(page) - got[who] for who, page in pages}
+        deadline = time.time() + 25  # a conference mix needs a moment on a slow runner: poll until all three grew
+        while not all(v > 500 for v in grew.values()) and time.time() < deadline:
+            time.sleep(1.5)
+            grew = {who: _recv(page) - got[who] for who, page in pages}
         check("merge: all three keep receiving audio", all(v > 500 for v in grew.values()), str(grew))
         # bob's engine reports two live, un-held calls
         held = bob.get_by_text("On hold").count()
@@ -181,12 +184,12 @@ def checks(browser, alice, bob, mod) -> None:
         bob.get_by_role("button", name="Unmute").click()
         # one party leaves: the other reverts to a normal call
         bob.get_by_role("button", name="Hang up carol").or_(bob.get_by_role("button", name="Hang up 1003")).first.click()
-        expect(carol.get_by_label("Number")).to_be_visible(timeout=10000)
+        expect(carol.get_by_label("Number")).to_be_visible(timeout=15000)
         time.sleep(1.5)
         a, b = _grows(bob, 3)
         check("merge: when carol leaves, bob and alice continue as a normal call", b > a and bob.get_by_text("Conference").count() == 0, f"{a}->{b}")
         _cleanup(bob, alice)
-        expect(alice.get_by_label("Number")).to_be_visible(timeout=8000)
+        expect(alice.get_by_label("Number")).to_be_visible(timeout=15000)
     except AssertionError as e:
         check("local 3-way merge", False, " | ".join(str(e).splitlines()[:3]))
         mod.shot(bob, "24x-fail-bob")

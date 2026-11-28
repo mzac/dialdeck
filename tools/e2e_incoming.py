@@ -23,7 +23,7 @@ def _idle(page) -> None:
     page.wait_for_timeout(500)
     if page.get_by_role("button", name="Close", exact=True).count():  # the "Busy" / ended screen
         page.get_by_role("button", name="Close", exact=True).click()
-    expect(page.get_by_label("Number", exact=True)).to_be_visible(timeout=10000)
+    expect(page.get_by_label("Number", exact=True)).to_be_visible(timeout=15000)
 
 
 def _call_bob(alice) -> None:
@@ -57,7 +57,7 @@ def checks(browser, alice, bob, h) -> None:
             # ---- #41: Send to voicemail -> caller gets 486 Busy ----
             bob.get_by_role("button", name="Send to voicemail").click()
             try:
-                expect(alice.get_by_text(re.compile("busy", re.I)).first).to_be_visible(timeout=10000)
+                expect(alice.get_by_text(re.compile("busy", re.I)).first).to_be_visible(timeout=15000)
                 check("Send to voicemail: the caller hears busy (486)", True)
             except AssertionError as e:
                 check("Send to voicemail: the caller hears busy (486)", False, str(e).splitlines()[0])
@@ -92,7 +92,7 @@ def checks(browser, alice, bob, h) -> None:
             expect(slider).to_be_visible(timeout=15000)
             slider.focus()
             bob.keyboard.press("Enter")
-            expect(bob.get_by_role("button", name="Hang up")).to_be_visible(timeout=10000)
+            expect(bob.get_by_role("button", name="Hang up")).to_be_visible(timeout=15000)
             check("Slide to answer answers the call (keyboard)", True)
             bob.get_by_role("button", name="Hang up").click()
         except AssertionError as e:

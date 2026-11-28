@@ -31,7 +31,7 @@ def _hangup(page) -> None:
     page.wait_for_timeout(500)
     if page.get_by_role("button", name="Close", exact=True).count():  # the ended ("Busy") screen
         page.get_by_role("button", name="Close", exact=True).click()
-    expect(page.get_by_label("Number", exact=True)).to_be_visible(timeout=8000)
+    expect(page.get_by_label("Number", exact=True)).to_be_visible(timeout=15000)
 
 
 def _long_press(page, locator, ms: int = 800) -> None:
@@ -48,7 +48,7 @@ def checks(browser, alice, bob, h) -> None:
     alice.get_by_role("button", name="Phone", exact=True).click()
     if alice.get_by_role("button", name="Hang up").count():
         alice.get_by_role("button", name="Hang up").click()
-    expect(alice.get_by_label("Number", exact=True)).to_be_visible(timeout=10000)
+    expect(alice.get_by_label("Number", exact=True)).to_be_visible(timeout=15000)
     if alice.get_by_role("button", name="Dismiss new sign-in").count():
         alice.get_by_role("button", name="Dismiss new sign-in").click()
     num = alice.get_by_label("Number", exact=True)
@@ -60,7 +60,7 @@ def checks(browser, alice, bob, h) -> None:
         check("typing 5551234567 shows (555) 123-4567", num.input_value() == "(555) 123-4567", num.input_value())
         alice.get_by_role("button", name="Call", exact=True).click()
         time.sleep(3)
-        check("the call goes to the raw digits (PBX)", _seen_at_pbx(h, "5551234567"))
+        check("the call goes to the raw digits (PBX)", h.wait_until(lambda: _seen_at_pbx(h, "5551234567"), 15, 1))
         try:
             _hangup(alice)
         except AssertionError:
@@ -88,7 +88,7 @@ def checks(browser, alice, bob, h) -> None:
         num.fill("+115551234567")
         alice.get_by_role("button", name="Call", exact=True).click()
         sheet = alice.get_by_role("alertdialog", name="Dialling warning")
-        expect(sheet).to_be_visible(timeout=4000)
+        expect(sheet).to_be_visible(timeout=15000)
         check("+11… shows the doubled country code warning", "country code" in sheet.inner_text())
         sheet.get_by_role("button", name="Fix").click()
         check("Fix applies the correction", num.input_value().replace(" ", "").startswith("+1(555)") or "+1" in num.input_value())
@@ -114,7 +114,7 @@ def checks(browser, alice, bob, h) -> None:
         alice.context.grant_permissions(["clipboard-read", "clipboard-write"])
         alice.evaluate("navigator.clipboard.writeText('+1 (555) 987-6543')")
         alice.get_by_role("button", name="Paste from clipboard").click()
-        expect(num).to_have_value(re.compile(r"^\+?1[\s().-]*555[\s().-]*987[\s().-]*6543$"), timeout=3000)
+        expect(num).to_have_value(re.compile(r"^\+?1[\s().-]*555[\s().-]*987[\s().-]*6543$"), timeout=15000)
         check("Paste chip fills the clipboard number", True)
         num.fill("")
     except Exception as e:
@@ -128,17 +128,17 @@ def checks(browser, alice, bob, h) -> None:
         expect(num).to_be_visible(timeout=15000)
         h.wait_ready(alice)
         _long_press(alice, alice.get_by_role("button", name="2 ABC", exact=True), 800)
-        expect(alice.get_by_role("button", name="Hang up")).to_be_visible(timeout=10000)
+        expect(alice.get_by_role("button", name="Hang up")).to_be_visible(timeout=15000)
         check("long-press 2 calls the speed dial number", alice.get_by_text("600", exact=True).count() > 0)
         _hangup(alice)
         check("long-press 2 does not type a 2", num.input_value() == "")
         _long_press(alice, alice.get_by_role("button", name="3 DEF", exact=True), 800)
         sheet = alice.get_by_role("dialog", name="Assign speed dial 3")
-        expect(sheet).to_be_visible(timeout=4000)
+        expect(sheet).to_be_visible(timeout=15000)
         check("long-press on an empty slot offers Assign", True)
         sheet.get_by_label("Number", exact=True).fill("601")
         sheet.get_by_role("button", name="Save").click()
-        expect(sheet).to_be_hidden(timeout=4000)
+        expect(sheet).to_be_hidden(timeout=15000)
         st, rows = h.api(alice, "GET", "/api/speed-dials")
         check("assigned slot is stored", any(r["digit"] == 3 and r["number"] == "601" for r in rows or []))
         st, _ = h.api(bob, "GET", "/api/speed-dials")
