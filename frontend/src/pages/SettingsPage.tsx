@@ -1,4 +1,4 @@
-import { Activity, Ban, Bell, BellOff, ChevronRight, Download, KeyRound, LogOut, Monitor, Moon, Play, ScrollText, ShieldCheck, Sun, Settings as SettingsIcon, Users as UsersIcon } from "lucide-react";
+import { Activity, Ban, Bell, BellOff, ChevronRight, Download, KeyRound, LogOut, Monitor, Moon, Play, ScrollText, ShieldCheck, Stethoscope, Sun, Settings as SettingsIcon, Users as UsersIcon } from "lucide-react";
 import { type FormEvent, lazy, Suspense, useEffect, useState } from "react";
 import { api } from "../api";
 import { haptic, hapticsEnabled, hapticsSupported, setHapticsEnabled } from "../lib/haptics";
@@ -36,6 +36,13 @@ export default function SettingsPage() {
             {user?.username} <span className="text-sm text-muted">· {user?.role}</span>
           </div>
         </div>
+        {/* Alphabetical. */}
+        <Row icon={Ban} label="Call screening" onClick={() => setScreening(!screening)} />
+        {screening && (
+          <Suspense fallback={<p className="p-4 text-sm text-muted">Loading…</p>}>
+            <Screening />
+          </Suspense>
+        )}
         <Row icon={KeyRound} label="Change password" onClick={() => setPw(!pw)} />
         {pw && (
           <div className="p-4">
@@ -48,16 +55,11 @@ export default function SettingsPage() {
           </div>
         )}
         {pwDone && <p className="px-4 py-2 text-sm text-ok">Password changed.</p>}
-        <Row icon={Ban} label="Call screening" onClick={() => setScreening(!screening)} />
-        {screening && (
-          <Suspense fallback={<p className="p-4 text-sm text-muted">Loading…</p>}>
-            <Screening />
-          </Suspense>
-        )}
         <Row icon={Activity} label="Connection status" onClick={() => setPage("status")} />
-        {user?.role === "admin" && <Row icon={UsersIcon} label="Users" onClick={() => setPage("users")} />}
-        {user?.role === "admin" && <Row icon={SettingsIcon} label="Server settings (admin)" onClick={() => setPage("adminsettings")} />}
+        <Row icon={Stethoscope} label="Diagnostics" onClick={() => setPage("diag")} />
         {user?.role === "admin" && <Row icon={ScrollText} label="Logs" onClick={() => setPage("logs")} />}
+        {user?.role === "admin" && <Row icon={SettingsIcon} label="Server settings (admin)" onClick={() => setPage("adminsettings")} />}
+        {user?.role === "admin" && <Row icon={UsersIcon} label="Users" onClick={() => setPage("users")} />}
       </section>
 
       <PolicyNotice />
