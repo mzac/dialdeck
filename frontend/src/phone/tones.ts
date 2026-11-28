@@ -1,4 +1,5 @@
 // Ringtone, ringback and keypad beeps synthesised with WebAudio (no audio files).
+import { apiUrl } from "../lib/base";
 import { canPickOutput, getDevice, onDeviceChange, sinkTo } from "../lib/audioDevices";
 
 let ctx: AudioContext | null = null;
@@ -177,7 +178,7 @@ export function resolveRingtone(remote?: string): string {
 export function ringtoneUrl(id: string): string | undefined {
   const m = /^(builtin|custom):([\w-]+)$/.exec(id);
   if (!m) return undefined;
-  return m[1] === "builtin" ? `/ringtones/${m[2]}.mp3` : `/api/ringtones/${m[2]}/file`;
+  return m[1] === "builtin" ? apiUrl(`/ringtones/${m[2]}.mp3`) : apiUrl(`/api/ringtones/${m[2]}/file`);
 }
 
 const buffers = new Map<string, AudioBuffer>();

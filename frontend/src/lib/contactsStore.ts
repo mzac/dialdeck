@@ -4,6 +4,7 @@ import { api } from "../api";
 import { setRingtoneResolver } from "../phone/tones";
 import { matchContact } from "./contacts";
 import { emitAuthLost } from "./events";
+import { apiUrl } from "./base";
 
 export type NumberLabel = "mobile" | "work" | "home" | "other" | "sip";
 export const LABELS: NumberLabel[] = ["mobile", "work", "home", "other", "sip"];
@@ -44,7 +45,7 @@ export const useContacts = create<S>((set, get) => ({
   load: async () => {
     const g = gen;
     try {
-      const res = await fetch("/api/contacts", {
+      const res = await fetch(apiUrl("/api/contacts"), {
         credentials: "same-origin",
         headers: get().etag ? { "If-None-Match": get().etag } : undefined,
       });

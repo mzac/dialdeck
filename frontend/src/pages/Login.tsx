@@ -3,6 +3,7 @@ import { api, type User } from "../api";
 import Logo from "../components/Logo";
 import { useApp } from "../store";
 import Provision, { provisionToken } from "./Provision";
+import { apiUrl } from "../lib/base";
 
 export default function Login() {
   const [token, setToken] = useState(provisionToken());
@@ -72,7 +73,7 @@ function LoginForm() {
         </div>
         {oidc && (
           <>
-            <a href="/api/auth/oidc/start" className="btn-primary block w-full text-center">
+            <a href={apiUrl("/api/auth/oidc/start")} className="btn-primary block w-full text-center">
               Sign in with {oidc.label}
             </a>
             <p className="text-center text-xs text-muted">or use a DialDeck account</p>

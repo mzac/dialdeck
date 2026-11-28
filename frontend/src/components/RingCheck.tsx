@@ -1,3 +1,4 @@
+import { apiUrl } from "../lib/base";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { getDevice } from "../lib/audioDevices";
@@ -65,7 +66,7 @@ async function swState(): Promise<{ ok: boolean; detail: string }> {
   const reg = await navigator.serviceWorker.getRegistration();
   if (reg?.active) return { ok: true, detail: "Running." };
   try {
-    await navigator.serviceWorker.register("/sw.js");
+    await navigator.serviceWorker.register(apiUrl("/sw.js"), { scope: apiUrl("/") });
     return { ok: true, detail: "Registered just now." };
   } catch (e) {
     return {

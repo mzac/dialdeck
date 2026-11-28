@@ -46,7 +46,7 @@ def set_session_cookie(
         httponly=True,
         secure=cookie_secure(request),
         samesite="lax",
-        path="/",
+        path=config.BASE_PATH,
     )
 
 

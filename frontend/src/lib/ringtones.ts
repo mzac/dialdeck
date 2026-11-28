@@ -2,6 +2,7 @@
 import { useSyncExternalStore } from "react";
 import { api, ApiError } from "../api";
 import { forgetRingtone, getRegion, type Region, REGIONS, setDefaultRingtone, setRegion } from "../phone/tones";
+import { apiUrl } from "./base";
 
 export type Builtin = { id: string; label: string; file: string; seconds: number };
 export type Custom = { id: number; label: string; mime: string; size: number };
@@ -72,7 +73,7 @@ export function useRingtones(): State {
 /** Load the catalogue, prefs and admin defaults. Call once at sign-in; fine to call again. Offline: keeps the cache. */
 export async function loadRingtones(): Promise<void> {
   const [builtins, prefs, customs, client] = await Promise.all([
-    fetch("/ringtones/index.json", { credentials: "same-origin" })
+    fetch(apiUrl("/ringtones/index.json"), { credentials: "same-origin" })
       .then((r) => (r.ok ? (r.json() as Promise<Builtin[]>) : null))
       .catch(() => null),
     api.get<Prefs>("/api/me/prefs").catch(() => null),
@@ -127,7 +128,7 @@ export async function saveRegion(r: Region): Promise<void> {
 export async function uploadRingtone(file: File): Promise<Custom> {
   if (file.size > MAX_BYTES) throw new Error("That file is over 2 MB.");
   const type = file.type === "audio/x-wav" ? "audio/wav" : file.type;
-  const res = await fetch(`/api/ringtones?label=${encodeURIComponent(file.name.slice(0, 64))}`, {
+  const res = await fetch(apiUrl(`/api/ringtones?label=${encodeURIComponent(file.name.slice(0, 64))}`), {
     method: "POST",
     credentials: "same-origin",
     headers: { "Content-Type": type || "audio/mpeg" },
