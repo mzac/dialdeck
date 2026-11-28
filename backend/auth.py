@@ -48,6 +48,8 @@ def set_session_cookie(
         samesite="lax",
         path=config.BASE_PATH,
     )
+    if config.BASE_PATH != "/":  # drop a stale Path=/ cookie from before BASE_PATH was set; it would shadow this one
+        resp.delete_cookie(COOKIE_NAME, path="/")
 
 
 def make_token(

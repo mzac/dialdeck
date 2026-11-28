@@ -18,6 +18,19 @@ export function pushSupport(): PushSupport {
 /** Why the service worker couldn't start (e.g. an untrusted/self-signed HTTPS certificate), or "" if it's fine. */
 export let serviceWorkerError = "";
 
+const SW_MARK = "?app=dialdeck";
+type Worker = { scriptURL: string } | null | undefined;
+
+/** True only for DialDeck's own worker: `<scope>sw.js?app=dialdeck`, or the old unmarked `<scope>sw.js` of that exact scope. */
+export function isDialDeckWorker(r: { scope: string; active?: Worker; waiting?: Worker; installing?: Worker }): boolean {
+  const raw = (r.active ?? r.waiting ?? r.installing)?.scriptURL;
+  if (!raw) return false;
+  const u = new URL(raw);
+  const scope = new URL(r.scope);
+  if (u.origin !== scope.origin || u.pathname !== scope.pathname + "sw.js") return false;
+  return u.search === SW_MARK || u.search === "";
+}
+
 export async function registerServiceWorker(): Promise<ServiceWorkerRegistration | null> {
   if (!("serviceWorker" in navigator) || !window.isSecureContext) return null;
   try {
@@ -25,9 +38,9 @@ export async function registerServiceWorker(): Promise<ServiceWorkerRegistration
     const here = apiUrl("/");
     for (const r of await navigator.serviceWorker.getRegistrations()) {
       const scope = new URL(r.scope).pathname;
-      if (scope !== here && here.startsWith(scope)) await r.unregister();
+      if (scope !== here && here.startsWith(scope) && isDialDeckWorker(r)) await r.unregister();
     }
-    const reg = await navigator.serviceWorker.register(apiUrl("/sw.js"), { scope: apiUrl("/") });
+    const reg = await navigator.serviceWorker.register(apiUrl("/sw.js") + SW_MARK, { scope: apiUrl("/") });
     serviceWorkerError = "";
     return reg;
   } catch (e) {

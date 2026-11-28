@@ -194,7 +194,8 @@ self.addEventListener("notificationclick", (e) => {
   const url = data.url || SCOPE;
   e.waitUntil(
     (async () => {
-      const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      const all = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      const wins = all.filter((w) => w.url.startsWith(SCOPE)); // never steer another app on this origin
       // Prefer the tab that owns the phone (it holds the "dialdeck-phone" Web Lock), else any window.
       let target = null;
       try {

@@ -6,6 +6,7 @@ import { openAddContact, useContacts } from "../lib/contactsStore";
 import { canCallNow, DIAG_CODE, useDialer } from "../lib/dialer";
 import { ago, callbackCandidate, type HistoryCall, suggest, type Suggestion } from "../lib/search";
 import { phone, usePhone } from "../phone/engine";
+import { stripPostDial } from "../phone/dtmf";
 import { useApp } from "../store";
 import Avatar from "./Avatar";
 
@@ -144,7 +145,7 @@ export function CallBackChip() {
       type="button"
       aria-label={`Call back ${name}`}
       disabled={reg !== "registered"}
-      onClick={() => void phone.dial(m.remote_number)}
+      onClick={() => void phone.dial(stripPostDial(m.remote_number))}
       className="mx-auto flex max-w-full items-center gap-2 rounded-full bg-danger/10 px-4 py-2 text-sm font-medium text-danger active:scale-95 disabled:opacity-50"
     >
       <PhoneOutgoing size={16} className="shrink-0" />

@@ -148,8 +148,8 @@ SPECS: dict[str, Spec] = {
            apply="asterisk_restart", validate=schemas.validate_external_ip, placeholder="203.0.113.10"),
         _S("PUBLIC_URL", "str", "", "network", "Public URL",
            "The address users type to reach DialDeck, including any sub-path (https://phone.example.com or "
-           "https://example.com/dialdeck). Used for passkeys, QR / bookmarklet links and webhook payloads. "
-           "Leave empty to derive links from each request.",
+           "https://example.com/dialdeck). Reserved for upcoming features (passkeys, QR links, webhooks); "
+           "currently unused.",
            validate=_public_url, placeholder="https://phone.example.com/dialdeck"),
         _S("SIP_PORT", "int", 5060, "network", "SIP port (to the PBX)",
            "Local UDP/TCP port the phone server uses toward your PBX or provider. Restarts the phone server.",

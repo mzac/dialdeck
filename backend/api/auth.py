@@ -129,6 +129,8 @@ async def logout(request: Request, response: Response, db: AsyncSession = Depend
         await db.commit()
         forget_session(sid)
     response.delete_cookie(COOKIE_NAME, path=config.BASE_PATH)
+    if config.BASE_PATH != "/":  # a leftover Path=/ cookie from before the move would shadow this one
+        response.delete_cookie(COOKIE_NAME, path="/")
     return {"ok": True}
 
 
@@ -301,7 +303,7 @@ OIDC_COOKIE = "dialdeck_oidc"
 
 
 def _oidc_redirect_uri(request: Request) -> str:
-    return config.OIDC_REDIRECT_URL or str(request.base_url).rstrip("/") + "/api/auth/oidc/callback"
+    return config.OIDC_REDIRECT_URL or str(request.base_url).rstrip("/") + config.under_base("/api/auth/oidc/callback")
 
 
 def _oidc_fail(message: str) -> RedirectResponse:

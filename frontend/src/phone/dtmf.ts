@@ -10,6 +10,15 @@ export function splitPostDial(input: string): { number: string; postDial: string
   return i < 0 ? { number: input, postDial: "" } : { number: input.slice(0, i), postDial: input.slice(i) };
 }
 
+/** Like splitPostDial for a dial box value, but SIP/TEL URIs are not dial strings: `;` there starts URI params. */
+export function splitDialInput(input: string): { number: string; postDial: string } {
+  const s = input.trim().replace(/^tel:/i, "");
+  return /^sips?:/i.test(s) || s.includes("@") ? { number: s, postDial: "" } : splitPostDial(s);
+}
+
+/** A number that came from the network (caller ID) must never turn into post-dial tones when called back. */
+export const stripPostDial = (number: string) => splitPostDial(number).number;
+
 /** Keep only characters that mean something after connect: tones 0-9 * # A-D, `,` pause and `;` wait. */
 export const sanitizePostDial = (s: string) => s.toUpperCase().replace(/[^0-9*#A-D,;]/g, "");
 
