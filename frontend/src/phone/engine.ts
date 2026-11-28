@@ -839,11 +839,13 @@ class PhoneEngine {
     const e = this.track(inviter, { direction: "out", remote: number, remoteName: "", state: "dialing" }, leg.profileId, true);
     if (video) patchCall({ camera: true });
     this.wantedVideo = video;
+    let sawProgress = false;
     try {
       await inviter.invite({
         requestDelegate: {
           onProgress: (res) => {
             if (res.message.statusCode === 180 || res.message.statusCode === 183) {
+              sawProgress = true;
               patchCallId(e.id, { state: "ringing" });
               if (!res.message.body) startRingback();
               else stopTones();
@@ -852,7 +854,7 @@ class PhoneEngine {
           onReject: (res) => {
             const code = res.message.statusCode ?? 0;
             if (video && (code === 488 || code === 415)) e.retryAudio = { number, profileId: leg.profileId };
-            else if (code !== 487) patchCallId(e.id, describe(code, res.message.reasonPhrase ?? ""));
+            else if (code !== 487) patchCallId(e.id, describe(code, res.message.reasonPhrase ?? "", sawProgress));
           },
         },
       });
@@ -1709,8 +1711,8 @@ class PhoneEngine {
 }
 
 /** Short title for the status line; the longer "what to do" hint goes in endHint. */
-function describe(code: number, reason: string): { endReason: string; endHint?: string } {
-  const e = humanSipError(code, reason);
+function describe(code: number, reason: string, ringing = false): { endReason: string; endHint?: string } {
+  const e = humanSipError(code, reason, ringing);
   return { endReason: e.title, endHint: e.fix };
 }
 

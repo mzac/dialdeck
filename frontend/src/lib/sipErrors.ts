@@ -19,8 +19,16 @@ const TABLE: Record<number, HumanSipError> = {
   603: { title: "Declined", detail: "The other party rejected the call." },
 };
 
+/** F2: set from the user's own outbound policy. A 403 before ringing on such an account is the policy, not the PBX. */
+let policyRestricted = false;
+export const setPolicyRestricted = (v: boolean) => {
+  policyRestricted = v;
+};
+
 /** Plain-language text for a SIP failure code (407 is treated as 401; unknown codes get a generic fallback). */
-export function humanSipError(code: number, reason = ""): HumanSipError {
+export function humanSipError(code: number, reason = "", ringing = false): HumanSipError {
+  if (code === 403 && policyRestricted && !ringing)
+    return { title: "Not allowed on this account", detail: "An administrator limits which numbers this account can call.", fix: "Ask them to allow this number, or use another account." };
   const hit = TABLE[code === 407 ? 401 : code];
   if (hit) return hit;
   const raw = reason ? `${code} ${reason}` : String(code);

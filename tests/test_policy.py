@@ -25,7 +25,7 @@ def test_blocklist_checks_original_and_final_number_before_dial_in_own_context_o
     assert '"^([+]|00|011|09[0-9][0-9])" ${DIALNUM}' in a
     assert a.index("?bad") < a.index("${NUMBER})}]?deny") < a.index("DialDeckCallStart")
     assert a.index("${DIALNUM})}]?deny") < a.index("Dial(PJSIP/")
-    assert "(deny)" in a and "Hangup(21)" in a
+    assert "(deny)" in a and "PJSIPHangup(403)" in a
 
 
 def test_allowlist_requires_match_and_emergency_bypasses_rules_and_policy():

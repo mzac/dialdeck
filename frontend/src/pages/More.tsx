@@ -14,6 +14,8 @@ import { useApp } from "../store";
 import TotpSetup from "../components/TotpSetup";
 import ChangePassword from "./ChangePassword";
 import Devices from "./Devices";
+import PolicyNotice from "../components/PolicyNotice";
+import { SignInAnotherDevice } from "./Provision";
 
 const Screening = lazy(() => import("./Screening"));
 
@@ -57,8 +59,10 @@ export default function More() {
         {user?.role === "admin" && <Row icon={SettingsIcon} label="Server settings" onClick={() => setPage("settings")} />}
       </section>
 
+      <PolicyNotice />
       <AccountSecurity />
       <Devices />
+      <SignInAnotherDevice />
       {user?.role === "admin" && <Backup />}
       <Notifications />
       <RingtoneSection />

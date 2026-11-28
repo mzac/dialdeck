@@ -388,6 +388,10 @@ def main() -> int:
 
         e2e_contacts.checks(browser, alice, bob, sys.modules[__name__])
 
+        import e2e_contacts2
+
+        e2e_contacts2.checks(browser, alice, bob, sys.modules[__name__])
+
         import e2e_screening
 
         e2e_screening.checks(browser, alice, bob, sys.modules[__name__])
@@ -449,6 +453,22 @@ def main() -> int:
         import e2e_ux
 
         e2e_ux.checks(browser, alice, bob, sys.modules[__name__])
+
+        import e2e_search
+
+        e2e_search.checks(browser, alice, bob, sys.modules[__name__])
+
+        import e2e_audio
+
+        e2e_audio.checks(browser, alice, bob, sys.modules[__name__])
+
+        import e2e_network
+
+        e2e_network.checks(browser, alice, bob, sys.modules[__name__])
+
+        import e2e_pwa
+
+        e2e_pwa.checks(browser, alice, bob, sys.modules[__name__])
 
         # ---- 6b. same account on a second device: both ring, either can answer --------------------
         alice2 = new_page(browser)
@@ -527,6 +547,22 @@ def main() -> int:
             check("tab in URL: reload stays, back returns", ok_reload, alice.url)
         except AssertionError as e:
             check("tab in URL: reload stays, back returns", False, str(e).splitlines()[0])
+
+        import e2e_devices
+
+        e2e_devices.checks(browser, alice, bob, sys.modules[__name__])
+
+        import e2e_provision
+
+        e2e_provision.checks(browser, alice, bob, sys.modules[__name__])
+
+        import e2e_policy
+
+        e2e_policy.checks(browser, alice, bob, sys.modules[__name__])
+
+        import e2e_ring
+
+        e2e_ring.checks(browser, alice, bob, sys.modules[__name__])
 
         # ---- 8. remaining screens -------------------------------------------------------------------
         time.sleep(2)

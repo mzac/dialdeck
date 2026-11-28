@@ -37,4 +37,5 @@ def checks(browser, alice, bob, mod) -> None:
     except Exception as e:  # noqa: BLE001
         check("network test completes with candidate types", False, str(e).splitlines()[0])
     finally:
+        bob.evaluate("window.dialdeck.setDnd(false)")  # leave DND off whatever happened above
         bob.evaluate("location.hash = 'phone'")

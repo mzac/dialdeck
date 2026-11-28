@@ -379,6 +379,8 @@ class ScreeningPrefsIn(BaseModel):
     @classmethod
     def _tz(cls, v: str) -> str:
         return validate_timezone(v)
+
+
 POLICY_ENTRY_RE = re.compile(r"^[0-9+*#xX]{1,20}$")  # digits, + * #, and x = any digit
 EMERGENCY_RE = re.compile(r"^[0-9]{2,6}$")
 

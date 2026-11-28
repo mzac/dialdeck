@@ -136,6 +136,19 @@ self.addEventListener("push", (e) => {
         data: { url: "/" },
       }),
     );
+  } else if (d.type === "signin") {
+    // E1: another device signed in to this account. Own tag so it never replaces a ringing call.
+    e.waitUntil(
+      self.registration.showNotification(d.title || "New sign-in", {
+        body: d.body || "A new device signed in to your DialDeck account.",
+        tag: "dialdeck-signin",
+        renotify: true,
+        requireInteraction: false,
+        icon: "/icon-192.png",
+        badge: "/icon-192.png",
+        data: { url: "/#more" },
+      }),
+    );
   } else if (d.type === "call-ended") {
     // Answered elsewhere / declined: replace the sticky ringing notification (same tag) with a short, quiet one.
     // Browsers expect every push to show something, so this is not a silent push; it clears itself.

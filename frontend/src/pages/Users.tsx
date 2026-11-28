@@ -1,8 +1,9 @@
-import { ChevronLeft, Copy, Phone, Plus, RefreshCw, ShieldAlert } from "lucide-react";
+import { ChevronLeft, Copy, Phone, Plus, QrCode, RefreshCw, ShieldAlert } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { api, type User } from "../api";
 import { useApp } from "../store";
 import PolicyEditor from "../components/PolicyEditor";
+import { InviteLinks, SignInAnotherDevice } from "./Provision";
 import { ProfileForm, type ProfileEx } from "./Profiles";
 
 /** GET /api/users also returns these; api.ts doesn't declare them yet. */
@@ -106,7 +107,7 @@ export default function Users() {
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState("");
   const [managing, setManaging] = useState<User | null>(null);
-  const [panel, setPanel] = useState<{ id: number; kind: "reset" | "delete" | "totp" | "policy" } | null>(null);
+  const [panel, setPanel] = useState<{ id: number; kind: "reset" | "delete" | "totp" | "policy" | "qr" } | null>(null);
 
   const load = () => api.get<UserRow[]>("/api/users").then(setUsers).catch((e) => setError(e.message));
   useEffect(() => {
@@ -178,6 +179,12 @@ export default function Users() {
               >
                 <ShieldAlert size={14} /> Call restrictions
               </button>
+              <button
+                className="btn-ghost min-h-9 px-3 text-sm"
+                onClick={() => setPanel(panel?.id === u.id && panel.kind === "qr" ? null : { id: u.id, kind: "qr" })}
+              >
+                <QrCode size={14} /> Sign-in QR
+              </button>
             {u.id !== me?.id && (
               <>
                 <button
@@ -212,6 +219,7 @@ export default function Users() {
               </>
             )}
             </div>
+            {panel?.id === u.id && panel.kind === "qr" && <SignInAnotherDevice userId={u.id} />}
             {panel?.id === u.id && panel.kind === "policy" && <PolicyEditor userId={u.id} username={u.username} />}
             {panel?.id === u.id && panel.kind === "reset" && (
               <ResetPanel
@@ -258,6 +266,7 @@ export default function Users() {
           </li>
         ))}
       </ul>
+      <InviteLinks users={users.map((x) => ({ id: x.id, username: x.username }))} />
     </div>
   );
 }

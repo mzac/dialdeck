@@ -113,6 +113,8 @@ def validate_screening(raw: dict) -> Screening:
     if len(blocked) + len(bypass) > MAX_SCREEN_ENTRIES:
         raise ValueError("too many screening entries")
     return Screening(blocked, anonymous, tuple(windows), tz, bypass)
+
+
 DEFAULT_EMERGENCY = ("911", "112", "999", "000")
 _POLICY_ENTRY = re.compile(r"[0-9+*#xX]{1,20}")  # x = any digit
 POLICY_MODES = ("open", "allowlist", "blocklist")
@@ -467,7 +469,8 @@ def render_profile_dialplan(p: ProfileConf) -> str:
     if pol.enforcing:
         deny = (
             f" same => n(deny),NoOp(DialDeck profile {p.id}: outbound refused by policy: ${{NUMBER}})\n"
-            " same => n,Hangup(21)\n"
+            " same => n,PJSIPHangup(403)\n"  # SIP 403: the policy (call screening uses 603 for blocked callers)
+            " same => n,Hangup(21)\n"  # fallback if the app is missing
         )
     return f"""
 [{n['out']}]

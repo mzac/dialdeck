@@ -15,7 +15,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import totp
-from ..auth import hash_password, set_session_cookie, throttle, totp_throttle
+from ..auth import hash_password, issue_session as core_issue_session, throttle, totp_throttle
 from ..crypto import decrypt
 from ..database import get_db
 from ..deps import current_user, require_admin
@@ -42,10 +42,12 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def issue_session(response: Response, request: Request, user: User, via: str = "provision") -> None:
-    """Start a normal session for `user`. INTEGRATOR: switch to E1's session creation (sessions table + sid)."""
+async def start_session(
+    db: AsyncSession, response: Response, request: Request, user: User, via: str = "provision"
+) -> None:
+    """Start a normal session (sessions table + sid, so it shows under Devices and raises the new-sign-in alert)."""
     user.last_login_at = _now()
-    set_session_cookie(response, request, user, via=via)
+    await core_issue_session(db, request, response, user, via=via)
 
 
 def _out(row: ProvisionToken, username: str, token: str | None = None) -> dict:
@@ -253,6 +255,6 @@ async def redeem(body: RedeemIn, request: Request, response: Response, db: Async
     await db.refresh(user)
     throttle.reset(key)
     log.info("provision: %s token %s redeemed for user %s", purpose, row_id, user.username)
-    issue_session(response, request, user)
+    await start_session(db, response, request, user)
     await db.commit()
     return {"id": user.id, "username": user.username, "role": user.role, "purpose": purpose}

@@ -1,6 +1,7 @@
 import { ChevronLeft } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api";
+import { openRingCheck } from "../components/RingCheck";
 import { usePhone } from "../phone/engine";
 import { CHECK_SETTING, openSettings } from "../lib/settingsApi";
 import { useApp } from "../store";
@@ -66,6 +67,10 @@ export default function StatusPage() {
         </button>
         <h1 className="text-xl font-semibold">Connection status</h1>
       </div>
+
+      <button className="btn-ghost w-full justify-start text-sm text-accent" onClick={() => openRingCheck()}>
+        Not ringing? Run the call checks (Diagnostics)
+      </button>
 
       {user?.role === "admin" && <SetupChecks />}
 

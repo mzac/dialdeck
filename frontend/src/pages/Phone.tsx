@@ -1,14 +1,16 @@
 import VoicemailButton from "../components/VoicemailButton";
 import { Delete, Phone, Video } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import DialSuggestions, { CallBackChip, DialerHint, optionId, pickSuggestion, SUGGESTION_LIST_ID, useDialSuggestions } from "../components/DialSuggestions";
-import { SearchButton, SearchSheetHost } from "../components/SearchSheet";
+import { usePrimer, wasPrimed } from "../components/PermissionPrimer";
+import EmergencyConfirm from "../components/EmergencyConfirm";
+import { useEmergencyConfirm } from "../lib/policy";
 import InCall from "../components/InCall";
 import Dialpad from "../components/Dialpad";
 import DesktopPane from "../components/DesktopPane";
 import FirstRunChecklist from "../components/FirstRunChecklist";
 import FavoritesStrip, { FavoriteStar } from "../components/FavoritesStrip";
-import { canCallNow, DIAG_CODE, lastDialled, pressCall, upstreamState, useDialer } from "../lib/dialer";
+import { canCallNow, DIAG_CODE, lastDialled, pressCall, setDialGate, upstreamState, useDialer } from "../lib/dialer";
 import { useMicCheck } from "../lib/mic";
 import { canVideo } from "../lib/videoDevices";
 import { cleanNumber, phone, usePhone } from "../phone/engine";
@@ -47,6 +49,25 @@ function Dialer() {
   const suggestions = useDialSuggestions(number);
   const [active, setActive] = useState(-1);
   useEffect(() => setActive(-1), [number]);
+  const emergency = useEmergencyConfirm(); // F2: confirm before dialing an emergency number
+  const { ask, primer } = usePrimer(); // E3: explain the microphone prompt before the very first call
+  const confirmEmergency = emergency.confirm;
+  const askRef = useRef(ask);
+  askRef.current = ask;
+  const gate = useCallback(
+    async (n: string) => {
+      if (!(await confirmEmergency(n))) return false;
+      if (wasPrimed("mic") || !navigator.mediaDevices?.getUserMedia) return true;
+      const state = await navigator.permissions?.query({ name: "microphone" as PermissionName }).then((r) => r.state).catch(() => "unknown");
+      if (state === "granted" || state === "denied") return true;
+      return new Promise<boolean>((resolve) => askRef.current("mic", () => resolve(true)));
+    },
+    [confirmEmergency],
+  );
+  useEffect(() => {
+    setDialGate(gate);
+    return () => setDialGate(null);
+  }, [gate]);
 
   useEffect(() => {
     const pending = sessionStorage.getItem("dialdeck.dial");
@@ -97,7 +118,8 @@ function Dialer() {
 
   return (
     <div className="mx-auto flex h-full max-w-sm flex-col px-4 pt-3 pb-4">
-      <SearchSheetHost />
+      {primer}
+      <EmergencyConfirm number={emergency.pending} onConfirm={() => emergency.settle(true)} onCancel={() => emergency.settle(false)} />
       <div className="mb-2 flex items-center gap-2">
       {usable.length > 1 && (
         <select
@@ -113,8 +135,7 @@ function Dialer() {
           ))}
         </select>
       )}
-        <SearchButton className="ml-auto shrink-0" />
-        <VoicemailButton profileId={activeProfileId} className="shrink-0" />
+        <VoicemailButton profileId={activeProfileId} className="ml-auto shrink-0" />
       </div>
 
       {regError && <p className="mb-2 rounded-xl bg-danger/10 px-3 py-2 text-center text-sm text-danger">{regError}</p>}
@@ -199,8 +220,11 @@ function Dialer() {
             title="Video call"
             disabled={!canCall || !number || number === DIAG_CODE}
             onClick={() => {
-              setNumber("");
-              void phone.dial(number, undefined, { video: true });
+              void gate(number).then((ok) => {
+                if (!ok) return;
+                setNumber("");
+                void phone.dial(number, undefined, { video: true });
+              });
             }}
             className="mx-auto flex aspect-square w-14 items-center justify-center rounded-full bg-ok/15 text-ok transition active:scale-95 disabled:opacity-40"
           >

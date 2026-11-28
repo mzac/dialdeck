@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
+import { setPolicyRestricted } from "./sipErrors";
 
 /** Outbound call policy (batch F2). The server enforces it in the dialplan; this is for UI hints only. */
 export type OutboundPolicy = {
@@ -39,7 +40,10 @@ export function useMyPolicy(): OutboundPolicy | null {
   const [p, setP] = useState<OutboundPolicy | null>(null);
   useEffect(() => {
     let live = true;
-    getMyPolicy().then((v) => live && setP(v)).catch(() => {});
+    getMyPolicy().then((v) => {
+        setPolicyRestricted(!!v.restricted);
+        if (live) setP(v);
+      }).catch(() => {});
     return () => {
       live = false;
     };

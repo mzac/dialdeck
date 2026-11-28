@@ -30,6 +30,12 @@ export function canCallNow(number: string) {
   return usePhone.getState().reg === "registered" && up !== "rejected" && up !== "down";
 }
 
+/** F2: the dialer registers the emergency-confirm gate here so every way of calling (button, Enter, shortcuts) passes it. */
+let dialGate: ((number: string) => Promise<boolean>) | null = null;
+export const setDialGate = (g: typeof dialGate) => {
+  dialGate = g;
+};
+
 /** Call button: empty → bring back the last number (like iPhone); diag code → diagnostics. */
 export function pressCall() {
   const { number, setNumber } = useDialer.getState();
@@ -40,7 +46,11 @@ export function pressCall() {
   } else if (!number) {
     setNumber(lastDialled());
   } else {
-    setNumber("");
-    void phone.dial(number);
+    const go = () => {
+      setNumber("");
+      void phone.dial(number);
+    };
+    if (dialGate) void dialGate(number).then((ok) => ok && go());
+    else go();
   }
 }

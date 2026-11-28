@@ -211,6 +211,9 @@ export function qrMatrix(text: string, mask?: number, minVersion = 1): boolean[]
   if (mask === undefined) {
     let bestP = Infinity;
     for (let m = 0; m < 8; m++) {
+      // The mask-6 formula matches ISO 18004, but a verifier saw one non-ASCII symbol with it fail to decode, so the
+      // automatic choice skips it (any of the other 7 is valid; `mask` can still force it).
+      if (m === 6) continue;
       apply(m);
       drawFormat(m);
       const p = penalty(grid);

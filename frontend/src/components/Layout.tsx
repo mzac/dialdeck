@@ -6,6 +6,8 @@ import { type Page, useApp } from "../store";
 import { setBadge } from "../lib/badge";
 import { displayName } from "../lib/contacts";
 import { applyTabState } from "../lib/tabState";
+import { SignInBanner } from "../pages/Devices";
+import { SearchButton } from "./SearchSheet";
 import MiniCallWindow, { PopOutButton } from "./MiniCallWindow";
 import Logo from "./Logo";
 import RegBadge from "./RegBadge";
@@ -102,6 +104,7 @@ export default function Layout({ children }: { children: ReactNode }) {
             ))}
           </nav>
           <div className="ml-auto flex min-w-0 items-center gap-2">
+            <SearchButton className="!min-h-8 !px-2" />
             <button
               type="button"
               aria-label="Do not disturb"
@@ -140,6 +143,7 @@ export default function Layout({ children }: { children: ReactNode }) {
         </div>
       )}
       <MiniCallWindow />
+      <SignInBanner />
 
       {notice && (
         <div role="status" className="flex items-center gap-2 bg-warn/15 px-4 py-2 text-sm text-warn">

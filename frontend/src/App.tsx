@@ -1,4 +1,6 @@
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { SearchSheetHost } from "./components/SearchSheet";
+import Provision, { provisionToken } from "./pages/Provision";
 import { ContactSheetHost } from "./components/ContactSheet";
 import Toaster from "./components/Toaster";
 import { useContacts } from "./lib/contactsStore";
@@ -97,6 +99,12 @@ export default function App() {
     if (owner) announceCall(inCall);
   }, [owner, inCall]);
   const updateAvailable = useUpdateAvailable();
+  const [provisionTokenValue, setProvisionTokenValue] = useState(provisionToken());
+  useEffect(() => {
+    const h = () => setProvisionTokenValue(provisionToken());
+    window.addEventListener("hashchange", h);
+    return () => window.removeEventListener("hashchange", h);
+  }, []);
 
   useKeyboard(ready);
 
@@ -116,6 +124,7 @@ export default function App() {
   if (user === undefined) return <div className="flex h-full items-center justify-center text-muted">Loading…</div>;
   if (!user) return <Login />;
   if (user.must_change_password) return <ChangePassword forced />;
+  if (provisionTokenValue) return <Provision token={provisionTokenValue} />; // F1: a sign-in link opened while signed in
 
   if (tab === "other") {
     return (
@@ -148,6 +157,7 @@ export default function App() {
       </Suspense>
       <IncomingCall />
       <ContactSheetHost />
+      <SearchSheetHost />
       <Toaster />
       {authLost && inCall && (
         <div role="status" className="fixed inset-x-4 top-3 z-50 rounded-lg bg-surface-2 px-3 py-2 text-center text-sm text-muted shadow">

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Dialpad from "./Dialpad";
 import TransferSheet from "./TransferSheet";
 import CallList from "./CallList";
+import { PopOutButton } from "./MiniCallWindow";
 import AudioUx from "./MuteReminder"; // D3: mic meter, push-to-talk chip, muted reminder
 import VideoStage, { INCALL_ROOT_ID, VideoControls } from "./VideoStage";
 import { displayName } from "../lib/contacts";
@@ -195,7 +196,7 @@ export default function InCall({ call }: { call: Call }) {
         </div>
       ) : (
         <div className="grid grid-cols-3 items-center">
-          <span />
+          <span className="justify-self-center">{!pad && <PopOutButton className="!bg-white/15 !text-white" />}</span>
           <button
             aria-label="Hang up"
             onClick={() => {

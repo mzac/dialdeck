@@ -5,6 +5,7 @@ import FavoriteSheet from "../components/FavoriteSheet";
 import { FavoriteStar, initials, useUndoableFavoriteRemove } from "../components/FavoritesStrip";
 import SwipeRow from "../components/SwipeRow";
 import { displayName, matchContact } from "../lib/contacts";
+import { openRingCheck } from "../components/RingCheck";
 import { openAddContact } from "../lib/contactsStore";
 import { toast, undoable } from "../lib/toast";
 import { phone, usePhone } from "../phone/engine";
@@ -300,7 +301,14 @@ function RecentList() {
         </div>
       )}
       {groups.length === 0 ? (
-        <p className="py-16 text-center text-muted">{calls === null ? "" : visible.length > 0 ? "No calls match this filter." : "No calls yet."}</p>
+        <div className="py-16 text-center text-muted">
+          <p>{calls === null ? "" : visible.length > 0 ? "No calls match this filter." : "No calls yet."}</p>
+          {calls !== null && visible.length === 0 && (
+            <button className="mt-3 text-sm text-accent underline" onClick={() => openRingCheck()}>
+              Expecting a call that never rang? Check why
+            </button>
+          )}
+        </div>
       ) : (
         <ul className="card divide-y divide-border overflow-hidden">
           {groups.map((g) => {
@@ -371,6 +379,17 @@ function RecentList() {
                         }}
                       >
                         <UserPlus size={16} /> Add to contacts
+                      </button>
+                    )}
+                    {missed && (
+                      <button
+                        className="btn-ghost"
+                        onClick={() => {
+                          setMenu(null);
+                          openRingCheck(r.remote_number);
+                        }}
+                      >
+                        <PhoneMissed size={16} /> Why didn't it ring?
                       </button>
                     )}
                     <button className="btn-ghost text-danger" onClick={() => remove(ids, `Deleted call with ${name}`)}>
