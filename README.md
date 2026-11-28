@@ -56,11 +56,9 @@
 Browser SIP phones normally need a PBX that speaks WebRTC, and they put your SIP password in the browser. DialDeck
 sits in the middle instead:
 
-```
-Browser ──HTTPS + WebSocket──▶ [ DialDeck container ] ──plain SIP/RTP──▶ your PBX / provider
- phone UI, WebRTC audio         login, accounts,                         (any PBX: FreePBX, 3CX,
-                                hidden Asterisk gateway                    a provider, a desk-phone line)
-```
+<p align="center">
+  <img src="docs/images/how-it-works.svg" alt="How DialDeck works: your devices use DialDeck in the browser over HTTPS and a WebSocket, with WebRTC audio and video. The DialDeck container on your server runs the web app and a hidden Asterisk gateway, which talks plain SIP and RTP to your existing PBX or SIP provider. Data stays in a /data volume." width="900">
+</p>
 
 - **Works with any SIP account**: the same details you'd type into a desk phone. Your PBX doesn't need WebRTC, WebSockets or Opus.
 - **Your SIP password never reaches the browser.** It's encrypted on the server, and the browser only gets a throwaway credential for its own leg.

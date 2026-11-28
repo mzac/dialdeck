@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 420" width="960" height="420" role="img" aria-labelledby="t d" font-family="-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">
+  <title id="t">How DialDeck works</title>
+  <desc id="d">Phones, tablets and laptops use DialDeck in the browser over HTTPS and a secure WebSocket. The DialDeck container handles login, accounts, contacts and history, and runs a hidden Asterisk gateway that converts WebRTC audio and video into plain SIP and RTP for your existing PBX or SIP provider. Data stays in a volume on your server.</desc>
+  <style>
+    .bg { fill: #ffffff; }
+    .card { fill: #f6f8fa; stroke: #d0d7de; }
+    .box { fill: #ffffff; stroke: #d0d7de; }
+    .core { fill: #eef6ff; stroke: #0ea5e9; }
+    .ast { fill: #fff4e6; stroke: #f68f1e; }
+    .pbx { fill: #f0fdf4; stroke: #16a34a; }
+    .data { fill: #f5f3ff; stroke: #7c3aed; }
+    .h { fill: #1f2328; font-weight: 600; font-size: 17px; }
+    .t { fill: #1f2328; font-size: 13.5px; }
+    .m { fill: #57606a; font-size: 12.5px; }
+    .lbl { fill: #57606a; font-size: 12px; font-weight: 600; }
+    .sig { stroke: #0ea5e9; stroke-width: 2.5; fill: none; }
+    .med { stroke: #16a34a; stroke-width: 2.5; fill: none; stroke-dasharray: 7 5; }
+    .sip { stroke: #f68f1e; stroke-width: 2.5; fill: none; }
+    .ah-sig { fill: #0ea5e9; } .ah-med { fill: #16a34a; } .ah-sip { fill: #f68f1e; }
+    .icon { stroke: #57606a; stroke-width: 2; fill: none; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d1117; }
+      .card { fill: #161b22; stroke: #30363d; }
+      .box { fill: #0d1117; stroke: #30363d; }
+      .core { fill: #0b2133; stroke: #38bdf8; }
+      .ast { fill: #2b1d0e; stroke: #f59e0b; }
+      .pbx { fill: #0f2417; stroke: #22c55e; }
+      .data { fill: #1e1736; stroke: #a78bfa; }
+      .h, .t { fill: #e6edf3; }
+      .m, .lbl { fill: #8b949e; }
+      .icon { stroke: #8b949e; }
+    }
+  </style>
+  <defs>
+    <marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-sig" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-med" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-sip" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+
+  <rect class="bg" x="0" y="0" width="960" height="420" rx="16"/>
+
+  <!-- Devices -->
+  <rect class="card" x="24" y="70" width="200" height="250" rx="14"/>
+  <text class="h" x="44" y="100">Your devices</text>
+  <!-- phone icon -->
+  <rect class="icon" x="48" y="122" width="34" height="58" rx="7"/><circle class="icon" cx="65" cy="171" r="2.5"/>
+  <!-- laptop icon -->
+  <rect class="icon" x="104" y="128" width="60" height="38" rx="4"/><path class="icon" d="M96 174 h76"/>
+  <text class="t" x="44" y="212">Browser or home-screen app</text>
+  <text class="m" x="44" y="232">iPhone · Android · Mac · PC</text>
+  <text class="m" x="44" y="252">Dial pad, contacts, video,</text>
+  <text class="m" x="44" y="270">recents, notifications</text>
+  <text class="m" x="44" y="296">Nothing to install</text>
+
+  <!-- DialDeck container -->
+  <rect class="card" x="300" y="34" width="360" height="352" rx="16"/>
+  <text class="h" x="322" y="64">DialDeck container (your server)</text>
+
+  <rect class="core" x="322" y="82" width="316" height="112" rx="12"/>
+  <text class="t" x="340" y="108" font-weight="600">Web app &amp; API</text>
+  <text class="m" x="340" y="130">Sign-in, users &amp; roles, SIP accounts</text>
+  <text class="m" x="340" y="149">Contacts, history, screening, settings</text>
+  <text class="m" x="340" y="168">SIP passwords stay here, encrypted</text>
+
+  <rect class="ast" x="322" y="212" width="316" height="96" rx="12"/>
+  <text class="t" x="340" y="238" font-weight="600">Hidden Asterisk gateway</text>
+  <text class="m" x="340" y="260">WebRTC ↔ SIP · Opus ↔ G.711 · VP8/H.264</text>
+  <text class="m" x="340" y="279">One isolated line per account</text>
+
+  <rect class="data" x="322" y="324" width="316" height="44" rx="10"/>
+  <text class="t" x="340" y="351">/data volume · SQLite · no cloud</text>
+
+  <path class="sig" d="M480 194 v18" />
+
+  <!-- PBX -->
+  <rect class="pbx" x="736" y="110" width="200" height="170" rx="14"/>
+  <text class="h" x="756" y="140">Your PBX or</text>
+  <text class="h" x="756" y="161">SIP provider</text>
+  <text class="m" x="756" y="188">FreePBX · Asterisk · 3CX</text>
+  <text class="m" x="756" y="207">FRITZ!Box · Yeastar</text>
+  <text class="m" x="756" y="226">voip.ms · any SIP account</text>
+  <text class="m" x="756" y="254">No WebRTC needed</text>
+
+  <!-- arrows: devices <-> web app (signalling) -->
+  <path class="sig" d="M226 140 H318" marker-start="url(#a1)" marker-end="url(#a1)"/>
+  <text class="lbl" x="232" y="130">HTTPS +</text>
+  <text class="lbl" x="232" y="160">WebSocket</text>
+
+  <!-- arrows: devices <-> asterisk (media) -->
+  <path class="med" d="M226 262 H318" marker-start="url(#a2)" marker-end="url(#a2)"/>
+  <text class="lbl" x="232" y="252">WebRTC</text>
+  <text class="lbl" x="232" y="282">audio/video</text>
+
+  <!-- arrows: asterisk <-> PBX -->
+  <path class="sip" d="M640 252 H690 V200 H732" marker-start="url(#a3)" marker-end="url(#a3)"/>
+  <text class="lbl" x="650" y="190">plain SIP</text>
+  <text class="lbl" x="650" y="296">+ RTP</text>
+
+  <!-- legend -->
+  <g transform="translate(24 360)">
+    <path class="sig" d="M0 0 h28"/><text class="m" x="36" y="4">signalling</text>
+    <path class="med" d="M110 0 h28"/><text class="m" x="146" y="4">media (UDP)</text>
+    <path class="sip" d="M0 24 h28"/><text class="m" x="36" y="28">to your PBX</text>
+  </g>
+</svg>
