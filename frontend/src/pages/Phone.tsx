@@ -12,6 +12,7 @@ import DesktopPane from "../components/DesktopPane";
 import FirstRunChecklist from "../components/FirstRunChecklist";
 import FavoritesStrip, { FavoriteStar } from "../components/FavoritesStrip";
 import PageButtonsStrip from "../components/PageButtonsStrip";
+import { usePageSession } from "../lib/paging";
 import PrivacyToggle from "../components/PrivacyToggle";
 import { canCallNow, dialVoicemail, DIAG_CODE, lastDialled, pressCall, setDialGate, upstreamState, useDialer } from "../lib/dialer";
 import { sanitizePostDial, splitPostDial } from "../phone/dtmf";
@@ -30,7 +31,9 @@ export { DIAG_CODE };
 
 export default function PhonePage() {
   const call = usePhone((s) => s.call);
-  if (call && call.state !== "incoming") return <InCall key={call.id} call={call} />;
+  // A page (walkie-talkie) call keeps the dialer on screen: the held button must not unmount, or its release would hang up.
+  const paging = usePageSession((s) => s.s !== null);
+  if (call && call.state !== "incoming" && !paging) return <InCall key={call.id} call={call} />;
   // Desktop: dialer on the left, favorites + recent calls on the right. Phones just get the dialer.
   return (
     <div className="mx-auto h-full md:flex md:max-w-4xl md:gap-8 md:px-4">

@@ -16,12 +16,18 @@ STYLE_KEY = "dialdeck.ringstyle"
 def _idle(page) -> None:
     page.get_by_role("button", name="Phone", exact=True).click()
     if page.get_by_role("button", name="Hang up").count():
-        page.get_by_role("button", name="Hang up").click()
-    expect(page.get_by_label("Number")).to_be_visible(timeout=10000)
+        try:
+            page.get_by_role("button", name="Hang up").click(timeout=4000)
+        except Exception:  # noqa: BLE001  (the call ended by itself while the button was disabled)
+            pass
+    page.wait_for_timeout(500)
+    if page.get_by_role("button", name="Close", exact=True).count():  # the "Busy" / ended screen
+        page.get_by_role("button", name="Close", exact=True).click()
+    expect(page.get_by_label("Number", exact=True)).to_be_visible(timeout=10000)
 
 
 def _call_bob(alice) -> None:
-    alice.get_by_label("Number").fill("1002")
+    alice.get_by_label("Number", exact=True).fill("1002")
     alice.get_by_role("button", name="Call", exact=True).click()
 
 
@@ -31,7 +37,7 @@ def _set_style(page, style: dict | None) -> None:
         [STYLE_KEY, style],
     )
     page.reload()
-    expect(page.get_by_label("Number")).to_be_visible(timeout=15000)
+    expect(page.get_by_label("Number", exact=True)).to_be_visible(timeout=15000)
 
 
 def checks(browser, alice, bob, h) -> None:

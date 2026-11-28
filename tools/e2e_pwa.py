@@ -26,7 +26,7 @@ def checks(browser, alice, bob, mod):
     alice.goto(base + "?share=call%20me%20on%20%2B15551234567")
     mod.wait_ready(alice, 30)
     try:
-        expect(alice.get_by_label("Number")).to_have_value(re.compile(r"\+?15551234567"), timeout=10000)
+        expect(alice.get_by_label("Number")).to_have_value(re.compile(r"\+?1[\s().-]*555[\s().-]*123[\s().-]*4567"), timeout=10000)
         check("pwa: ?share= prefills the dialer", True)
     except AssertionError as e:
         check("pwa: ?share= prefills the dialer", False, str(e)[:200])

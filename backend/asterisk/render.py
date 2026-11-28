@@ -276,7 +276,8 @@ def render_profile_pjsip(p: ProfileConf) -> str:
     transport = f"transport-{p.transport}"
     if p.cid_privacy not in CID_PRIVACY_MODES:
         raise ValueError("invalid caller ID privacy mode")
-    trust_id = "trust_id_outbound=yes\n" if p.cid_privacy == "header" else ""  # sends "Privacy: id" when pres=prohib
+    # "Privacy: id" is only sent next to a P-Asserted-Identity (RPID alone carries privacy=full in its own header)
+    trust_id = "trust_id_outbound=yes\nsend_pai=yes\n" if p.cid_privacy == "header" else ""
     codecs = ",".join(p.codecs + (list(VIDEO_CODECS) if p.video else []))
     web_codecs = "opus,ulaw,alaw" + ("," + ",".join(VIDEO_CODECS) if p.video else "")
     video_opt = "max_video_streams=1\n" if p.video else ""

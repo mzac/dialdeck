@@ -27,7 +27,7 @@ def checks(browser, alice, bob, h) -> None:
         bob_pid = bprofs[0]["id"]
 
         # bob: intercom allowed from anyone, and the line asks for it via Alert-Info (receive side is a separate batch)
-        bob.evaluate("v => localStorage.setItem('dialdeck.intercom', v)", json.dumps({"allow": "all"}))
+        bob.evaluate("v => localStorage.setItem('dialdeck.intercom', v)", json.dumps({"mode": "all", "numbers": [], "contacts": False, "chime": False, "muted": True, "maxSeconds": 60}))
         h.api(bob, "PUT", f"/api/profiles/{bob_pid}/settings", {"alert_info": "intercom"})
         bob.reload()
         h.wait_ready(bob)
@@ -80,7 +80,7 @@ def checks(browser, alice, bob, h) -> None:
         while time.time() < deadline and _bob_calls(h):
             time.sleep(0.5)
         check("releasing ends the call after the delay", not _bob_calls(h))
-        expect(alice.get_by_label("Number")).to_be_visible(timeout=8000)
+        expect(alice.get_by_label("Number", exact=True)).to_be_visible(timeout=8000)
     except Exception as e:
         check("intercom page button", False, str(e).splitlines()[0])
     finally:

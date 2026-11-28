@@ -5,7 +5,7 @@
   "dialer.pasteDenied": "Couldn't read the clipboard",
   "dialer.textKeyboard": "Use text keyboard",
   "dialer.textKeyboardHelp": "Letters, @ and symbols for extensions and codes. Only the part before @ is dialled.",
-  "dialer.numberKeyboard": "Use number keyboard",
+  "dialer.numberKeyboard": "Use digit keypad",
   "dialer.warn.title": "Check this number",
   "dialer.warn.aria": "Dialling warning",
   "dialer.warn.doubledCc": "The country code appears twice.",

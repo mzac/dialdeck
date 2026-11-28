@@ -30,18 +30,24 @@ def _allow_intercom(page, mode: str = "all", **extra) -> None:
     s = {"mode": mode, "numbers": [], "contacts": False, "chime": False, "muted": True, "maxSeconds": 60, **extra}
     page.evaluate("v => localStorage.setItem('dialdeck.intercom', v)", json.dumps(s))
     page.reload()
-    expect(page.get_by_label("Number")).to_be_visible(timeout=15000)
+    expect(page.get_by_label("Number", exact=True)).to_be_visible(timeout=15000)
 
 
 def _idle(page) -> None:
     page.get_by_role("button", name="Phone", exact=True).click()
     if page.get_by_role("button", name="Hang up").count():
-        page.get_by_role("button", name="Hang up").click()
-    expect(page.get_by_label("Number")).to_be_visible(timeout=10000)
+        try:
+            page.get_by_role("button", name="Hang up").click(timeout=4000)
+        except Exception:  # noqa: BLE001  (the call ended by itself while the button was disabled)
+            pass
+    page.wait_for_timeout(500)
+    if page.get_by_role("button", name="Close", exact=True).count():  # the ended ("Busy") screen
+        page.get_by_role("button", name="Close", exact=True).click()
+    expect(page.get_by_label("Number", exact=True)).to_be_visible(timeout=10000)
 
 
 def _dial(page, number: str) -> None:
-    page.get_by_label("Number").fill(number)
+    page.get_by_label("Number", exact=True).fill(number)
     page.get_by_role("button", name="Call", exact=True).click()
 
 
@@ -63,7 +69,11 @@ def checks(browser, alice, bob, h) -> None:
         banner = bob.get_by_role("region", name="Intercom")
         expect(banner).to_be_visible(timeout=15000)
         check("intercom call is answered by itself with the Intercom banner", "1001" in banner.inner_text() or "Alice" in banner.inner_text(), banner.inner_text()[:80])
-        check("auto-answered intercom starts muted (Talk offered)", banner.get_by_role("button", name="Talk").count() == 1)
+        try:
+            expect(banner.get_by_role("button", name="Talk")).to_have_count(1, timeout=8000)  # shown once the call is active
+            check("auto-answered intercom starts muted (Talk offered)", True)
+        except AssertionError as e:
+            check("auto-answered intercom starts muted (Talk offered)", False, str(e).splitlines()[0])
         banner.get_by_role("button", name="Talk").click()
         expect(banner.get_by_role("button", name="Mute")).to_be_visible(timeout=3000)
         check("Talk unmutes the microphone", True)
@@ -109,7 +119,7 @@ def checks(browser, alice, bob, h) -> None:
     try:
         _set_line(h, bob, alert_info="off")
         bob.reload()
-        expect(bob.get_by_label("Number")).to_be_visible(timeout=15000)
+        expect(bob.get_by_label("Number", exact=True)).to_be_visible(timeout=15000)
         _dial(alice, "1998")
         expect(bob.get_by_role("button", name="Answer", exact=True)).to_be_visible(timeout=15000)
         check("line set to off: 1998 rings normally", bob.get_by_role("region", name="Intercom").count() == 0)
@@ -122,7 +132,7 @@ def checks(browser, alice, bob, h) -> None:
     try:
         _set_line(h, bob, alert_info="ring")
         bob.reload()
-        expect(bob.get_by_label("Number")).to_be_visible(timeout=15000)
+        expect(bob.get_by_label("Number", exact=True)).to_be_visible(timeout=15000)
         _dial(alice, "1999")
         expect(bob.get_by_role("button", name="Answer", exact=True)).to_be_visible(timeout=15000)
         check("distinctive-ring call (1999) still rings and is not auto-answered", bob.get_by_role("region", name="Intercom").count() == 0)
@@ -139,7 +149,7 @@ def checks(browser, alice, bob, h) -> None:
     try:
         _set_line(h, alice, cid_privacy="header")
         alice.reload()
-        expect(alice.get_by_label("Number")).to_be_visible(timeout=15000)
+        expect(alice.get_by_label("Number", exact=True)).to_be_visible(timeout=15000)
         toggle = alice.get_by_label("Hide my number for this call")
         expect(toggle).to_be_visible(timeout=5000)
         toggle.click()

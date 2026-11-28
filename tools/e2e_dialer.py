@@ -6,6 +6,7 @@
 """
 
 import subprocess
+import re
 import time
 
 from playwright.sync_api import expect
@@ -17,10 +18,20 @@ def _seen_at_pbx(h, needle: str, since: str = "30s") -> bool:
     return needle in logs.stdout + logs.stderr or needle in chans
 
 
+def _digits(v: str) -> str:
+    return re.sub(r"\D", "", v)
+
+
 def _hangup(page) -> None:
     if page.get_by_role("button", name="Hang up").count():
-        page.get_by_role("button", name="Hang up").click()
-    expect(page.get_by_label("Number")).to_be_visible(timeout=8000)
+        try:
+            page.get_by_role("button", name="Hang up").click(timeout=4000)
+        except Exception:  # noqa: BLE001  (the call ended by itself while the button was disabled)
+            pass
+    page.wait_for_timeout(500)
+    if page.get_by_role("button", name="Close", exact=True).count():  # the ended ("Busy") screen
+        page.get_by_role("button", name="Close", exact=True).click()
+    expect(page.get_by_label("Number", exact=True)).to_be_visible(timeout=8000)
 
 
 def _long_press(page, locator, ms: int = 800) -> None:
@@ -37,10 +48,10 @@ def checks(browser, alice, bob, h) -> None:
     alice.get_by_role("button", name="Phone", exact=True).click()
     if alice.get_by_role("button", name="Hang up").count():
         alice.get_by_role("button", name="Hang up").click()
-    expect(alice.get_by_label("Number")).to_be_visible(timeout=10000)
+    expect(alice.get_by_label("Number", exact=True)).to_be_visible(timeout=10000)
     if alice.get_by_role("button", name="Dismiss new sign-in").count():
         alice.get_by_role("button", name="Dismiss new sign-in").click()
-    num = alice.get_by_label("Number")
+    num = alice.get_by_label("Number", exact=True)
 
     # ---- #22: the field shows a formatted number, the call goes to the raw digits ----
     try:
@@ -61,11 +72,13 @@ def checks(browser, alice, bob, h) -> None:
     try:
         num.fill("")
         num.press_sequentially("1234")
-        num.evaluate("el => el.setSelectionRange(2, 2)")  # between 2 and 3
-        alice.get_by_role("button", name="9", exact=True).first.click()
-        check("keypad inserts at the caret", num.input_value() == "12934", num.input_value())
+        num.press("Home")
+        num.press("ArrowRight")
+        num.press("ArrowRight")  # between 2 and 3
+        alice.get_by_role("button", name="9 WXYZ", exact=True).first.click()
+        check("keypad inserts at the caret", _digits(num.input_value()) == "12934", num.input_value())
         alice.get_by_role("button", name="Delete").click()
-        check("backspace deletes before the caret", num.input_value() == "1234", num.input_value())
+        check("backspace deletes before the caret", _digits(num.input_value()) == "1234", num.input_value())
     except Exception as e:
         check("caret editing", False, str(e).splitlines()[0])
 
@@ -91,7 +104,7 @@ def checks(browser, alice, bob, h) -> None:
         num.fill("")
         num.press_sequentially("bob!")
         check("text keyboard filters to the number charset", num.input_value() == "bob", num.input_value())
-        alice.get_by_role("button", name="Use number keyboard").click()
+        alice.get_by_role("button", name="Use digit keypad").click()
         num.fill("")
     except Exception as e:
         check("text keyboard", False, str(e).splitlines()[0])
@@ -101,7 +114,7 @@ def checks(browser, alice, bob, h) -> None:
         alice.context.grant_permissions(["clipboard-read", "clipboard-write"])
         alice.evaluate("navigator.clipboard.writeText('+1 (555) 987-6543')")
         alice.get_by_role("button", name="Paste from clipboard").click()
-        expect(num).to_have_value("+1 (555) 987-6543", timeout=3000)
+        expect(num).to_have_value(re.compile(r"^\+?1[\s().-]*555[\s().-]*987[\s().-]*6543$"), timeout=3000)
         check("Paste chip fills the clipboard number", True)
         num.fill("")
     except Exception as e:
@@ -123,7 +136,7 @@ def checks(browser, alice, bob, h) -> None:
         sheet = alice.get_by_role("dialog", name="Assign speed dial 3")
         expect(sheet).to_be_visible(timeout=4000)
         check("long-press on an empty slot offers Assign", True)
-        sheet.get_by_label("Number").fill("601")
+        sheet.get_by_label("Number", exact=True).fill("601")
         sheet.get_by_role("button", name="Save").click()
         expect(sheet).to_be_hidden(timeout=4000)
         st, rows = h.api(alice, "GET", "/api/speed-dials")
