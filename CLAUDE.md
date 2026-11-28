@@ -12,7 +12,7 @@ docker run --rm -v $PWD:/src dialdeck-dev pytest -q                    # backend
 docker run --rm -v $PWD:/src -u $(id -u) dialdeck-dev black backend tests   # format (line length 120)
 cd frontend && npm ci && npm run build                                 # typecheck + build → ../static
 cd frontend && npm test -- --run                                     # Vitest unit tests (src/**/*.test.ts)
-cd frontend && npm run lint                                            # oxlint, --max-warnings baseline (52); don't add warnings
+cd frontend && npm run lint                                            # oxlint, --max-warnings baseline (54); don't add warnings
 cd frontend && npm run i18n:check                                      # every t() key defined in src/i18n/en/*.json
 E2E_WEBKIT=1 tools/e2e.sh                                              # optional Safari-engine smoke (tools/e2e_webkit.py)
 docker compose -f docker-compose.demo.yml up -d --build --wait         # full stack + demo PBX on :8080
