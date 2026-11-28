@@ -65,6 +65,7 @@ async def test(user: User = Depends(current_user)):
 
 class DeclineIn(BaseModel):
     profile: int
+    uid: str = Field(default="", max_length=64)
 
 
 @router.post("/decline")
@@ -73,4 +74,4 @@ async def decline(body: DeclineIn, user: User = Depends(current_user), db: Async
     profile = await db.get(SipProfile, body.profile)
     if not profile or profile.owner_id != user.id:
         raise HTTPException(404, "Account not found")
-    return {"declined": await push.decline(profile.id) if ASTERISK_ENABLED else False}
+    return {"declined": await push.decline(profile.id, body.uid) if ASTERISK_ENABLED else False}

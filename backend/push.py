@@ -146,8 +146,34 @@ async def send_to_user(user_id: int, message: dict, ttl: int = 30) -> int:
         return delivered
 
 
-async def notify_incoming(profile_id: int, caller_num: str, caller_name: str) -> None:
+_ringing: dict[str, asyncio.Event] = {}  # uid -> set once the "ringing" push for that call has been delivered
+
+
+def begin_ringing(uid: str) -> None:
+    """Called synchronously when the offline call is seen: later missed/ended pushes wait for the ringing push."""
+    if uid:
+        _ringing.setdefault(uid, asyncio.Event())
+
+
+async def _after_ringing(uid: str, pop: bool = False) -> None:
+    ev = _ringing.pop(uid, None) if pop else _ringing.get(uid)
+    if ev is not None and not ev.is_set():
+        try:
+            await asyncio.wait_for(ev.wait(), 15)
+        except asyncio.TimeoutError:
+            pass
+
+
+async def notify_incoming(profile_id: int, caller_num: str, caller_name: str, uid: str = "") -> None:
     """Called (via AMI UserEvent) when a call arrives and no browser is online for the profile."""
+    try:
+        await _notify_incoming(profile_id, caller_num, caller_name, uid)
+    finally:
+        if uid in _ringing:
+            _ringing[uid].set()
+
+
+async def _notify_incoming(profile_id: int, caller_num: str, caller_name: str, uid: str) -> None:
     async with database.SessionLocal() as db:
         profile = await db.get(SipProfile, profile_id)
     if not profile:
@@ -156,6 +182,7 @@ async def notify_incoming(profile_id: int, caller_num: str, caller_name: str) ->
         profile.owner_id,
         {
             "type": "call",
+            "uid": uid,
             "profile": profile_id,
             "label": profile.label,
             "caller": caller_num,
@@ -181,6 +208,7 @@ class OfflineWait:
     name: str
     started: float = field(default_factory=time.monotonic)
     declined: bool = False
+    answered: bool = False  # bridged to a device: too late to decline, and the ringing notification is already cleared
 
 
 # Active offline-wait calls: channel uniqueid -> wait. Filled from DialDeckIncomingOffline, drained by DialDeckCallEnd.
@@ -197,6 +225,13 @@ def _field(v: str | None, limit: int = 128) -> str:
     return "".join(c for c in unquote(v or "") if ord(c) >= 32)[:limit]
 
 
+def forget_profile(profile_id: int) -> None:
+    """The account was deleted: drop its waiting calls."""
+    for uid in [u for u, w in offline_waits.items() if w.profile_id == profile_id]:
+        del offline_waits[uid]
+        _ringing.pop(uid, None)
+
+
 def waits_for_profile(profile_id: int) -> list[OfflineWait]:
     _prune_waits()
     return [w for w in offline_waits.values() if w.profile_id == profile_id and not w.declined]
@@ -205,6 +240,17 @@ def waits_for_profile(profile_id: int) -> list[OfflineWait]:
 async def handle_event(ev: dict[str, str]) -> None:
     """AMI UserEvents: remember offline-wait calls; when one ends, replace/close the ringing notification."""
     kind = ev.get("UserEvent")
+    if ev.get("Event") == "BridgeEnter":  # the waiting call was picked up: stop offering Decline everywhere
+        uid = _field(ev.get("Uniqueid"), 64)
+        w = offline_waits.get(uid)
+        if w is not None and not w.answered and not w.declined:
+            w.answered = True
+            await _after_ringing(uid)
+            async with database.SessionLocal() as db:
+                profile = await db.get(SipProfile, w.profile_id)
+            if profile:
+                await send_to_user(profile.owner_id, {"type": "call-ended", "profile": w.profile_id}, ttl=60)
+        return
     if kind == "DialDeckIncomingOffline":
         try:
             pid = int(ev.get("Profile", ""))
@@ -214,11 +260,17 @@ async def handle_event(ev: dict[str, str]) -> None:
         if uid and channel:
             _prune_waits()
             offline_waits[uid] = OfflineWait(pid, channel, _field(ev.get("CallerNum")), _field(ev.get("CallerName")))
+            if len(_ringing) > 200:
+                _ringing.clear()
         return
     if kind != "DialDeckCallEnd":
         return
-    wait = offline_waits.pop(_field(ev.get("Uniqueid"), 64), None)
+    uid = _field(ev.get("Uniqueid"), 64)
+    wait = offline_waits.pop(uid, None)
     if wait is None:
+        return
+    await _after_ringing(uid, pop=True)
+    if wait.answered:  # already told every device when it was picked up
         return
     from .api.history import disposition_for
 
@@ -252,16 +304,21 @@ async def handle_event(ev: dict[str, str]) -> None:
         await send_to_user(profile.owner_id, {"type": "call-ended", "profile": wait.profile_id}, ttl=60)
 
 
-async def decline(profile_id: int) -> bool:
-    """Hang up the caller(s) waiting on this profile (AMI Hangup, cause 21 = call rejected). True if one was hung up."""
+async def decline(profile_id: int, uid: str) -> bool:
+    """Hang up one caller still waiting for this profile's phone (AMI Hangup, cause 21 = call rejected).
+
+    Only the call named by `uid`, only if it belongs to the profile and nobody has answered it yet.
+    """
     from .asterisk.manager import asterisk
 
-    done = False
-    for w in waits_for_profile(profile_id):
-        try:
-            if await asterisk.hangup_channel(w.channel, 21):
-                w.declined = True
-                done = True
-        except Exception as exc:  # noqa: BLE001
-            log.warning("could not hang up %s: %s", w.channel, exc)
-    return done
+    _prune_waits()
+    w = offline_waits.get(uid)
+    if not w or w.profile_id != profile_id or w.declined or w.answered:
+        return False
+    try:
+        if await asterisk.hangup_channel(w.channel, 21):
+            w.declined = True
+            return True
+    except Exception as exc:  # noqa: BLE001
+        log.warning("could not hang up %s: %s", w.channel, exc)
+    return False

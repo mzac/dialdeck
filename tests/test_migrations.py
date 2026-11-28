@@ -60,6 +60,7 @@ async def test_old_db_is_upgraded_backed_up_and_idempotent(tmp_path, monkeypatch
     assert _version(path) == 2
     bak = tmp_path / "old.db.bak-v0"
     assert bak.exists() and "nickname" not in _cols(bak, "users")
+    assert (bak.stat().st_mode & 0o777) == 0o600
 
     bak.unlink()
     await _run(path)  # second run: no-op, no new backup
@@ -76,3 +77,19 @@ async def test_add_column_is_safe_when_column_or_table_missing(tmp_path):
             await conn.run_sync(lambda c: migrations.add_column(c, "missing", "a", "a TEXT"))
         await conn.run_sync(lambda c: migrations.add_column(c, "t", "b", "b TEXT"))
     await engine.dispose()
+
+
+def test_backup_never_overwrites_the_first_copy(tmp_path):
+    path = tmp_path / "x.db"
+    c = sqlite3.connect(path)
+    c.execute("CREATE TABLE t (a)")
+    c.commit()
+    c.close()
+    first = migrations._backup(path, 3)
+    assert "t" in str(_cols(first, "t")) or _cols(first, "t") == ["a"]
+    c = sqlite3.connect(path)
+    c.execute("ALTER TABLE t ADD COLUMN b")
+    c.commit()
+    c.close()
+    migrations._backup(path, 3)
+    assert _cols(first, "t") == ["a"]

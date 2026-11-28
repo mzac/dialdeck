@@ -19,10 +19,26 @@ self.addEventListener("activate", (e) =>
   e.waitUntil(
     (async () => {
       for (const k of await caches.keys()) if (k !== CACHE) await caches.delete(k);
+      await pruneAssets();
       await self.clients.claim();
     })(),
   ),
 );
+
+// Drop cached /assets/ files that the current index.html no longer references (old hashed bundles pile up otherwise).
+async function pruneAssets(html) {
+  try {
+    const cache = await caches.open(CACHE);
+    if (html === undefined) html = await (await cache.match("/"))?.text();
+    if (!html) return;
+    for (const req of await cache.keys()) {
+      const p = new URL(req.url).pathname;
+      if (p.startsWith("/assets/") && !html.includes(p)) await cache.delete(req);
+    }
+  } catch {
+    /* best effort */
+  }
+}
 
 // ---- offline shell ----------------------------------------------------------------------------------------------
 // Never touched: /api/* and /ws-sip (and anything cross-origin or non-GET).
@@ -39,7 +55,12 @@ self.addEventListener("fetch", (e) => {
           const res = await fetch(req);
           if (res.ok && (res.headers.get("content-type") || "").includes("text/html")) {
             const copy = res.clone();
-            e.waitUntil(caches.open(CACHE).then((c) => c.put("/", copy)));
+            e.waitUntil(
+              (async () => {
+                await (await caches.open(CACHE)).put("/", copy.clone());
+                await pruneAssets(await copy.text());
+              })(),
+            );
           }
           return res;
         } catch {
@@ -96,7 +117,7 @@ self.addEventListener("push", (e) => {
           { action: "answer", title: "Answer" },
           { action: "decline", title: "Decline" },
         ],
-        data: { url: `/?call=${d.profile}`, answerUrl: `/?call=${d.profile}&answer=1`, profile: d.profile },
+        data: { url: `/?call=${d.profile}`, profile: d.profile, uid: d.uid || "" },
       }),
     );
   } else if (d.type === "missed") {
@@ -114,11 +135,18 @@ self.addEventListener("push", (e) => {
       }),
     );
   } else if (d.type === "call-ended") {
-    // Answered elsewhere / declined: close the ringing notification. Browsers want every push to show something,
-    // so flash a silent notification with the same tag first and close it straight away.
+    // Answered elsewhere / declined: replace the sticky ringing notification (same tag) with a short, quiet one.
+    // Browsers expect every push to show something, so this is not a silent push; it clears itself.
     e.waitUntil(
       (async () => {
-        await self.registration.showNotification("DialDeck", { tag: TAG, silent: true, icon: "/icon-192.png" });
+        await self.registration.showNotification("Answered on another device", {
+          tag: TAG,
+          silent: true,
+          requireInteraction: false,
+          icon: "/icon-192.png",
+          badge: "/icon-192.png",
+        });
+        await new Promise((r) => setTimeout(r, 4000));
         await closeCallNotifications();
       })(),
     );
@@ -137,20 +165,42 @@ self.addEventListener("notificationclick", (e) => {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ profile: data.profile }),
+        body: JSON.stringify({ profile: data.profile, uid: data.uid || "" }),
       }).catch(() => {}),
     );
     return;
   }
-  const url = (e.action === "answer" ? data.answerUrl : data.url) || data.url || "/";
+  const answer = e.action === "answer";
+  const url = data.url || "/";
   e.waitUntil(
     (async () => {
       const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-      for (const w of wins) {
-        w.postMessage({ type: "open", url });
-        if ("focus" in w) return w.focus();
+      // Prefer the tab that owns the phone (it holds the "dialdeck-phone" Web Lock), else any window.
+      let target = null;
+      try {
+        const held = ((await self.navigator.locks.query()).held || []).find((l) => l.name === "dialdeck-phone");
+        if (held) target = wins.find((w) => w.id === held.clientId) || null;
+      } catch {
+        /* no Web Locks in workers: fall back to the first window */
       }
+      target = target || wins[0] || null;
+      const msg = { type: "open", url, answer, ts: Date.now() };
+      if (target) {
+        target.postMessage(msg);
+        if ("focus" in target) return target.focus();
+        return;
+      }
+      // No window: open one and hand it the intent once it says it is ready (answering is never read from the URL).
+      pending = msg;
       return self.clients.openWindow(url);
     })(),
   );
+});
+
+let pending = null;
+self.addEventListener("message", (e) => {
+  if (e.data?.type === "ready" && pending && Date.now() - pending.ts < 10000) {
+    e.source?.postMessage(pending);
+    pending = null;
+  }
 });

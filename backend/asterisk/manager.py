@@ -72,7 +72,7 @@ class AsteriskManager:
         self._lock = asyncio.Lock()  # serialise config writes + reloads
         self._stopping = False
         self.last_error: str = ""
-        self.on_incoming_offline = None  # async (profile_id, caller_num, caller_name) -> None
+        self.on_incoming_offline = None  # async (profile_id, caller_num, caller_name, uid) -> None
         self.on_event = None  # async (event dict) -> None, for every user event
         self._bg: set[asyncio.Task] = set()
         self.mwi: dict[str, tuple[int, int]] = {}  # "pN@dialdeck" -> (new, old), from AMI MessageWaiting events
@@ -164,16 +164,20 @@ class AsteriskManager:
                     if ev.get("Event") == "MessageWaiting":
                         self._on_mwi(ev)
                         continue
-                    if self.on_event and ev.get("UserEvent"):
+                    if self.on_event and (ev.get("UserEvent") or self._is_wait_bridge(ev)):
                         self._event_queue.put_nowait(ev)
                     if ev.get("UserEvent") == "DialDeckIncomingOffline" and self.on_incoming_offline:
                         try:
                             pid = int(ev.get("Profile", "0"))
                         except ValueError:
                             continue
+                        uid = unquote(ev.get("Uniqueid", ""))[:64]
+                        from .. import push
+
+                        push.begin_ringing(uid)  # later "missed"/"ended" pushes wait for this ringing push
                         t = asyncio.create_task(
                             self.on_incoming_offline(
-                                pid, unquote(ev.get("CallerNum", "")), unquote(ev.get("CallerName", ""))
+                                pid, unquote(ev.get("CallerNum", "")), unquote(ev.get("CallerName", "")), uid
                             )
                         )
                         self._bg.add(t)  # push events are independent of each other; keep a reference
@@ -181,6 +185,19 @@ class AsteriskManager:
             except (OSError, ami.AMIError, asyncio.IncompleteReadError):
                 pass
             await asyncio.sleep(2)  # Asterisk starting/restarting
+
+    @staticmethod
+    def _is_wait_bridge(ev: dict[str, str]) -> bool:
+        """BridgeEnter of a call that is waiting for a phone to wake up = somebody answered it."""
+        if ev.get("Event") != "BridgeEnter":
+            return False
+        from .. import push
+
+        return ev.get("Uniqueid", "") in push.offline_waits
+
+    def forget_profile(self, pid: int) -> None:
+        """The account was deleted: its voicemail counts must not follow a reused profile id."""
+        self.mwi.pop(f"p{pid}@{MAILBOX_CONTEXT}", None)
 
     def _on_mwi(self, ev: dict[str, str]) -> None:
         mailbox = ev.get("Mailbox", "")

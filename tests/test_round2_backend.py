@@ -109,16 +109,90 @@ async def test_decline_hangs_up_only_that_profiles_waiting_channel(admin, make_u
     await push.handle_event({**_offline(b_pid, "b1"), "Channel": "PJSIP/p-b-up-1"})
 
     # bob cannot decline alice's profile, and nothing is hung up
-    r = await bob.post("/api/push/decline", json={"profile": a_pid})
+    r = await bob.post("/api/push/decline", json={"profile": a_pid, "uid": "a1"})
     assert r.status_code == 404 and hung == []
-    r = await alice.post("/api/push/decline", json={"profile": a_pid})
+    # alice cannot hang up bob's call by naming its uid under her own profile
+    assert (await alice.post("/api/push/decline", json={"profile": a_pid, "uid": "b1"})).json() == {"declined": False}
+    assert hung == []
+    r = await alice.post("/api/push/decline", json={"profile": a_pid, "uid": "a1"})
     assert r.status_code == 200 and r.json() == {"declined": True}
     assert hung == [("PJSIP/p-a-up-1", 21)]
     # the call ending afterwards only clears the notification (no "Missed call")
     await push.handle_event(_end(a_pid, "a1", cause="21"))
     assert [m["type"] for _, m, _ in sent] == ["call-ended"]
     # nothing waiting any more
-    assert (await alice.post("/api/push/decline", json={"profile": a_pid})).json() == {"declined": False}
+    assert (await alice.post("/api/push/decline", json={"profile": a_pid, "uid": "a1"})).json() == {"declined": False}
+
+
+async def test_decline_ignores_answered_call_and_answer_clears_notifications(admin, monkeypatch, sent):
+    pid = await _profile(admin)
+    hung = []
+
+    async def fake_hangup(channel, cause=21):
+        hung.append(channel)
+        return True
+
+    monkeypatch.setattr(asterisk, "hangup_channel", fake_hangup)
+    monkeypatch.setattr("backend.api.push.ASTERISK_ENABLED", True)
+    await push.handle_event(_offline(pid, "u1"))
+    await push.handle_event({"Event": "BridgeEnter", "Uniqueid": "u1"})
+    assert [m["type"] for _, m, _ in sent] == ["call-ended"]  # other devices' notifications clear at once
+    assert (await admin.post("/api/push/decline", json={"profile": pid, "uid": "u1"})).json() == {"declined": False}
+    assert hung == []
+    await push.handle_event(_end(pid, "u1", status="ANSWER", answered="5", cause="16"))
+    assert len(sent) == 1  # no second push at hangup
+
+
+async def test_missed_push_waits_for_the_ringing_push(admin, monkeypatch, sent):
+    import asyncio
+
+    pid = await _profile(admin)
+    await push.handle_event(_offline(pid, "r1"))
+    push.begin_ringing("r1")
+    t = asyncio.create_task(push.handle_event(_end(pid, "r1")))
+    await asyncio.sleep(0.05)
+    assert sent == [] and not t.done()
+    await push.notify_incoming(pid, "555", "", "r1")
+    await t
+    assert [m["type"] for _, m, _ in sent] == ["call", "missed"]
+
+
+async def test_deleting_a_profile_forgets_its_state(admin, sent):
+    from backend.asterisk.render import mailbox_name
+    from backend.models import ProfileSettings
+
+    pid = await _profile(admin)
+    asterisk.mwi[mailbox_name(pid)] = (2, 0)
+    await push.handle_event(_offline(pid, "d1"))
+    assert (
+        await admin.put(f"/api/profiles/{pid}/settings", json={"voicemail_number": "*97", "dial_rules": {}})
+    ).status_code == 200
+    assert (await admin.delete(f"/api/profiles/{pid}")).status_code == 204
+    assert mailbox_name(pid) not in asterisk.mwi and push.offline_waits == {}
+    async with database.SessionLocal() as db:
+        assert await db.get(ProfileSettings, pid) is None
+
+
+async def test_event_handler_isolates_history_and_push_failures(monkeypatch):
+    import asyncio
+
+    from backend import main
+
+    calls = []
+
+    async def bad_history(ev):
+        raise RuntimeError("history broke")
+
+    async def slow_push(ev):
+        await asyncio.sleep(0.2)
+        calls.append("push")
+
+    monkeypatch.setattr(main.history, "handle_event", bad_history)
+    monkeypatch.setattr(push, "handle_event", slow_push)
+    await main.handle_event({"UserEvent": "x"})  # returns without waiting for the slow push, and without raising
+    assert calls == []
+    await asyncio.gather(*main._push_tasks)
+    assert calls == ["push"]
 
 
 async def test_decline_requires_login(app):

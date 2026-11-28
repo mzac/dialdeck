@@ -1,13 +1,13 @@
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import config, crypto
+from .. import config, crypto, push
 from ..asterisk.manager import asterisk
 from ..asterisk.render import BROWSER_DOMAIN, endpoint_names
 from ..database import get_db
 from ..deps import current_user, require_admin
-from ..models import CallRecord, SipProfile, User
+from ..models import CallRecord, ProfileSettings, SipProfile, User
 from ..profiles import registration, sync_asterisk, to_out, web_password
 from ..schemas import ProfileCreate, ProfileOut, ProfileUpdate
 
@@ -67,6 +67,7 @@ async def _delete(p: SipProfile, owner: User, db: AsyncSession) -> None:
     was_default = p.is_default
     # profile ids can be reused by SQLite: detach history so it never points at a future profile
     await db.execute(update(CallRecord).where(CallRecord.profile_id == p.id).values(profile_id=None))
+    await db.execute(delete(ProfileSettings).where(ProfileSettings.profile_id == p.id))
     await db.delete(p)
     await db.flush()
     if was_default:
@@ -74,6 +75,8 @@ async def _delete(p: SipProfile, owner: User, db: AsyncSession) -> None:
         if nxt:
             nxt.is_default = True
     await db.commit()
+    asterisk.forget_profile(p.id)
+    push.forget_profile(p.id)
     await sync_asterisk(db)
 
 

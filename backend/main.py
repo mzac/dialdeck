@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import re
 from contextlib import asynccontextmanager
@@ -38,10 +39,26 @@ async def ensure_admin() -> None:
 
 async def handle_event(ev: dict[str, str]) -> None:
     """Every AMI UserEvent: call history first, then clearing/replacing the push notification."""
-    await history.handle_event(ev)
     from .push import handle_event as push_event
 
-    await push_event(ev)
+    # Push delivery is slow (network) and independent of history: run it on its own, in event order of arrival.
+    task = asyncio.create_task(_push_event(push_event, ev))
+    _push_tasks.add(task)
+    task.add_done_callback(_push_tasks.discard)
+    try:
+        await history.handle_event(ev)
+    except Exception:  # noqa: BLE001
+        log.exception("history event handler failed")
+
+
+_push_tasks: set = set()
+
+
+async def _push_event(fn, ev) -> None:
+    try:
+        await fn(ev)
+    except Exception:  # noqa: BLE001
+        log.exception("push event handler failed")
 
 
 @asynccontextmanager

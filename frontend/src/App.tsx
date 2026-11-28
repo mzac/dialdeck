@@ -1,13 +1,14 @@
 import { lazy, Suspense, useEffect } from "react";
 import IncomingCall from "./components/IncomingCall";
 import Layout from "./components/Layout";
+import { parseCallIntent } from "./lib/push";
 import { useKeyboard } from "./lib/keyboard";
 import { phone, usePhone } from "./phone/engine";
 import ChangePassword from "./pages/ChangePassword";
 import Login from "./pages/Login";
 import PhonePage from "./pages/Phone";
 import Recents from "./pages/Recents";
-import { claimPhone, releasePhone, takeOverPhone, useTab } from "./lib/tabLock";
+import { announceCall, claimPhone, releasePhone, takeOverPhone, useTab } from "./lib/tabLock";
 import { useUpdateAvailable } from "./lib/version";
 
 // Rarely-visited pages load on demand; Phone, Recents and Layout stay in the main bundle.
@@ -26,9 +27,11 @@ export default function App() {
   useEffect(() => {
     void loadMe();
     // Opened from a call notification: switch to the called account so the call reaches us.
-    const openFrom = (url: string) => {
-      const pid = Number(new URL(url, location.origin).searchParams.get("call"));
-      if (pid) useApp.getState().setActiveProfile(pid);
+    const openFrom = (url: string, answer = false) => {
+      const intent = parseCallIntent(url);
+      if (intent) useApp.getState().setActiveProfile(intent.profile);
+      // Answering only ever comes from the service worker (the notification's Answer button), never from the URL.
+      if (intent && answer) phone.autoAnswerNext(intent.profile);
       useApp.getState().setPage("phone");
       history.replaceState(null, "", "/#phone");
     };
@@ -39,8 +42,12 @@ export default function App() {
       sessionStorage.setItem("dialdeck.dial", dial);
       useApp.getState().setPage("phone");
     }
-    const onMsg = (e: MessageEvent) => e.data?.type === "open" && openFrom(e.data.url);
+    const onMsg = (e: MessageEvent) => {
+      if (e.data?.type !== "open") return;
+      openFrom(e.data.url, e.data.answer === true && Date.now() - Number(e.data.ts) < 10000);
+    };
     navigator.serviceWorker?.addEventListener("message", onMsg);
+    navigator.serviceWorker?.controller?.postMessage({ type: "ready" }); // a window opened by the notification gets its intent now
     return () => navigator.serviceWorker?.removeEventListener("message", onMsg);
   }, [loadMe]);
 
@@ -63,19 +70,23 @@ export default function App() {
     else releasePhone();
   }, [ready]);
   const owner = ready && tab === "active";
+  const inCall = usePhone((s) => !!s.call && s.call.state !== "ended");
+  const otherInCall = useTab((s) => s.otherInCall);
   useEffect(() => {
     if (!owner) {
-      void phone.disconnect();
+      // Another tab took the phone: never cut a live call here, disconnect once it ends.
+      if (!inCall) void phone.disconnect();
       return;
     }
     phone.sync(enabledKey ? enabledKey.split(",").map(Number) : [], activeProfileId);
-  }, [owner, enabledKey, activeProfileId]);
+  }, [owner, enabledKey, activeProfileId, inCall]);
+  useEffect(() => {
+    if (owner) announceCall(inCall);
+  }, [owner, inCall]);
   const updateAvailable = useUpdateAvailable();
 
   useKeyboard(ready);
 
-  // Ask before closing the tab during a call.
-  const inCall = usePhone((s) => !!s.call && s.call.state !== "ended");
   // Session expired: sign out now, or after the current call (the media socket outlives the login cookie).
   const authLost = useApp((s) => s.authLost);
   const dropSession = useApp((s) => s.dropSession);
@@ -98,8 +109,10 @@ export default function App() {
       <Layout>
         <div role="alert" className="flex h-full flex-col items-center justify-center gap-4 p-6 text-center">
           <p className="text-lg font-semibold">DialDeck is active in another tab</p>
-          <p className="max-w-sm text-sm text-muted">Only one tab can use the phone at a time.</p>
-          <button className="btn-primary" onClick={takeOverPhone}>
+          <p className="max-w-sm text-sm text-muted">
+            {otherInCall ? "It is on a call right now. Finish or end that call first." : "Only one tab can use the phone at a time."}
+          </p>
+          <button className="btn-primary" disabled={otherInCall} onClick={takeOverPhone}>
             Use here
           </button>
         </div>

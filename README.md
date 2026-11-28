@@ -129,6 +129,10 @@ authenticator app (TOTP) to password logins, and you can sign in through a rever
 ([docs/security.md](docs/security.md)). Back up with `docker exec dialdeck python -m backend.cli backup --out
 /data/backup.tar.gz`. The archive contains the encryption key (so all SIP passwords): keep it safe.
 
+The "new version available" banner compares the running version with the server's. Images built locally report
+`dev`; pass `--build-arg VERSION=1.2.3` to `docker build` to enable it (the publish workflow does this for the
+published images).
+
 ## What's tested
 
 `tools/e2e.sh` runs two headless Chromium "phones" (fake microphone, iPhone-sized) against DialDeck and the demo

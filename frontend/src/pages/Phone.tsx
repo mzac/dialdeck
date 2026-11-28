@@ -1,3 +1,4 @@
+import VoicemailButton from "../components/VoicemailButton";
 import { Delete, Grid3x3, Mic, MicOff, Pause, Phone, PhoneForwarded, PhoneOff, Play, TriangleAlert, VolumeX } from "lucide-react";
 import TransferSheet from "../components/TransferSheet";
 import { useEffect, useRef, useState } from "react";
@@ -90,10 +91,11 @@ function Dialer() {
 
   return (
     <div className="mx-auto flex h-full max-w-sm flex-col px-4 pt-3 pb-4">
+      <div className="mb-2 flex items-center gap-2">
       {usable.length > 1 && (
         <select
           aria-label="Account"
-          className="input mb-2 py-2 text-sm"
+          className="input min-w-0 flex-1 py-2 text-sm"
           value={activeProfileId ?? ""}
           onChange={(e) => setActiveProfile(Number(e.target.value))}
         >
@@ -104,6 +106,8 @@ function Dialer() {
           ))}
         </select>
       )}
+        <VoicemailButton profileId={activeProfileId} className="ml-auto shrink-0" />
+      </div>
 
       {regError && <p className="mb-2 rounded-xl bg-danger/10 px-3 py-2 text-center text-sm text-danger">{regError}</p>}
 

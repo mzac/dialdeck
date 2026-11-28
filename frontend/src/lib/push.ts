@@ -84,3 +84,12 @@ export function parseCallIntent(url: string): { profile: number; answer: boolean
   const profile = Number(q.get("call"));
   return profile ? { profile, answer: q.get("answer") === "1" } : null;
 }
+
+/** Remove this browser's push subscription locally (after the server has been told to forget it). */
+export async function unsubscribeThisDevice(): Promise<void> {
+  try {
+    await (await (await registration())?.pushManager.getSubscription())?.unsubscribe();
+  } catch {
+    /* ignore */
+  }
+}

@@ -1,3 +1,4 @@
+import DialRulesEditor from "../components/DialRulesEditor";
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronLeft, Eye, EyeOff, Link2, Loader2, Plus, Star } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api, type Codec, type Profile } from "../api";
@@ -304,8 +305,10 @@ export function ProfileForm({
     );
   }
 
+  const ownerId = /^\/api\/users\/(\d+)\/profiles/.exec(base)?.[1];
   return (
-    <form onSubmit={save} className="mx-auto max-w-2xl space-y-4 p-4 pb-10">
+    <>
+    <form onSubmit={save} className={`mx-auto max-w-2xl space-y-4 p-4 ${profile ? "pb-4" : "pb-10"}`}>
       <div className="flex items-center gap-2">
         <button type="button" onClick={onClose} className="-ml-2 p-2 text-muted" aria-label="Back">
           <ChevronLeft />
@@ -450,6 +453,12 @@ export function ProfileForm({
         )}
       </div>
     </form>
+    {profile && (
+      <section className="card mx-auto mb-10 max-w-2xl space-y-3 p-4 sm:mx-auto">
+        <DialRulesEditor profileId={profile.id} userId={ownerId ? Number(ownerId) : undefined} />
+      </section>
+    )}
+    </>
   );
 }
 

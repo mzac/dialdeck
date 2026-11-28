@@ -104,6 +104,32 @@ def wait_media(page: Page, seconds: float = 4) -> dict:
     return stats(page)
 
 
+def api(page: Page, method: str, path: str, body: dict | None = None):
+    """Same-origin API call from the logged-in browser. Returns (status, json-or-None)."""
+    return page.evaluate(
+        """async ([m, p, b]) => {
+            const r = await fetch(p, {method: m, credentials: 'same-origin',
+                headers: b ? {'Content-Type': 'application/json'} : undefined, body: b ? JSON.stringify(b) : undefined});
+            let j = null; try { j = await r.json(); } catch (e) {}
+            return [r.status, j];
+        }""",
+        [method, path, body],
+    )
+
+
+def call_and_check_echo(page: Page, number: str, name: str) -> None:
+    page.get_by_label("Number").fill(number)
+    page.get_by_role("button", name="Call", exact=True).click()
+    try:
+        expect(page.get_by_role("button", name="Hang up")).to_be_visible(timeout=8000)
+        s = wait_media(page, 3)
+        check(name, s.get("bytesReceived", 0) > 0, f"recv={s.get('bytesReceived')}B")
+        page.get_by_role("button", name="Hang up").click()
+        expect(page.get_by_label("Number")).to_be_visible(timeout=5000)
+    except AssertionError as e:
+        check(name, False, str(e).splitlines()[0])
+
+
 def main() -> int:
     with sync_playwright() as p:
         browser = p.chromium.launch(
@@ -135,6 +161,13 @@ def main() -> int:
 
         # ---- 2. echo test: outbound call with two-way audio ----------------------------------------
         alice.get_by_role("button", name="Phone").click()
+        try:
+            expect(alice.get_by_label("Getting started")).to_be_visible(timeout=5000)
+            check("first-run checklist visible on the phone page", True)
+            alice.get_by_role("button", name="Hide checklist").click()
+            expect(alice.get_by_label("Getting started")).not_to_be_visible(timeout=3000)
+        except AssertionError as e:
+            check("first-run checklist visible on the phone page", False, str(e).splitlines()[0])
         alice.get_by_label("Number").fill("600")
         shot(alice, "06-dialer")
         alice.get_by_role("button", name="Call", exact=True).click()
@@ -207,6 +240,34 @@ def main() -> int:
         except AssertionError as e:
             check("favorite shown on phone screen and calls on tap", False, str(e).splitlines()[0])
 
+        # DialDeck's own echo test (*7979) is answered by its Asterisk, not the PBX
+        call_and_check_echo(alice, "*7979", "echo test code *7979 echoes audio (local Asterisk)")
+
+        # dial rules: drop country code "1", so +1600 reaches the PBX as 600 (echo test)
+        st, _j = api(alice, "PUT", "/api/profiles/1/settings", {"voicemail_number": "", "dial_rules": {"plus_replacement": "", "strip_country_code": "1", "outside_line_prefix": "", "min_length_for_prefix": 7}})
+        time.sleep(3)
+        if st == 200:
+            call_and_check_echo(alice, "+1600", "dial rules: +1600 is dialed as 600 and echoes")
+        else:
+            check("dial rules: +1600 is dialed as 600 and echoes", False, f"PUT settings → {st}")
+        st, _j = api(alice, "PUT", "/api/profiles/1/settings", {"voicemail_number": "", "dial_rules": {"plus_replacement": "", "strip_country_code": "", "outside_line_prefix": "", "min_length_for_prefix": 7}})
+        check("dial rules cleared", st == 200, f"→ {st}")
+        time.sleep(2)
+
+        # favorites order via API
+        st, fav2 = api(alice, "POST", "/api/favorites", {"name": "Second", "number": "601"})
+        _s, favs = api(alice, "GET", "/api/favorites")
+        ids = [x["id"] for x in favs]
+        st2, _j = api(alice, "PUT", "/api/favorites/order", {"ids": list(reversed(ids))})
+        _s, after = api(alice, "GET", "/api/favorites")
+        check("favorites reorder persists", st in (200, 201) and len(ids) >= 2 and [x["id"] for x in after] == list(reversed(ids)), f"{ids} → {[x['id'] for x in after]}")
+        api(alice, "DELETE", f"/api/favorites/{fav2['id']}") if st in (200, 201) and fav2 else None
+
+        # setup checks (admin only): EXTERNAL_IP is empty in the e2e stack
+        st, chk = api(alice, "GET", "/api/system/checks")
+        ext = next((c for c in chk if "external_ip" in c.get("id", "").lower()), None) if isinstance(chk, list) else None
+        check("system checks report EXTERNAL_IP", st == 200 and ext is not None and ext["level"] == "warn", f"{ext['level'] if ext else chk}")
+
         # field-test style diagnostics code
         alice.get_by_label("Number").fill("*3001#12345#*")
         alice.get_by_role("button", name="Call", exact=True).click()
@@ -234,8 +295,10 @@ def main() -> int:
         time.sleep(1)
         alice.get_by_role("button", name="Keypad").click()
         for d in "4242#":
-            alice.get_by_role("button", name=d, exact=True).dispatch_event("pointerdown")
-            alice.get_by_role("button", name=d, exact=True).dispatch_event("pointerup")
+            # accessible names are "4 GHI", "2 ABC", "pound"
+            key = alice.get_by_role("button", name="pound" if d == "#" else re.compile(rf"^{d}( |$)"))
+            key.dispatch_event("pointerdown")
+            key.dispatch_event("pointerup")
             time.sleep(0.4)
         shot(alice, "09-dtmf")
         time.sleep(2)
@@ -328,7 +391,7 @@ def main() -> int:
         alice.get_by_role("button", name="Accounts").click()
         alice.get_by_role("button", name="Edit").click()
         alice.locator("form input").first.fill("Demo PBX (renamed)")
-        alice.get_by_role("button", name="Save").click()
+        alice.locator("form").get_by_role("button", name="Save").click()  # the dial-rules editor has its own Save
         time.sleep(2)
         bob.get_by_label("Number").fill("1001")
         bob.get_by_role("button", name="Call", exact=True).click()
@@ -381,7 +444,7 @@ def main() -> int:
         # ---- 7b. server-side call history ----------------------------------------------------------
         hist = alice.evaluate("fetch('/api/history').then(r => r.json())")
         dirs = {(h.get("direction"), h.get("disposition")) for h in hist} if isinstance(hist, list) else set()
-        check("server-side call history recorded", ("out", "answered") in dirs and any(d[0] == "in" for d in dirs), f"{len(hist) if isinstance(hist, list) else hist} rows: {sorted(dirs)}")
+        check("server-side call history recorded", ("out", "answered") in dirs and any(d[0] == "in" for d in dirs), f"{len(hist) if isinstance(hist, list) else hist} rows: {sorted(dirs, key=str)}")
         bob_hist = bob.evaluate("fetch('/api/history').then(r => r.json())")
         check("history is per user", isinstance(bob_hist, list) and all(h.get("id") not in {x.get("id") for x in hist} for h in bob_hist))
 

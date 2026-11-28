@@ -27,6 +27,7 @@ How to add a migration (e.g. you added `SipProfile.foo`)
 
 import asyncio
 import logging
+import os
 import sqlite3
 from collections.abc import Callable
 from pathlib import Path
@@ -67,6 +68,9 @@ def latest() -> int:
 
 def _backup(db_file: Path, version: int) -> Path:
     dest = db_file.with_name(f"{db_file.name}.bak-v{version}")
+    if dest.exists():  # keep the first (pre-migration) copy; a later retry must not replace it with a half-migrated one
+        return dest
+    os.close(os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
     src = sqlite3.connect(db_file)
     dst = sqlite3.connect(dest)
     try:

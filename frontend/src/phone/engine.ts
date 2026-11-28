@@ -149,6 +149,8 @@ class PhoneEngine {
   private elsewhere = false; // the CANCEL said another device answered
   private localEnd = false; // we hung up / declined ourselves
   private noticeTimer: number | null = null;
+  /** Set by a notification's Answer action: answer the next call on this account that arrives before `until`. */
+  autoAnswer: { profileId: number; until: number } | null = null;
 
   constructor() {
     this.audio = document.createElement("audio");
@@ -459,6 +461,15 @@ class PhoneEngine {
     usePhone.setState({ recents });
   }
 
+  autoAnswerNext(profileId: number, timeoutMs = 10000) {
+    const c = usePhone.getState().call;
+    if (c && c.state === "incoming" && c.profileId === profileId && !usePhone.getState().dnd) {
+      void this.answer(); // it is already ringing here
+      return;
+    }
+    this.autoAnswer = { profileId, until: Date.now() + timeoutMs };
+  }
+
   private onInvite(inv: Invitation, leg: Leg) {
     const id = inv.remoteIdentity;
     const remote = id.uri.user ?? "";
@@ -485,6 +496,13 @@ class PhoneEngine {
       },
     };
     this.track(inv, { direction: "in", remote, remoteName, state: "incoming" }, leg.profileId);
+    const aa = this.autoAnswer;
+    if (aa && aa.profileId === leg.profileId && Date.now() < aa.until) {
+      // DND and busy calls returned above, so only a free line gets here.
+      this.autoAnswer = null;
+      void this.answer();
+      return;
+    }
     startRingtone();
     if (document.visibilityState !== "visible") {
       const c = usePhone.getState().call;

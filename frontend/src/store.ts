@@ -1,3 +1,4 @@
+import { currentPushEndpoint, unsubscribeThisDevice } from "./lib/push";
 import { create } from "zustand";
 import { onAuthLost } from "./lib/events";
 import { api, type Favorite, type Profile, type Status, type User } from "./api";
@@ -170,7 +171,10 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   logout: async () => {
-    await api.post("/api/auth/logout").catch(() => {});
+    const push_endpoint = await currentPushEndpoint();
+    await api.post("/api/auth/logout", { push_endpoint }).catch(() => {});
+    // Drop this browser's push subscription too: it must not ring for the next person who signs in here.
+    await unsubscribeThisDevice().catch(() => {});
     history.replaceState(null, "", "#phone");
     set({ user: null, profiles: [], favorites: [], status: null, page: "phone", authLost: false });
   },
