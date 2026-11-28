@@ -276,3 +276,25 @@ async def test_users_list_has_last_login_and_lines(admin, make_user):
     users = {u["username"]: u for u in (await admin.get("/api/users")).json()}
     assert users["alice"]["last_login_at"] is not None
     assert users["alice"]["lines_registered"] == 0 and users["alice"]["lines_total"] == 0
+
+
+async def test_users_list_totp_enabled_and_admin_only_reset(app, admin, make_user):
+    import time
+
+    from backend import totp
+
+    bob = await make_user("bob")
+    users = {u["username"]: u for u in (await admin.get("/api/users")).json()}
+    assert users["bob"]["totp_enabled"] is False
+    secret = (await bob.post("/api/auth/totp/setup", json={"password": "second-pass-1"})).json()["secret"]
+    code = totp.code_at(secret, int(time.time() // 30))
+    assert (await bob.post("/api/auth/totp/enable", json={"code": code})).status_code == 200
+    users = {u["username"]: u for u in (await admin.get("/api/users")).json()}
+    assert users["bob"]["totp_enabled"] is True and users["admin"]["totp_enabled"] is False
+    bob_id = users["bob"]["id"]
+
+    assert (await bob.post(f"/api/users/{bob_id}/totp/reset")).status_code == 403
+    assert (await admin.post("/api/users/9999/totp/reset")).status_code == 404
+    assert (await admin.post(f"/api/users/{bob_id}/totp/reset")).status_code == 200
+    users = {u["username"]: u for u in (await admin.get("/api/users")).json()}
+    assert users["bob"]["totp_enabled"] is False

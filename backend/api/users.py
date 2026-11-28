@@ -6,6 +6,7 @@ from ..auth import hash_password
 from ..database import get_db
 from ..deps import require_admin
 from ..models import CallRecord, Favorite, PushSubscription, SipProfile, User
+from ..models_ops import UserTotp
 from ..asterisk.render import endpoint_names
 from ..profiles import sync_asterisk, upstream_states
 from ..sso import delete_user_auth_data
@@ -23,11 +24,13 @@ async def list_users(_: User = Depends(require_admin), db: AsyncSession = Depend
     users = (await db.scalars(select(User).order_by(User.username))).all()
     profiles = (await db.scalars(select(SipProfile).where(SipProfile.is_enabled.is_(True)))).all()
     states = await upstream_states()  # one AMI round trip for everyone
+    with_totp = set((await db.scalars(select(UserTotp.user_id).where(UserTotp.enabled.is_(True)))).all())
     out = []
     for u in users:
         mine = [p for p in profiles if p.owner_id == u.id]
         o = UserOut.model_validate(u)
         o.lines_total = len(mine)
+        o.totp_enabled = u.id in with_totp
         o.lines_registered = sum(1 for p in mine if states.get(endpoint_names(p.id)["up"]) == "Registered")
         out.append(o)
     return out

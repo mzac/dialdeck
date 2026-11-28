@@ -1,11 +1,12 @@
-import { Activity, Bell, BellOff, ChevronRight, KeyRound, LogOut, Monitor, Moon, Play, Sun, Users as UsersIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Activity, Bell, BellOff, ChevronRight, Download, KeyRound, LogOut, Monitor, Moon, Play, ShieldCheck, Sun, Users as UsersIcon } from "lucide-react";
+import { type FormEvent, useEffect, useState } from "react";
 import { api } from "../api";
 import { canPickOutput, type DeviceKind, getDevice, setDevice } from "../lib/audioDevices";
 import { disablePush, enablePush, pushEnabled, pushSupport } from "../lib/push";
 import { phone, usePhone } from "../phone/engine";
 import { getRegion, previewRingback, REGIONS, type Region, setRegion } from "../phone/tones";
 import { useApp } from "../store";
+import TotpSetup from "../components/TotpSetup";
 import ChangePassword from "./ChangePassword";
 
 export default function More() {
@@ -40,6 +41,8 @@ export default function More() {
         {user?.role === "admin" && <Row icon={UsersIcon} label="Users" onClick={() => setPage("users")} />}
       </section>
 
+      <AccountSecurity />
+      {user?.role === "admin" && <Backup />}
       <Notifications />
       <RingSounds />
       <AudioDevices />
@@ -78,6 +81,177 @@ function Row({ icon: Icon, label, onClick }: { icon: typeof KeyRound; label: str
       <span className="flex-1">{label}</span>
       <ChevronRight size={18} className="text-muted" />
     </button>
+  );
+}
+
+function AccountSecurity() {
+  const [oidc, setOidc] = useState<{ enabled: boolean; label: string } | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => {
+    api
+      .get<{ oidc?: { enabled: boolean; label: string } }>("/api/auth/hint")
+      .then((r) => r.oidc?.enabled && setOidc(r.oidc))
+      .catch(() => {});
+  }, []);
+
+  async function signOutOthers() {
+    setAsking(false);
+    try {
+      await api.post("/api/auth/logout-others");
+      setMsg({ ok: true, text: "Signed out of all your other devices." });
+    } catch (e) {
+      setMsg({ ok: false, text: (e as Error).message });
+    }
+  }
+
+  return (
+    <>
+      <section className="card space-y-3 p-4">
+        <div className="flex items-center gap-2 font-medium">
+          <ShieldCheck size={18} className="text-muted" /> Account security
+        </div>
+        {!asking ? (
+          <button className="btn-ghost w-full" onClick={() => setAsking(true)}>
+            Sign out other devices
+          </button>
+        ) : (
+          <div className="space-y-2 rounded-lg bg-surface-2 p-3">
+            <p className="text-sm">Sign out everywhere except this device? Other phones and browsers will need to sign in again.</p>
+            <div className="flex gap-2">
+              <button className="btn-primary min-h-9 px-3 text-sm" onClick={() => void signOutOthers()}>
+                Sign out others
+              </button>
+              <button className="btn-ghost min-h-9 px-3 text-sm" onClick={() => setAsking(false)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+        {oidc && (
+          <a href="/api/auth/oidc/connect" className="btn-ghost block w-full text-center">
+            Connect single sign-on ({oidc.label})
+          </a>
+        )}
+        {msg && <p className={`text-sm ${msg.ok ? "text-ok" : "text-danger"}`}>{msg.text}</p>}
+      </section>
+      <section aria-label="Two-factor authentication" className="space-y-2">
+        <h2 className="px-1 text-sm font-medium text-muted">Two-factor authentication</h2>
+        <TotpSetup />
+      </section>
+    </>
+  );
+}
+
+function Backup() {
+  const [mode, setMode] = useState<"form" | "cli">("form");
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState({ password: "", totp: "", passphrase: "", confirm: "" });
+  const [needTotp, setNeedTotp] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const up = (k: keyof typeof f, v: string) => setF((s) => ({ ...s, [k]: v }));
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setMsg(null);
+    if (f.passphrase !== f.confirm) return setMsg({ ok: false, text: "The passphrases don't match." });
+    setBusy(true);
+    try {
+      const res = await fetch("/api/admin/backup", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: f.password, totp: f.totp || undefined, passphrase: f.passphrase }),
+      });
+      if (res.status === 404) {
+        setMode("cli"); // HTTP backup is disabled on this server
+        return;
+      }
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        if (data.detail === "totp_required") {
+          setNeedTotp(true);
+          return setMsg({ ok: false, text: "Enter the code from your authenticator app." });
+        }
+        return setMsg({ ok: false, text: typeof data.detail === "string" ? data.detail : res.statusText });
+      }
+      const name = /filename="?([^";]+)"?/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? "dialdeck-backup.tar.gz.enc";
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      setMsg({ ok: true, text: "Backup downloaded. Keep the passphrase safe: without it the archive can't be restored." });
+      setF({ password: "", totp: "", passphrase: "", confirm: "" });
+    } catch (err) {
+      setMsg({ ok: false, text: (err as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card space-y-3 p-4">
+      <div className="flex items-center gap-2">
+        <Download size={18} className="text-muted" />
+        <span className="flex-1 font-medium">Backup</span>
+        {!open && (
+          <button className="btn-ghost min-h-9 px-3 text-sm" onClick={() => setOpen(true)}>
+            Back up
+          </button>
+        )}
+      </div>
+      {!open && <p className="text-xs text-muted">Download an encrypted copy of your accounts, users and settings.</p>}
+      {open && mode === "cli" && (
+        <div className="space-y-2 text-sm">
+          <p className="text-muted">Downloading backups from the browser is turned off on this server (the archive contains the master secret). Run this on the server instead:</p>
+          <code className="block rounded-xl bg-surface-2 p-3 text-xs break-all select-all">docker exec dialdeck python -m backend.cli backup --passphrase …</code>
+        </div>
+      )}
+      {open && mode === "form" && (
+        <form onSubmit={submit} className="space-y-3">
+          <div>
+            <label className="label" htmlFor="bk-pw">
+              Your password
+            </label>
+            <input id="bk-pw" className="input" type="password" autoComplete="current-password" value={f.password} onChange={(e) => up("password", e.target.value)} required />
+          </div>
+          {needTotp && (
+            <div>
+              <label className="label" htmlFor="bk-totp">
+                Authenticator code
+              </label>
+              <input id="bk-totp" className="input" inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={f.totp} onChange={(e) => up("totp", e.target.value)} required />
+            </div>
+          )}
+          <div>
+            <label className="label" htmlFor="bk-pass">
+              Backup passphrase (12+ characters)
+            </label>
+            <input id="bk-pass" className="input" type="password" autoComplete="new-password" minLength={12} value={f.passphrase} onChange={(e) => up("passphrase", e.target.value)} required />
+          </div>
+          <div>
+            <label className="label" htmlFor="bk-confirm">
+              Confirm passphrase
+            </label>
+            <input id="bk-confirm" className="input" type="password" autoComplete="new-password" minLength={12} value={f.confirm} onChange={(e) => up("confirm", e.target.value)} required />
+          </div>
+          <div className="flex gap-2">
+            <button className="btn-primary" disabled={busy}>
+              {busy ? "Preparing…" : "Download backup"}
+            </button>
+            <button type="button" className="btn-ghost" onClick={() => setOpen(false)}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+      {msg && <p className={`text-sm ${msg.ok ? "text-ok" : "text-danger"}`}>{msg.text}</p>}
+    </section>
   );
 }
 

@@ -1,0 +1,78 @@
+import sqlite3
+
+from sqlalchemy.ext.asyncio import create_async_engine
+
+from backend import database, migrations
+
+
+def _version(path):
+    c = sqlite3.connect(path)
+    try:
+        return c.execute("SELECT version FROM schema_version WHERE id = 1").fetchone()[0]
+    finally:
+        c.close()
+
+
+def _cols(path, table):
+    c = sqlite3.connect(path)
+    try:
+        return [r[1] for r in c.execute(f"PRAGMA table_info({table})")]
+    finally:
+        c.close()
+
+
+async def _run(path):
+    database.init_engine(f"sqlite+aiosqlite:///{path}")
+    try:
+        await database.create_all()
+    finally:
+        await database.engine.dispose()
+
+
+async def test_fresh_db_is_stamped_without_running_migrations(tmp_path, monkeypatch):
+    ran = []
+    monkeypatch.setattr(migrations, "MIGRATIONS", [*migrations.MIGRATIONS, lambda conn: ran.append(1)])
+    path = tmp_path / "fresh.db"
+    await _run(path)
+    assert _version(path) == len(migrations.MIGRATIONS)
+    assert not ran
+    assert not list(tmp_path.glob("*.bak-v*"))
+
+
+def _m2_test(conn):
+    migrations.add_column(conn, "users", "nickname", "nickname VARCHAR(32) NOT NULL DEFAULT 'none'")
+
+
+async def test_old_db_is_upgraded_backed_up_and_idempotent(tmp_path, monkeypatch):
+    path = tmp_path / "old.db"
+    c = sqlite3.connect(path)
+    c.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, username VARCHAR(64) NOT NULL)")
+    c.execute("INSERT INTO users (id, username) VALUES (1, 'alice')")
+    c.commit()
+    c.close()
+    monkeypatch.setattr(migrations, "MIGRATIONS", [*migrations.MIGRATIONS, _m2_test])
+
+    await _run(path)
+    assert "nickname" in _cols(path, "users")
+    c = sqlite3.connect(path)
+    assert c.execute("SELECT username, nickname FROM users").fetchall() == [("alice", "none")]
+    c.close()
+    assert _version(path) == 2
+    bak = tmp_path / "old.db.bak-v0"
+    assert bak.exists() and "nickname" not in _cols(bak, "users")
+
+    bak.unlink()
+    await _run(path)  # second run: no-op, no new backup
+    assert _version(path) == 2
+    assert not bak.exists()
+
+
+async def test_add_column_is_safe_when_column_or_table_missing(tmp_path):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'x.db'}")
+    async with engine.begin() as conn:
+        await conn.exec_driver_sql("CREATE TABLE t (id INTEGER, a TEXT)")
+        for _ in range(2):
+            await conn.run_sync(lambda c: migrations.add_column(c, "t", "a", "a TEXT"))
+            await conn.run_sync(lambda c: migrations.add_column(c, "missing", "a", "a TEXT"))
+        await conn.run_sync(lambda c: migrations.add_column(c, "t", "b", "b TEXT"))
+    await engine.dispose()
