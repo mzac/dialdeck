@@ -412,7 +412,7 @@ def main() -> int:
             # blind transfer: bob sends alice to the echo test; alice's audio keeps flowing, bob is free
             bob.get_by_role("button", name="Transfer").click()
             bob.get_by_placeholder("Number or extension").fill("600")
-            bob.get_by_role("button", name="Transfer", exact=True).last.click()
+            bob.get_by_role("button", name="Transfer now", exact=True).click()
             try:
                 expect(bob.get_by_label("Number")).to_be_visible(timeout=10000)
                 before = stats(alice).get("bytesReceived", 0)
@@ -437,6 +437,10 @@ def main() -> int:
         import e2e_calls
 
         e2e_calls.checks(browser, alice, bob, sys.modules[__name__])
+
+        import e2e_calls2
+
+        e2e_calls2.checks(browser, alice, bob, sys.modules[__name__])
 
         import e2e_ux
 

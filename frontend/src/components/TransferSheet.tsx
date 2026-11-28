@@ -1,8 +1,44 @@
-import { type Session, UserAgent } from "sip.js";
-import { PhoneForwarded, X } from "lucide-react";
+import { type Session, type URI, UserAgent } from "sip.js";
+import { PhoneForwarded, PhoneOutgoing, X } from "lucide-react";
 import { useState } from "react";
+import { humanSipError } from "../lib/sipErrors";
 import { useApp } from "../store";
 import { initials } from "./FavoritesStrip";
+
+const refuse = (code: number, reason: string) => humanSipError(code, reason).title;
+
+/**
+ * Send a SIP REFER on `session` and wait for the outcome (NOTIFY sipfrag). `to` is a URI (blind transfer) or another
+ * Session (attended: SIP.js builds Refer-To with Replaces for that dialog). On success the transferor ends its own
+ * legs (RFC 5589; SIP.js leaves that to us). Failure rejects with a plain-language message and ends nothing.
+ */
+export async function referSession(session: Session, to: URI | Session, alsoEnd: Session[] = []): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    const timer = window.setTimeout(() => done(new Error(`Transfer failed: ${refuse(408, "")}`)), 20000);
+    const done = (err?: Error) => {
+      clearTimeout(timer);
+      if (err) reject(err);
+      else resolve();
+    };
+    void session
+      .refer(to as URI, {
+        requestDelegate: { onReject: (r) => done(new Error(`Transfer failed: ${refuse(r.message.statusCode ?? 0, r.message.reasonPhrase ?? "")}`)) },
+        // Asterisk reports progress with NOTIFY (message/sipfrag).
+        onNotify: (n) => {
+          n.accept();
+          const m = /SIP\/2\.0 (\d{3})/.exec(n.request.body || "");
+          const code = m ? Number(m[1]) : 0;
+          if (code >= 200 && code < 300) {
+            for (const s of [session, ...alsoEnd]) void s.bye().catch(() => {});
+            done();
+          } else if (code >= 300) {
+            done(new Error(`Transfer failed: ${refuse(code, "")}`));
+          }
+        },
+      })
+      .catch((e) => done(e as Error));
+  });
+}
 
 /**
  * Blind transfer: send SIP REFER on the browser leg. Asterisk looks the target up in this
@@ -11,42 +47,27 @@ import { initials } from "./FavoritesStrip";
 export async function transferSession(session: Session, target: string, domain: string): Promise<void> {
   const uri = UserAgent.makeURI(`sip:${encodeURIComponent(target)}@${domain}`);
   if (!uri) throw new Error("Invalid number");
-  await new Promise<void>((resolve, reject) => {
-    void session.refer(uri, {
-      requestDelegate: { onReject: (r) => reject(new Error(`Transfer refused: ${r.message.statusCode} ${r.message.reasonPhrase}`)) },
-      // Asterisk reports progress with NOTIFY (message/sipfrag). On success the transferor must hang up
-      // its own leg (RFC 5589). SIP.js leaves that to us.
-      onNotify: (n) => {
-        n.accept();
-        const m = /SIP\/2\.0 (\d{3})/.exec(n.request.body || "");
-        const code = m ? Number(m[1]) : 0;
-        if (code >= 200 && code < 300) {
-          void session.bye().catch(() => {});
-          resolve();
-        } else if (code >= 300) {
-          reject(new Error(`Transfer failed (${code})`));
-        }
-      },
-    }).catch(reject);
-  });
+  await referSession(session, uri);
 }
 
 const clean = (v: string) => v.replace(/[\s().-]/g, "");
 
-/** Bottom sheet: type a number or pick a favorite, then call `onTransfer(number)`. */
-export default function TransferSheet({ onTransfer, onClose }: { onTransfer: (target: string) => Promise<void> | void; onClose: () => void }) {
+export type TransferMode = "now" | "consult";
+
+/** Bottom sheet: type a number or pick a favorite, then `Transfer now` (blind) or `Consult first` (attended). */
+export default function TransferSheet({ onTransfer, onClose }: { onTransfer: (target: string, mode: TransferMode) => Promise<void> | void; onClose: () => void }) {
   const favorites = useApp((s) => s.favorites);
   const [number, setNumber] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  const go = async (raw: string) => {
+  const go = async (raw: string, mode: TransferMode) => {
     const target = clean(raw);
     if (!/^[0-9A-Za-z+*#]{1,64}$/.test(target)) return setError("Enter a number or extension");
     setBusy(true);
     setError("");
     try {
-      await onTransfer(target);
+      await onTransfer(target, mode);
       onClose();
     } catch (e) {
       setError((e as Error).message || "Transfer failed");
@@ -62,7 +83,7 @@ export default function TransferSheet({ onTransfer, onClose }: { onTransfer: (ta
         onClick={(e) => e.stopPropagation()}
         onSubmit={(e) => {
           e.preventDefault();
-          void go(number);
+          void go(number, "now");
         }}
       >
         <div className="flex items-center justify-between">
@@ -76,7 +97,7 @@ export default function TransferSheet({ onTransfer, onClose }: { onTransfer: (ta
           <ul className="max-h-48 divide-y divide-border overflow-y-auto rounded-xl bg-surface-2">
             {favorites.map((f) => (
               <li key={f.id}>
-                <button type="button" disabled={busy} className="flex w-full items-center gap-3 px-3 py-2 text-left disabled:opacity-50" onClick={() => void go(f.number)}>
+                <button type="button" disabled={busy} className="flex w-full items-center gap-3 px-3 py-2 text-left disabled:opacity-50" onClick={() => setNumber(f.number)}>
                   <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent/15 text-xs font-semibold text-accent">{initials(f.name)}</span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">{f.name}</span>
@@ -88,9 +109,15 @@ export default function TransferSheet({ onTransfer, onClose }: { onTransfer: (ta
           </ul>
         )}
         {error && <p className="text-sm text-danger">{error}</p>}
-        <button className="btn-primary w-full" disabled={busy || !number.trim()}>
-          <PhoneForwarded size={18} /> Transfer
-        </button>
+        <div className="grid grid-cols-2 gap-2">
+          <button className="btn-primary" disabled={busy || !number.trim()}>
+            <PhoneForwarded size={18} /> Transfer now
+          </button>
+          <button type="button" className="btn bg-surface-2" disabled={busy || !number.trim()} onClick={() => void go(number, "consult")}>
+            <PhoneOutgoing size={18} /> Consult first
+          </button>
+        </div>
+        <p className="text-xs text-muted">Consult first holds this call and dials the number, so you can talk before completing the transfer.</p>
       </form>
     </div>
   );
