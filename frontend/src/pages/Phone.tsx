@@ -1,6 +1,6 @@
 import { LineChip } from "../components/LineChip";
 import VoicemailButton from "../components/VoicemailButton";
-import { Delete, Phone, Video } from "lucide-react";
+import { Check, Delete, Phone, Video, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import DialSuggestions, { CallBackChip, DialerHint, optionId, pickSuggestion, SUGGESTION_LIST_ID, useDialSuggestions } from "../components/DialSuggestions";
 import { usePrimer, wasPrimed } from "../components/PermissionPrimer";
@@ -11,7 +11,8 @@ import Dialpad from "../components/Dialpad";
 import DesktopPane from "../components/DesktopPane";
 import FirstRunChecklist from "../components/FirstRunChecklist";
 import FavoritesStrip, { FavoriteStar } from "../components/FavoritesStrip";
-import { canCallNow, DIAG_CODE, lastDialled, pressCall, setDialGate, upstreamState, useDialer } from "../lib/dialer";
+import { canCallNow, dialVoicemail, DIAG_CODE, lastDialled, pressCall, setDialGate, upstreamState, useDialer } from "../lib/dialer";
+import { sanitizePostDial, splitPostDial } from "../phone/dtmf";
 import { useMicCheck } from "../lib/mic";
 import { canVideo } from "../lib/videoDevices";
 import { cleanNumber, phone, usePhone } from "../phone/engine";
@@ -38,6 +39,35 @@ function Banner({ tone = "danger", children }: { tone?: "danger" | "warn"; child
   return <div className={`mb-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-xl px-3 py-2 text-center text-sm ${cls}`}>{children}</div>;
 }
 
+/** #30: "Call with…": choose the line for this call only; the active line is not changed. */
+function CallLineSheet({ lines, activeId, onClose, onPick }: { lines: { id: number; label: string; username: string; color?: string }[]; activeId: number | null; onClose: () => void; onPick: (id: number) => void }) {
+  return (
+    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/50 md:items-center" onClick={onClose}>
+      <div role="dialog" aria-label="Choose line for this call" className="pb-safe w-full max-w-md rounded-t-2xl bg-surface p-4 md:rounded-2xl" onClick={(e) => e.stopPropagation()}>
+        <div className="mb-2 flex items-center justify-between">
+          <h2 className="font-semibold">Call with…</h2>
+          <button aria-label="Close" className="p-2 text-muted" onClick={onClose}>
+            <X size={18} />
+          </button>
+        </div>
+        <ul className="divide-y divide-border">
+          {lines.map((p) => (
+            <li key={p.id}>
+              <button className="flex min-h-12 w-full items-center gap-3 py-2 text-left" aria-label={`Call with ${p.label}`} onClick={() => onPick(p.id)}>
+                <span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 rounded-full" style={{ backgroundColor: p.color }} />
+                <span className="min-w-0 flex-1 truncate">
+                  {p.label} · {p.username}
+                </span>
+                {p.id === activeId && <Check size={18} className="text-accent" />}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
 function Dialer() {
   const { profiles, activeProfileId, setPage, status } = useApp();
   const { reg, regError } = usePhone();
@@ -47,6 +77,9 @@ function Dialer() {
   const mic = useMicCheck(reg === "registered");
   const holdTimer = useRef<number | null>(null);
   const longPressed = useRef(false);
+  const callTimer = useRef<number | null>(null);
+  const callLong = useRef(false);
+  const [lineSheet, setLineSheet] = useState(false);
   const suggestions = useDialSuggestions(number);
   const [active, setActive] = useState(-1);
   useEffect(() => setActive(-1), [number]);
@@ -112,6 +145,23 @@ function Dialer() {
       setNumber("");
     }, 500);
   };
+  // #30: long-press (or right-click) Call to pick the line for this one call
+  const openLineSheet = () => {
+    if (number && number !== DIAG_CODE && canCall && usable.length > 1) setLineSheet(true);
+  };
+  const callDown = () => {
+    callLong.current = false;
+    callTimer.current = window.setTimeout(() => {
+      if (number && number !== DIAG_CODE && canCall && usable.length > 1) {
+        callLong.current = true;
+        setLineSheet(true);
+      }
+    }, 500);
+  };
+  const callUp = () => {
+    if (callTimer.current) clearTimeout(callTimer.current);
+    callTimer.current = null;
+  };
   const delUp = () => {
     if (holdTimer.current) clearTimeout(holdTimer.current);
     holdTimer.current = null;
@@ -120,6 +170,7 @@ function Dialer() {
   return (
     <div className="mx-auto flex h-full max-w-sm flex-col px-4 pt-3 pb-4">
       {primer}
+      {lineSheet && <CallLineSheet lines={usable} activeId={activeProfileId} onClose={() => setLineSheet(false)} onPick={(id) => { setLineSheet(false); pressCall(id); }} />}
       <EmergencyConfirm number={emergency.pending} onConfirm={() => emergency.settle(true)} onCancel={() => emergency.settle(false)} />
       <div className="mb-2 flex items-center gap-2">
       {usable.length > 1 && (
@@ -174,8 +225,10 @@ function Dialer() {
             value={number}
             onChange={(e) => setNumber(e.target.value)}
             onPaste={(e) => {
-              const n = cleanNumber(e.clipboardData.getData("text"));
-              if (!n) return;
+              // keep "," (pause) and ";" (wait) so "602,4242#" can be pasted whole
+              const sp = splitPostDial(e.clipboardData.getData("text"));
+              const n = cleanNumber(sp.number) + sanitizePostDial(sp.postDial);
+              if (!cleanNumber(sp.number)) return;
               e.preventDefault();
               setNumber(n);
             }}
@@ -201,7 +254,14 @@ function Dialer() {
         </div>
       </div>
 
-      <Dialpad onKey={(k) => setNumber((n) => n + k)} />
+      <Dialpad
+        onKey={(k) => setNumber((n) => n + k)}
+        longPress={{
+          "1": () => void dialVoicemail(), // #27
+          "*": () => setNumber((n) => n + ","), // #25: pause
+          "#": () => setNumber((n) => n + ";"), // #25: wait
+        }}
+      />
 
       <div className="mx-auto mt-5 grid w-full max-w-[19rem] grid-cols-3 items-center gap-x-6">
         {videoLine ? (
@@ -227,7 +287,18 @@ function Dialer() {
           aria-label="Call"
           title={!number && lastNumber ? `Redial ${lastNumber}` : undefined}
           disabled={!canCall}
-          onClick={pressCall}
+          onPointerDown={callDown}
+          onPointerUp={callUp}
+          onPointerCancel={callUp}
+          onPointerLeave={callUp}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            openLineSheet();
+          }}
+          onClick={() => {
+            if (callLong.current) callLong.current = false;
+            else pressCall();
+          }}
           className="mx-auto flex aspect-square w-full max-w-[4.75rem] items-center justify-center rounded-full bg-ok text-white shadow-lg transition active:scale-95 disabled:opacity-40"
         >
           <Phone size={30} fill="currentColor" />

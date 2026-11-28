@@ -40,6 +40,24 @@ import { toast } from "../lib/toast";
 import { humanSipError } from "../lib/sipErrors";
 import { clearMediaSession, holdWake, releaseWake, setMediaSession } from "../lib/wake";
 import { useApp } from "../store";
+import { PAUSE_MS, type PostDialToken, splitPostDial, tokenizePostDial, modifyOpusFmtp } from "./dtmf";
+import {
+  allowedHeaders,
+  dialInterceptors,
+  dtmfHooks,
+  events,
+  firstVerdict,
+  incomingInterceptors,
+  inviteHeaders,
+  mediaPrefs,
+  outgoingHeaders,
+  type DialInterceptor,
+  type DialOpts,
+  type DtmfHook,
+  type IncomingInterceptor,
+  type MediaPrefs,
+  type OutgoingHeaders,
+} from "./hooks";
 import { sleep, WeakNetMonitor, watchLifecycle, watchNetwork, withTimeout } from "./resilience";
 import { startCallWaitingTone, startRingback, startRingtone, stopTones, unlockAudio } from "./tones";
 
@@ -75,7 +93,21 @@ export type Call = {
   reconnecting?: boolean; // the network dropped: we are re-registering and restarting ICE
   weak?: boolean; // loss/jitter/RTT over threshold in the last seconds
   dropped?: boolean; // gave up reconnecting: the call screen offers "Call back"
+  // ---- extension points / dialing actions ----
+  dtmfSent?: string; // tones sent so far on this call (shown by the keypad)
+  postDialWait?: string; // ";" reached: these tones wait for the user's confirmation ("Send 1234#")
+  badge?: string; // set by an incoming interceptor, e.g. "Intercom"
+  ringPattern?: string; // set by an incoming interceptor, for the ringtone code
 };
+
+/** For demo mode: while set, the public call actions delegate to it. */
+export type Simulator = Partial<{
+  dial: (number: string, profileId?: number, opts?: DialOpts) => unknown;
+  answer: (id?: string, opts?: { video?: boolean; muted?: boolean }) => unknown;
+  decline: (id: string, code?: 486 | 603 | 480) => unknown;
+  hangup: (id?: string) => unknown;
+  sendDtmf: (digits: string, opts?: { durationMs?: number; gapMs?: number; id?: string }) => unknown;
+}>;
 
 export type Recent = {
   direction: "in" | "out";
@@ -158,6 +190,13 @@ const setCalls = (calls: Call[]) => {
     if (!p || p.state !== c.state) logEvent(`call ${c.direction} ${c.remote}: ${c.state}${c.endReason ? ` (${c.endReason})` : ""}`);
   }
   usePhone.setState({ calls, call: calls.find((c) => c.id === focusId) ?? null });
+  for (const c of calls) {
+    const p = prev.find((x) => x.id === c.id);
+    if (!p) continue;
+    if (p.state !== "active" && c.state === "active") events.emit("answered", c);
+    if (!!p.held !== !!c.held) events.emit("held", c, !!c.held);
+    if (!!p.muted !== !!c.muted) events.emit("muted", c, !!c.muted);
+  }
 };
 const getCall = (id: string) => usePhone.getState().calls.find((c) => c.id === id);
 const patchCallId = (id: string, c: Partial<Call>) => {
@@ -192,7 +231,8 @@ const slimFactory: SessionDescriptionHandlerFactory = (session, options) => {
   const getDescription = sdh.getDescription.bind(sdh);
   sdh.getDescription = async (o, m) => {
     const d = await getDescription(o, m);
-    return { ...d, body: slimVideoSdp(d.body) };
+    const body = slimVideoSdp(d.body);
+    return { ...d, body: mediaPrefs.opus ? modifyOpusFmtp(body, mediaPrefs.opus) : body };
   };
   return sdh;
 };
@@ -205,7 +245,10 @@ type Entry = {
   audio: HTMLAudioElement;
   elsewhere: boolean; // the CANCEL said another device answered
   localEnd: boolean; // we hung up / declined ourselves
-  retryAudio: { number: string; profileId: number } | null; // video INVITE refused: redial audio-only
+  retryAudio: { number: string; profileId: number; postDial?: string } | null; // video INVITE refused: redial audio-only
+  postDial?: PostDialToken[]; // tones still to send after connect (#25)
+  postDialRun?: number; // bumps to cancel a running post-dial sequence
+  lastStats?: unknown;
   holdOp?: Promise<boolean>; // a hold/resume re-INVITE in flight
 };
 
@@ -241,6 +284,46 @@ class PhoneEngine {
   private remoteStreamCache: MediaStream | null = null;
   /** Set by a notification's Answer action: answer the next call on this account that arrives before `until`. */
   autoAnswer: { profileId: number; until: number } | null = null;
+
+  // ---- extension points (see hooks.ts) ----
+  /** Typed event bus: incoming, answered, ended, held, muted, dtmf. Returns an unsubscribe function. */
+  readonly events = events;
+  private sim: Simulator | null = null;
+  private remoteProcessor: ((s: MediaStream) => MediaStream | null) | null = null;
+  /** Ask about every incoming INVITE before it rings. First non-void verdict wins (lower priority first). */
+  addIncomingInterceptor(fn: IncomingInterceptor, priority = 0) {
+    return incomingInterceptors.add(fn, priority);
+  }
+  /** Extra `X-DialDeck-*` headers for outgoing INVITEs (anything else is dropped). */
+  addOutgoingHeaders(fn: OutgoingHeaders, priority = 0) {
+    return outgoingHeaders.add(fn, priority);
+  }
+  /** Run before an outgoing call is placed: may cancel it or change the number. */
+  addDialInterceptor(fn: DialInterceptor, priority = 0) {
+    return dialInterceptors.add(fn, priority);
+  }
+  /** Run for every DTMF digit about to be sent; return false to swallow it. */
+  addDtmfHook(fn: DtmfHook, priority = 0) {
+    return dtmfHooks.add(fn, priority);
+  }
+  /** Audio constraints and Opus parameters used for the next calls. */
+  setMediaPrefs(p: MediaPrefs) {
+    mediaPrefs.audio = p.audio;
+    mediaPrefs.opus = p.opus;
+  }
+  /** Transform each call's incoming audio stream before it is played (return null to keep the original). */
+  setRemoteAudioProcessor(fn: ((s: MediaStream) => MediaStream | null) | null) {
+    this.remoteProcessor = fn;
+  }
+  /** Demo mode: while set, dial/answer/decline/hangup/sendDtmf delegate to `sim`. */
+  setSimulator(sim: Simulator | null) {
+    this.sim = sim;
+  }
+  /** A header of the INVITE that set up this call. */
+  sessionHeader(id: string, name: string): string | undefined {
+    const req = (this.entries.get(id)?.session as unknown as { request?: { getHeader(n: string): string | undefined } } | undefined)?.request;
+    return req?.getHeader(name) ?? undefined;
+  }
 
   /** The focused call's live entry (undefined when none, or when the screen only shows an ended call). */
   private get focused(): Entry | undefined {
@@ -420,6 +503,7 @@ class PhoneEngine {
       if (!c || c.reconnecting || c.held) continue;
       const s = await this.stats(e.id).catch(() => null);
       if (!s) continue;
+      e.lastStats = s;
       let m = this.weakMon.get(e.id);
       if (!m) this.weakMon.set(e.id, (m = new WeakNetMonitor()));
       const weak = m.push({ t: Date.now(), packetsReceived: s.packetsReceived, packetsLost: s.packetsLost, jitterMs: s.jitterMs, rttMs: s.rttMs });
@@ -805,6 +889,7 @@ class PhoneEngine {
 
   private mediaOptions(video: boolean) {
     const base = micConstraints();
+    if (mediaPrefs.audio) base.audio = { ...(typeof base.audio === "object" ? base.audio : {}), ...mediaPrefs.audio };
     return {
       constraints: { ...base, video: video ? cameraConstraints() : false },
       ...(video && isSafari() ? { sessionDescriptionHandlerModifiers: [preferH264] } : {}),
@@ -812,12 +897,32 @@ class PhoneEngine {
   }
 
   /** Place a call. With one established call already up, that call is put on hold first ("Add call"). Max 2 calls. */
-  async dial(input: string, profileId?: number, opts?: { video?: boolean }) {
+  async dial(input: string, profileId?: number, opts?: DialOpts) {
+    if (this.sim?.dial) {
+      void this.sim.dial(input, profileId, opts);
+      return;
+    }
     unlockAudio();
-    const number = cleanNumber(input);
+    // "602,4242#": ring 602, then (once connected) pause 2 s and send 4242#. See dtmf.ts.
+    const split = splitPostDial(input);
+    let number = cleanNumber(split.number);
+    const postDial = opts?.postDial ?? split.postDial;
     const leg = profileId !== undefined ? this.legs.get(profileId) : this.activeLeg;
     if (!number || !leg?.ua || !leg.creds) return;
     if (!this.canAddCall()) return;
+    const interceptors = dialInterceptors.all();
+    if (interceptors.length) {
+      for (const fn of interceptors) {
+        try {
+          const v = await fn(number, leg.profileId, { ...opts, postDial });
+          if (v?.cancel) return;
+          if (v?.number) number = cleanNumber(v.number) || number;
+        } catch (err) {
+          console.error("dial interceptor failed", err);
+        }
+      }
+      if (!this.canAddCall()) return; // something else started while an interceptor was asking
+    }
     const target = UserAgent.makeURI(`sip:${encodeURIComponent(number)}@${leg.creds.domain}`);
     if (!target) return;
     let video = !!opts?.video && this.videoAvailable(leg.profileId) && this.entries.size === 0;
@@ -832,12 +937,15 @@ class PhoneEngine {
     await this.holdLive(); // the call being left is held, not dropped
     if (!this.canAddCall()) return;
     const o = this.mediaOptions(video);
+    const extra = allowedHeaders([...(opts?.headers ?? []), ...outgoingHeaders.all().flatMap((fn) => fn(number, leg.profileId, { ...opts, postDial }) ?? [])]);
     const inviter = new Inviter(leg.ua, target, {
+      ...(extra.length ? { extraHeaders: extra } : {}),
       sessionDescriptionHandlerOptions: o,
       ...(o.sessionDescriptionHandlerModifiers ? { sessionDescriptionHandlerModifiers: o.sessionDescriptionHandlerModifiers } : {}),
     });
     const e = this.track(inviter, { direction: "out", remote: number, remoteName: "", state: "dialing" }, leg.profileId, true);
     if (video) patchCall({ camera: true });
+    if (postDial) e.postDial = tokenizePostDial(postDial);
     this.wantedVideo = video;
     let sawProgress = false;
     try {
@@ -853,7 +961,7 @@ class PhoneEngine {
           },
           onReject: (res) => {
             const code = res.message.statusCode ?? 0;
-            if (video && (code === 488 || code === 415)) e.retryAudio = { number, profileId: leg.profileId };
+            if (video && (code === 488 || code === 415)) e.retryAudio = { number, profileId: leg.profileId, postDial };
             else if (code !== 487) patchCallId(e.id, describe(code, res.message.reasonPhrase ?? "", sawProgress));
           },
         },
@@ -976,6 +1084,10 @@ class PhoneEngine {
     };
     e = this.track(inv, { direction: "in", remote, remoteName, state: "incoming" }, leg.profileId, !waiting);
     if (sdpHasVideo(inv.request.body) && this.videoAvailable(leg.profileId)) patchCallId(e.id, { videoOffered: true });
+    const headers = inviteHeaders((n) => inv.request.getHeaders(n) ?? []);
+    const verdict = firstVerdict(incomingInterceptors.all(), getCall(e.id)!, headers);
+    if (verdict && (verdict.badge || verdict.ringPattern)) patchCallId(e.id, { badge: verdict.badge, ringPattern: verdict.ringPattern });
+    events.emit("incoming", getCall(e.id)!, headers);
     const aa = this.autoAnswer;
     if (!waiting && aa && aa.profileId === leg.profileId && Date.now() < aa.until) {
       // DND and busy calls returned above, so only a free line gets here.
@@ -983,7 +1095,20 @@ class PhoneEngine {
       void this.answer(); // notification/keyboard answers never switch the camera on by surprise
       return;
     }
-    if (waiting) startCallWaitingTone();
+    const auto = verdict?.autoAnswer;
+    if (auto && !waiting) {
+      const answerIt = () => {
+        if (this.entries.get(e.id) === e && inv.state === SessionState.Initial) void this.answer(e.id, { muted: auto.muted });
+      };
+      if (auto.afterMs > 0) window.setTimeout(answerIt, auto.afterMs);
+      else {
+        answerIt();
+        return;
+      }
+    }
+    if (verdict?.silent) {
+      /* an interceptor asked for no ringing */
+    } else if (waiting) startCallWaitingTone();
     else startRingtone(remote);
     if (document.visibilityState !== "visible") {
       const c = getCall(e.id);
@@ -993,7 +1118,11 @@ class PhoneEngine {
   }
 
   /** Answer a ringing call (default: the focused one, else the first ringing). Any other live call is put on hold first. */
-  async answer(id?: string, opts?: { video?: boolean }) {
+  async answer(id?: string, opts?: { video?: boolean; muted?: boolean }) {
+    if (this.sim?.answer) {
+      void this.sim.answer(id, opts);
+      return;
+    }
     unlockAudio();
     stopTones();
     const ringing = (x?: Entry) => !!x && x.session instanceof Invitation && x.session.state === SessionState.Initial;
@@ -1017,6 +1146,11 @@ class PhoneEngine {
       if (video) patchCallId(e.id, { camera: true });
       this.wantedVideo = video;
       await s.accept({ sessionDescriptionHandlerOptions: o, ...(o.sessionDescriptionHandlerModifiers ? { sessionDescriptionHandlerModifiers: o.sessionDescriptionHandlerModifiers } : {}) });
+      if (opts?.muted) {
+        // answered muted (intercom/auto-answer): the mic stays closed until the user unmutes
+        this.pcOf(e)?.getSenders().forEach((x) => x.track && x.track.kind === "audio" && (x.track.enabled = false));
+        patchCallId(e.id, { muted: true });
+      }
     } catch (err) {
       patchCallId(e.id, { endReason: `Couldn't answer: ${micMessage(err)}` });
     }
@@ -1034,12 +1168,16 @@ class PhoneEngine {
   }
 
   /** Reject a ringing call with 486 Busy (call waiting banner). */
-  decline(id: string) {
+  decline(id: string, code: 486 | 603 | 480 = 486) {
+    if (this.sim?.decline) {
+      void this.sim.decline(id, code);
+      return;
+    }
     const e = this.entries.get(id);
     if (!e || !(e.session instanceof Invitation) || e.session.state !== SessionState.Initial) return;
     stopTones();
     e.localEnd = true;
-    void e.session.reject({ statusCode: 486 });
+    void e.session.reject({ statusCode: code });
   }
 
   /** Stop the ringtone, vibration and notification on this device only. The call is not rejected: other devices keep
@@ -1054,6 +1192,10 @@ class PhoneEngine {
   }
 
   hangup(id?: string) {
+    if (this.sim?.hangup) {
+      void this.sim.hangup(id);
+      return;
+    }
     const e = this.entryOf(id);
     if (!e) return;
     const s = e.session;
@@ -1103,6 +1245,7 @@ class PhoneEngine {
         this.attachAudio(e);
         patchCallId(id, { state: "active", startedAt: Date.now() });
         if (focusId === id) this.startVideoWatch(s);
+        if (e.postDial?.length) void this.runPostDial(e, 800);
       } else if (state === SessionState.Terminated) {
         stopTones();
         this.finish(e);
@@ -1143,7 +1286,7 @@ class PhoneEngine {
     if (!pc) return;
     const stream = new MediaStream();
     pc.getReceivers().forEach((r) => r.track && r.track.kind === "audio" && stream.addTrack(r.track));
-    e.audio.srcObject = stream;
+    e.audio.srcObject = (this.remoteProcessor ? this.remoteProcessor(stream) : null) ?? stream;
     void sinkTo(e.audio, getDevice("speaker"));
     void e.audio.play().catch(() => {});
   }
@@ -1180,7 +1323,7 @@ class PhoneEngine {
       // The video INVITE was refused (488/415): try once more as a plain audio call.
       removeCall(e.id);
       this.notify("Video isn't available for this call. Calling with audio only.");
-      void this.dial(retry.number, retry.profileId, { video: false });
+      void this.dial(retry.number, retry.profileId, { video: false, postDial: retry.postDial });
       return;
     }
     if (!call) return;
@@ -1194,6 +1337,14 @@ class PhoneEngine {
       profileId: call.profileId,
       ...(e.elsewhere && !answered ? { answeredElsewhere: true } : {}),
       ...(call.direction === "in" && !answered && e.localEnd ? { declined: true } : {}),
+    });
+    events.emit("ended", call, {
+      durationS: answered ? Math.round((Date.now() - call.startedAt!) / 1000) : 0,
+      direction: call.direction,
+      number: call.remote,
+      profileId: call.profileId,
+      failed: !answered || !!call.endReason,
+      stats: e.lastStats ?? null,
     });
     if (others) {
       // Another call is still live: drop this one at once and go back to it. A failure is reported, not left on screen.
@@ -1391,9 +1542,60 @@ class PhoneEngine {
     }
   }
 
-  sendDtmf(tone: string) {
-    const sdh = this.session?.sessionDescriptionHandler as Web.SessionDescriptionHandler | undefined;
-    sdh?.sendDtmf(tone, { duration: 120, interToneGap: 70 });
+  /** Send tones on the focused call (or `opts.id`). Hooks may swallow a digit; every sent digit fires a `dtmf` event. */
+  sendDtmf(digits: string, opts: { durationMs?: number; gapMs?: number; id?: string } = {}) {
+    if (this.sim?.sendDtmf) {
+      void this.sim.sendDtmf(digits, opts);
+      return;
+    }
+    const e = this.entryOf(opts.id);
+    const sdh = e?.session.sessionDescriptionHandler as Web.SessionDescriptionHandler | undefined;
+    if (!e || !sdh) return;
+    let sent = "";
+    for (const ch of digits) {
+      let ok = true;
+      for (const hook of dtmfHooks.all()) {
+        try {
+          if (hook(ch, e.id) === false) ok = false;
+        } catch (err) {
+          console.error("dtmf hook failed", err);
+        }
+      }
+      if (ok) sent += ch;
+    }
+    if (!sent) return;
+    sdh.sendDtmf(sent, { duration: opts.durationMs ?? 120, interToneGap: opts.gapMs ?? 70 });
+    patchCallId(e.id, { dtmfSent: (getCall(e.id)?.dtmfSent ?? "") + sent });
+    for (const ch of sent) events.emit("dtmf", ch, e.id);
+  }
+
+  /** #25: send the queued post-dial tones: pauses wait 2 s, a ";" stops until the user confirms (`confirmPostDial`). */
+  private async runPostDial(e: Entry, delayMs = 0) {
+    const run = (e.postDialRun = (e.postDialRun ?? 0) + 1);
+    const alive = () => e.postDialRun === run && this.entries.get(e.id) === e && this.isUp(e);
+    if (delayMs) await sleep(delayMs); // let the far end finish bridging before the first tone
+    while (e.postDial?.length && alive()) {
+      const tok = e.postDial.shift()!;
+      if (tok.t === "pause") await sleep(PAUSE_MS);
+      else if (tok.t === "digits") this.sendDtmf(tok.v, { id: e.id });
+      else {
+        const next = e.postDial[0];
+        if (next?.t !== "digits") continue;
+        e.postDial.shift();
+        patchCallId(e.id, { postDialWait: next.v });
+        return;
+      }
+    }
+  }
+
+  /** #25: the user confirmed a ";" wait: send the held-back tones, then carry on with the rest. */
+  confirmPostDial(id?: string) {
+    const e = this.entryOf(id);
+    const wait = e && getCall(e.id)?.postDialWait;
+    if (!e || !wait) return;
+    patchCallId(e.id, { postDialWait: undefined });
+    this.sendDtmf(wait, { id: e.id });
+    void this.runPostDial(e);
   }
 
   // ---- video ----------------------------------------------------------------------------------
