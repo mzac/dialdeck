@@ -143,7 +143,7 @@ Only tested against an Asterisk "PBX" so far. Real providers and FreePBX/3CX are
 
 ## Docs
 
-[Architecture](docs/architecture.md) · [Deployment, HTTPS & no-audio troubleshooting](docs/deployment.md) · [Development](CLAUDE.md)
+[Architecture](docs/architecture.md) · [Deployment, HTTPS & no-audio troubleshooting](docs/deployment.md) · [Roadmap](docs/roadmap.md) · [Development](CLAUDE.md)
 
 ## License
 

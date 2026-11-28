@@ -240,3 +240,21 @@ def test_blind_transfer_is_pinned_to_own_context():
         assert eps[f"p{pid}-web"]["set_var"] == f"TRANSFER_CONTEXT=p{pid}-out"
     mods = render_base(Runtime(run_dir=Path("/tmp/x"), sip_port=1, rtp_start=1, rtp_end=2, ami_secret="s"))
     assert "load => res_pjsip_refer.so" in mods["modules.conf"]
+
+
+def test_dialplan_functions_have_their_modules_loaded():
+    """Every dialplan function we use must come from a module listed in modules.conf."""
+    modules = (Path(__file__).parent.parent / "backend/asterisk/templates/modules.conf").read_text()
+    dialplan = render_profiles([conf(1)])["extensions_profiles.conf"]
+    needs = {
+        "URIENCODE": "func_uri.so",
+        "FILTER": "func_strings.so",
+        "PJSIP_DIAL_CONTACTS": "chan_pjsip.so",
+        "CALLERID": "func_callerid.so",
+        "IF": "func_logic.so",
+        "UserEvent": "app_userevent.so",
+        "Dial": "app_dial.so",
+    }
+    for fn, mod in needs.items():
+        if f"{fn}(" in dialplan:
+            assert f"load => {mod}" in modules, f"{fn} needs {mod}"

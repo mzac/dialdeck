@@ -11,7 +11,24 @@ import { initials } from "./FavoritesStrip";
 export async function transferSession(session: Session, target: string, domain: string): Promise<void> {
   const uri = UserAgent.makeURI(`sip:${encodeURIComponent(target)}@${domain}`);
   if (!uri) throw new Error("Invalid number");
-  await session.refer(uri);
+  await new Promise<void>((resolve, reject) => {
+    void session.refer(uri, {
+      requestDelegate: { onReject: (r) => reject(new Error(`Transfer refused: ${r.message.statusCode} ${r.message.reasonPhrase}`)) },
+      // Asterisk reports progress with NOTIFY (message/sipfrag). On success the transferor must hang up
+      // its own leg (RFC 5589). SIP.js leaves that to us.
+      onNotify: (n) => {
+        n.accept();
+        const m = /SIP\/2\.0 (\d{3})/.exec(n.request.body || "");
+        const code = m ? Number(m[1]) : 0;
+        if (code >= 200 && code < 300) {
+          void session.bye().catch(() => {});
+          resolve();
+        } else if (code >= 300) {
+          reject(new Error(`Transfer failed (${code})`));
+        }
+      },
+    }).catch(reject);
+  });
 }
 
 const clean = (v: string) => v.replace(/[\s().-]/g, "");
