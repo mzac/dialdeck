@@ -103,7 +103,16 @@ Everything is optional.
 | `RTP_START` / `RTP_END` | `10000` / `10099` | UDP ports for call audio (2 per active call). Must match what you publish |
 | `ADMIN_USERNAME` | `admin` | First admin account |
 | `ADMIN_PASSWORD` | — | Its password. If unset it's `admin`, shown on the login page, and must be changed at first login |
-| `COOKIE_SECURE` | `false` | Set `true` behind HTTPS |
+| `COOKIE_SECURE` | `false` | `false` = automatic: the cookie is `Secure` whenever the request is HTTPS (via `X-Forwarded-Proto`). `true` forces it |
+| `AUTH_PROXY_HEADER` | — | Sign in users from a trusted reverse-proxy header, e.g. `Remote-User` (see [security](docs/security.md)) |
+| `AUTH_PROXY_AUTOCREATE` | `false` | Create a `user` account the first time the header names someone new |
+| `AUTH_PROXY_GROUPS_HEADER` / `AUTH_PROXY_ADMIN_GROUP` | — | Groups header (e.g. `Remote-Groups`) and the group that maps to admin |
+| `AUTH_PROXY_TRUSTED_IPS` | — (required with `AUTH_PROXY_HEADER`) | Proxy IPs/CIDRs allowed to set the header. `*` is refused and leaves header auth off |
+| `OIDC_ISSUER` / `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | — | Enable "Sign in with SSO" (authorization code + PKCE) |
+| `OIDC_REDIRECT_URL` | `<origin>/api/auth/oidc/callback` | Recommended: set it explicitly (a startup warning appears when unset) |
+| `OIDC_LINK_BY_USERNAME` / `OIDC_SESSION_HOURS` | `false` / `24` | Opt-in linking of existing non-admin accounts by username (risky); lifetime of OIDC sessions |
+| `ADMIN_BACKUP_HTTP` | `false` | Enable the passphrase-encrypted `POST /api/admin/backup` download |
+| `OIDC_LABEL` / `OIDC_ADMIN_GROUP` / `OIDC_GROUPS_CLAIM` / `OIDC_AUTOCREATE` | `SSO` / — / `groups` / `false` | Button text, admin group mapping, create accounts on first sign-in |
 | `SESSION_HOURS` | `168` | How long a sign-in lasts |
 | `STUN_URL` | — | e.g. `stun:stun.l.google.com:19302`, handed to browsers |
 | `TURN_URL` / `TURN_USERNAME` / `TURN_PASSWORD` | — | A TURN server for browsers on restrictive networks |
@@ -111,6 +120,13 @@ Everything is optional.
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | Reverse proxy IP(s) whose `X-Forwarded-For` is trusted (comma-separated) |
 | `VAPID_SUBJECT` | project URL | Contact (`mailto:` or `https:`) sent to push services |
 | `LOG_LEVEL` | `INFO` | `DEBUG` also logs every Asterisk call step |
+
+## Image tags, SSO and backups
+
+Run `ghcr.io/mzac/dialdeck:latest` for tagged releases, or `:edge` to follow `main`. Users can add an
+authenticator app (TOTP) to password logins, and you can sign in through a reverse proxy header or OIDC
+([docs/security.md](docs/security.md)). Back up with `docker exec dialdeck python -m backend.cli backup --out
+/data/backup.tar.gz`. The archive contains the encryption key (so all SIP passwords): keep it safe.
 
 ## What's tested
 
@@ -143,7 +159,7 @@ Only tested against an Asterisk "PBX" so far. Real providers and FreePBX/3CX are
 
 ## Docs
 
-[Architecture](docs/architecture.md) · [Deployment, HTTPS & no-audio troubleshooting](docs/deployment.md) · [Roadmap](docs/roadmap.md) · [Development](CLAUDE.md)
+[Architecture](docs/architecture.md) · [Deployment, HTTPS & no-audio troubleshooting](docs/deployment.md) · [Security, SSO & backups](docs/security.md) · [Roadmap](docs/roadmap.md) · [Development](CLAUDE.md)
 
 ## License
 

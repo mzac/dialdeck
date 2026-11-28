@@ -1,9 +1,10 @@
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .auth import COOKIE_NAME, read_token
+from .auth import COOKIE_NAME, read_token, token_via
 from .database import get_db
 from .models import User
+from .sso import proxy_header_active, proxy_user, request_from_trusted_proxy
 
 
 async def user_from_cookie(token: str | None, db: AsyncSession) -> User | None:
@@ -20,7 +21,12 @@ async def user_from_cookie(token: str | None, db: AsyncSession) -> User | None:
 
 async def current_user_any(request: Request, db: AsyncSession = Depends(get_db)) -> User:
     """Signed-in user, even if they still have to change their password."""
-    user = await user_from_cookie(request.cookies.get(COOKIE_NAME), db)
+    if proxy_header_active(request):  # the proxy decides who this is: an old cookie must not override it
+        user = await proxy_user(request, db)
+    elif request_from_trusted_proxy(request) and token_via(request.cookies.get(COOKIE_NAME)) == "proxy":
+        user = None  # the proxy is the authority: it no longer vouches for this user, so its old session is void
+    else:
+        user = await user_from_cookie(request.cookies.get(COOKIE_NAME), db)
     if not user:
         raise HTTPException(401, "Not signed in")
     return user

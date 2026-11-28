@@ -8,6 +8,7 @@ from ..deps import require_admin
 from ..models import CallRecord, Favorite, PushSubscription, SipProfile, User
 from ..asterisk.render import endpoint_names
 from ..profiles import sync_asterisk, upstream_states
+from ..sso import delete_user_auth_data
 from ..schemas import UserCreate, UserOut, UserUpdate
 
 router = APIRouter(prefix="/api/users", tags=["users"])
@@ -83,6 +84,7 @@ async def delete_user(user_id: int, admin: User = Depends(require_admin), db: As
         raise HTTPException(404, "User not found")
     if user.id == admin.id:
         raise HTTPException(400, "You can't delete yourself")
+    await delete_user_auth_data(db, user.id)  # TOTP secrets + SSO links (ids get reused)
     await db.execute(delete(SipProfile).where(SipProfile.owner_id == user.id))
     await db.execute(delete(PushSubscription).where(PushSubscription.user_id == user.id))
     await db.execute(delete(CallRecord).where(CallRecord.owner_id == user.id))

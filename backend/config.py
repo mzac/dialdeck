@@ -27,6 +27,8 @@ STATIC_DIR = Path(os.getenv("STATIC_DIR", Path(__file__).resolve().parent.parent
 ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "admin").strip().lower() or "admin"
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")  # empty → "admin", shown on login page until changed
 
+# true forces the Secure flag; false means "auto": Secure whenever the request is HTTPS
+# (X-Forwarded-Proto from a trusted proxy counts), so it just works behind an HTTPS proxy.
 COOKIE_SECURE = _bool("COOKIE_SECURE", False)
 SESSION_HOURS = _int("SESSION_HOURS", 168)
 
@@ -49,6 +51,33 @@ TURN_PASSWORD = os.getenv("TURN_PASSWORD", "")
 
 # Contact for push services (VAPID "sub" claim): a mailto: or https: URL
 VAPID_SUBJECT = os.getenv("VAPID_SUBJECT", "https://github.com/mzac/dialdeck")
+
+# Reverse-proxy (forward-auth) sign-in: trust a username header set by Authelia, Authentik, oauth2-proxy...
+AUTH_PROXY_HEADER = os.getenv("AUTH_PROXY_HEADER", "").strip()  # e.g. Remote-User
+AUTH_PROXY_AUTOCREATE = _bool("AUTH_PROXY_AUTOCREATE", False)
+AUTH_PROXY_GROUPS_HEADER = os.getenv("AUTH_PROXY_GROUPS_HEADER", "").strip()  # e.g. Remote-Groups
+AUTH_PROXY_ADMIN_GROUP = os.getenv("AUTH_PROXY_ADMIN_GROUP", "").strip()
+# Direct peers allowed to set the header: comma-separated IPs/CIDRs. Required when AUTH_PROXY_HEADER is set, never
+# inherited from FORWARDED_ALLOW_IPS, and "*" / 0.0.0.0/0 / ::/0 are refused (header auth stays off, see sso.py).
+AUTH_PROXY_TRUSTED_IPS = os.getenv("AUTH_PROXY_TRUSTED_IPS", "").strip()
+
+# OpenID Connect login (authorization code + PKCE)
+OIDC_ISSUER = os.getenv("OIDC_ISSUER", "").strip().rstrip("/")
+OIDC_CLIENT_ID = os.getenv("OIDC_CLIENT_ID", "").strip()
+OIDC_CLIENT_SECRET = os.getenv("OIDC_CLIENT_SECRET", "").strip()
+OIDC_REDIRECT_URL = os.getenv("OIDC_REDIRECT_URL", "").strip()  # default: <request origin>/api/auth/oidc/callback
+OIDC_LABEL = os.getenv("OIDC_LABEL", "SSO").strip() or "SSO"
+OIDC_ADMIN_GROUP = os.getenv("OIDC_ADMIN_GROUP", "").strip()
+OIDC_GROUPS_CLAIM = os.getenv("OIDC_GROUPS_CLAIM", "groups").strip() or "groups"
+OIDC_AUTOCREATE = _bool("OIDC_AUTOCREATE", False)
+# Link a *pre-existing* local account to the first OIDC subject that claims its username. Off by default (account
+# takeover risk). Even when on: never admin accounts; an email fallback needs email_verified=true.
+OIDC_LINK_BY_USERNAME = _bool("OIDC_LINK_BY_USERNAME", False)
+OIDC_SESSION_HOURS = _int("OIDC_SESSION_HOURS", 24)  # lifetime of sessions created by an OIDC sign-in
+OIDC_ENABLED = bool(OIDC_ISSUER and OIDC_CLIENT_ID)
+
+# GET/POST /api/admin/backup hands out a copy of the master secret: off unless explicitly enabled (use the CLI)
+ADMIN_BACKUP_HTTP = _bool("ADMIN_BACKUP_HTTP", False)
 
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
 

@@ -1,13 +1,15 @@
 import logging
+import re
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
-from . import config, database
-from .api import auth, favorites, history, phone, profiles, push, users
+from . import backup, config, database, models_ops, sso  # noqa: F401  (models_ops registers its tables)
+from .api import admin, auth, favorites, history, phone, profiles, push, users
+from .asterisk import ami
 from .asterisk.manager import asterisk
 from .auth import hash_password
 from .models import User
@@ -37,9 +39,12 @@ async def ensure_admin() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     config.secret_key()  # fail/generate early
+    sso.validate_startup()
     if database.engine is None:
         database.init_engine()
     await database.create_all()
+    if not backup.acquire_app_lock():
+        log.warning("another DialDeck holds the data-directory lock: two instances on one /data corrupt it")
     await ensure_admin()
     await history.close_stale()
     if config.ASTERISK_ENABLED:
@@ -52,10 +57,14 @@ async def lifespan(app: FastAPI):
     yield
     if config.ASTERISK_ENABLED:
         await asterisk.stop()
+    backup.release_app_lock()
 
 
+sso.install_peer_capture()
 app = FastAPI(title="DialDeck", version=config.VERSION, lifespan=lifespan, docs_url=None, redoc_url=None)
 app.include_router(auth.router)
+app.include_router(admin.router)
+app.include_router(admin.users_router)
 app.include_router(users.router)
 app.include_router(profiles.router)
 app.include_router(profiles.admin_router)
@@ -66,9 +75,43 @@ app.include_router(favorites.router)
 app.include_router(history.router)
 
 
+CSP = "; ".join(
+    [
+        "default-src 'self'",
+        "script-src 'self'",
+        "style-src 'self' 'unsafe-inline'",  # a few inline style="" attributes (level meters)
+        "img-src 'self' data:",
+        "connect-src 'self'",  # same-origin ws/wss: the explicit origin is added per request, see below
+        "media-src 'self' blob:",
+        "worker-src 'self'",
+        "manifest-src 'self'",
+        "frame-ancestors 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+        "object-src 'none'",
+    ]
+)
+
+
+_HOST_RE = re.compile(r"^[A-Za-z0-9.\-]+(:\d{1,5})?$|^\[[0-9A-Fa-f:.]+\](:\d{1,5})?$")
+
+
+def csp_for(request) -> str:
+    """CSP3 says 'self' covers same-origin ws/wss, but older browsers (and some Safari/Firefox versions) don't
+    implement that, so name this request's own WebSocket origin explicitly instead of allowing any ws:/wss:."""
+    host = request.headers.get("host", "")
+    if not _HOST_RE.match(host):
+        return CSP
+    scheme = "wss" if request.url.scheme == "https" else "ws"
+    return CSP.replace("connect-src 'self'", f"connect-src 'self' {scheme}://{host}")
+
+
 @app.middleware("http")
 async def security_headers(request, call_next):
     resp = await call_next(request)
+    resp.headers.setdefault("Content-Security-Policy", csp_for(request))
+    if request.url.scheme == "https":  # with --proxy-headers this follows a trusted proxy's X-Forwarded-Proto
+        resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     resp.headers.setdefault("Referrer-Policy", "same-origin")
     resp.headers.setdefault("X-Frame-Options", "DENY")
@@ -79,6 +122,30 @@ async def security_headers(request, call_next):
 @app.get("/health")
 async def health():
     return {"ok": True, "version": config.VERSION}
+
+
+@app.get("/ready")
+async def ready():
+    """Readiness: SQLite answers, and Asterisk is running and answers an AMI request (unless disabled)."""
+    checks: dict[str, str] = {}
+    try:
+        async with database.SessionLocal() as db:
+            await db.execute(text("SELECT 1"))
+        checks["db"] = "ok"
+    except Exception as exc:  # noqa: BLE001
+        checks["db"] = f"error: {exc}"
+    if not config.ASTERISK_ENABLED:
+        checks["asterisk"] = "disabled"
+    elif not (asterisk.proc and asterisk.proc.returncode is None):
+        checks["asterisk"] = "error: process not running"
+    else:
+        try:
+            await ami.action(asterisk.ami_secret, "PJSIPShowContacts", "ContactList", timeout=3)
+            checks["asterisk"] = "ok"
+        except (OSError, TimeoutError, ami.AMIError) as exc:
+            checks["asterisk"] = f"error: {exc or type(exc).__name__}"
+    ok = all(v in ("ok", "disabled") for v in checks.values())
+    return JSONResponse({"ok": ok, "version": config.VERSION, "checks": checks}, status_code=200 if ok else 503)
 
 
 @app.get("/api/version")

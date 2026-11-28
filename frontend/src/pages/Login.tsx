@@ -9,13 +9,29 @@ export default function Login() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [totp, setTotp] = useState("");
+  const [needTotp, setNeedTotp] = useState(false);
   const [hint, setHint] = useState<{ username: string; password: string } | null>(null);
+  const [oidc, setOidc] = useState<{ enabled: boolean; label: string } | null>(null);
 
   useEffect(() => {
     api
-      .get<{ default_login: { username: string; password: string } | null }>("/api/auth/hint")
-      .then((r) => setHint(r.default_login))
+      .get<{
+        default_login: { username: string; password: string } | null;
+        oidc?: { enabled: boolean; label: string };
+      }>("/api/auth/hint")
+      .then((r) => {
+        setHint(r.default_login);
+        if (r.oidc?.enabled) setOidc(r.oidc);
+      })
       .catch(() => {});
+    // the OIDC callback sends failures back as /?sso_error=...
+    const params = new URLSearchParams(window.location.search);
+    const ssoError = params.get("sso_error");
+    if (ssoError) {
+      setError(ssoError);
+      window.history.replaceState(null, "", window.location.pathname);
+    }
   }, []);
 
   async function submit(e: FormEvent) {
@@ -23,9 +39,15 @@ export default function Login() {
     setBusy(true);
     setError("");
     try {
-      setUser(await api.post<User>("/api/auth/login", { username, password }));
+      setUser(await api.post<User>("/api/auth/login", { username, password, ...(needTotp ? { totp } : {}) }));
     } catch (err) {
-      setError((err as Error).message);
+      const msg = (err as Error).message;
+      if (msg === "totp_required") {
+        setNeedTotp(true);
+        setError("");
+      } else {
+        setError(msg);
+      }
     } finally {
       setBusy(false);
     }
@@ -37,6 +59,14 @@ export default function Login() {
         <div className="flex justify-center pb-2">
           <Logo big />
         </div>
+        {oidc && (
+          <>
+            <a href="/api/auth/oidc/start" className="btn-primary block w-full text-center">
+              Sign in with {oidc.label}
+            </a>
+            <p className="text-center text-xs text-muted">or use a DialDeck account</p>
+          </>
+        )}
         {hint && (
           <div className="rounded-xl border border-accent/40 bg-accent/10 p-3 text-sm">
             First run: sign in as <b>{hint.username}</b> / <b>{hint.password}</b>, then choose a new password.
@@ -81,6 +111,25 @@ export default function Login() {
             required
           />
         </div>
+        {needTotp && (
+          <div>
+            <label className="label" htmlFor="totp">
+              6-digit code from your authenticator app
+            </label>
+            <input
+              id="totp"
+              className="input"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              pattern="[0-9 ]*"
+              maxLength={7}
+              autoFocus
+              value={totp}
+              onChange={(e) => setTotp(e.target.value)}
+              required
+            />
+          </div>
+        )}
         {error && <p className="text-sm text-danger">{error}</p>}
         <button className="btn-primary w-full" disabled={busy}>
           {busy ? "Signing in…" : "Sign in"}
