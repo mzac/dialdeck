@@ -171,6 +171,14 @@ shows details.
 - Browser dot red: HTTPS/WebSocket problem, or the session expired. Reload the page.
 - PBX dot red, *Rejected*: wrong username or password.
 - PBX dot yellow, stays *Unregistered*: wrong server/port, the PBX can't be reached, or the PBX doesn't allow this host's IP.
+- **DNS limitation (SRV/NAPTR):** the Alpine image's Asterisk cannot read nameservers from `/etc/resolv.conf` (musl
+  has no glibc resolver state), so it logs *"no local system nameservers configured, resorting to system resolution"*
+  at start-up. Hostnames with an A/AAAA record resolve normally (Docker's `127.0.0.11` and Kubernetes cluster DNS
+  included), but SIP **SRV/NAPTR lookups are not supported**, and DialDeck always sends the account's port in the
+  server URI, which disables SRV anyway. Enter the **IP address**, or a **hostname with an A record**, plus the
+  port. A provider that publishes only SRV records (look up `_sip._udp.<domain>`) needs the host and port from those
+  records entered by hand. (`res_resolver_unbound` ships in Alpine's `asterisk` package, but loading it does not
+  help: PJSIP only gets nameservers from the glibc resolver state.)
 
 ## Kubernetes
 
