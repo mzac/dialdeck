@@ -2,7 +2,8 @@ import { Activity, Bell, BellOff, ChevronRight, Download, KeyRound, LogOut, Moni
 import { type FormEvent, useEffect, useState } from "react";
 import { api } from "../api";
 import { haptic, hapticsEnabled, hapticsSupported, setHapticsEnabled } from "../lib/haptics";
-import { canPickOutput, type DeviceKind, getDevice, setDevice } from "../lib/audioDevices";
+import { canPickOutput, type DeviceKind, getDevice, micConstraints, setDevice } from "../lib/audioDevices";
+import { reminderEnabled, setReminderEnabled } from "../lib/muteReminder";
 import { disablePush, enablePush, pushEnabled, pushSupport } from "../lib/push";
 import { phone, usePhone } from "../phone/engine";
 import CameraPicker from "../components/CameraPicker";
@@ -396,6 +397,85 @@ function RingtoneSection() {
   );
 }
 
+/** Device test: a live level for the chosen microphone (only outside calls; in a call the meter is on the call screen). */
+function MicTest() {
+  const inCall = usePhone((s) => !!s.call);
+  const [stream, setStream] = useState<MediaStream | null>(null);
+  const [pct, setPct] = useState(0);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    if (!stream) return;
+    let ctx: AudioContext | null = null;
+    let timer = 0;
+    try {
+      const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      ctx = new AC();
+      const an = ctx.createAnalyser();
+      an.fftSize = 512;
+      ctx.createMediaStreamSource(stream).connect(an);
+      const buf = new Float32Array(an.fftSize);
+      timer = window.setInterval(() => {
+        an.getFloatTimeDomainData(buf);
+        let sum = 0;
+        for (const v of buf) sum += v * v;
+        setPct(Math.min(100, Math.round(Math.sqrt(Math.sqrt(sum / buf.length)) * 140)));
+      }, 100);
+    } catch {
+      /* no WebAudio */
+    }
+    return () => {
+      clearInterval(timer);
+      stream.getTracks().forEach((t) => t.stop());
+      void ctx?.close().catch(() => {});
+      setPct(0);
+    };
+  }, [stream]);
+  useEffect(() => () => setStream(null), []);
+  if (inCall) return null;
+  const start = async () => {
+    setErr("");
+    try {
+      setStream(await navigator.mediaDevices.getUserMedia(micConstraints()));
+    } catch {
+      setErr("Couldn't open the microphone.");
+    }
+  };
+  return (
+    <div>
+      <div className="flex items-center gap-3">
+        <button className="btn min-h-9 bg-surface-2 px-3 text-sm" onClick={() => (stream ? setStream(null) : void start())}>
+          {stream ? "Stop test" : "Test microphone"}
+        </button>
+        <div role="meter" aria-label="Test microphone level" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} className="h-2 flex-1 overflow-hidden rounded-full bg-surface-2">
+          <div className="h-full rounded-full bg-accent transition-[width] duration-100" style={{ width: `${pct}%` }} />
+        </div>
+      </div>
+      {err && <p className="mt-1 text-sm text-danger">{err}</p>}
+    </div>
+  );
+}
+
+function MuteReminderToggle() {
+  const [on, setOn] = useState(reminderEnabled());
+  return (
+    <label className="flex items-center justify-between gap-3">
+      <span>
+        <span className="block font-medium">Muted reminder</span>
+        <span className="block text-xs text-muted">Offer to unmute when you speak while muted. Analysed on this device only.</span>
+      </span>
+      <input
+        type="checkbox"
+        aria-label="Muted reminder"
+        checked={on}
+        onChange={(e) => {
+          setOn(e.target.checked);
+          setReminderEnabled(e.target.checked);
+        }}
+      />
+    </label>
+  );
+}
+
 function AudioDevices() {
   const dnd = usePhone((s) => s.dnd);
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
@@ -466,6 +546,8 @@ function AudioDevices() {
         </p>
       )}
       {err && <p className="text-sm text-danger">{err}</p>}
+      <MicTest />
+      <MuteReminderToggle />
       <CameraPicker />
       <div className="flex items-center gap-2 border-t border-border pt-3">
         <BellOff size={18} className="text-muted" />

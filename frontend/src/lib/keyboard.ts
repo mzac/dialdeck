@@ -1,9 +1,11 @@
-// Desktop keyboard support: type digits, Enter to call/answer, Esc to hang up/decline, M to mute, paste a number.
+// Desktop keyboard support: type digits, Enter to call/answer, Esc to hang up/decline, M to mute, hold Space to talk while muted, paste a number.
 import { useEffect } from "react";
 import { phone, usePhone, cleanNumber } from "../phone/engine";
 import { keyBeep } from "../phone/tones";
 import { useApp } from "../store";
 import { canCallNow, pressCall, useDialer } from "./dialer";
+import { initAudioUx } from "./hotplug";
+import { canPtt, pttStart, pttStop, usePtt } from "./pushToTalk";
 
 const DIAL_KEYS = /^[0-9*#+]$/;
 
@@ -18,6 +20,7 @@ const typingElsewhere = (t: EventTarget | null) => {
 export function useKeyboard(enabled: boolean) {
   useEffect(() => {
     if (!enabled) return;
+    initAudioUx(); // hot-plug + OS mute sync listeners (lib/hotplug.ts)
 
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
@@ -45,6 +48,11 @@ export function useKeyboard(enabled: boolean) {
       if (call) {
         if (call.state === "ended") {
           if (e.key === "Escape") phone.dismissCall();
+          return;
+        }
+        if (e.key === " " && canPtt()) {
+          e.preventDefault(); // push-to-talk: hold Space while muted (also stops Space "clicking" a focused button)
+          if (!e.repeat) pttStart();
           return;
         }
         if (e.key === "Escape") {
@@ -76,6 +84,13 @@ export function useKeyboard(enabled: boolean) {
       }
     };
 
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key !== " ") return;
+      if (usePtt.getState().talking) e.preventDefault();
+      pttStop();
+    };
+    const onBlur = () => pttStop();
+
     const onPaste = (e: ClipboardEvent) => {
       if (useApp.getState().page !== "phone" || usePhone.getState().call) return;
       if (typingElsewhere(e.target)) return;
@@ -88,9 +103,14 @@ export function useKeyboard(enabled: boolean) {
     };
 
     window.addEventListener("keydown", onKey);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
     window.addEventListener("paste", onPaste);
     return () => {
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+      pttStop();
       window.removeEventListener("paste", onPaste);
     };
   }, [enabled]);
