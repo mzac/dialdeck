@@ -54,7 +54,10 @@ def _m1_baseline(conn: Connection) -> None:
     """Schema as shipped before versioning existed. Nothing to change."""
 
 
-MIGRATIONS: list[Callable[[Connection], None]] = [_m1_baseline]
+from .settings import m_a1_app_settings  # noqa: E402
+from .video import m_a2_profile_video  # noqa: E402
+
+MIGRATIONS: list[Callable[[Connection], None]] = [_m1_baseline, m_a1_app_settings, m_a2_profile_video]
 
 _VERSION_DDL = (
     "CREATE TABLE IF NOT EXISTS schema_version (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL)"

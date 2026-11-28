@@ -147,6 +147,8 @@ def video_checks(browser, alice, bob, h) -> None:
         check("video call to an audio-only target stays an audio call (no blank box)", s.get("bytesReceived", 0) > 5000 and ok_pic, f"audio recv={s.get('bytesReceived')}B video={s.get('video')} remote_el={remote.count()}")
         alice.get_by_role("button", name="Hang up").click()
         expect(alice.get_by_label("Number")).to_be_visible(timeout=5000)
+        live = alice.evaluate("window.dialdeck.liveVideoTracks()")
+        check("no live camera tracks after the audio fallback call ends", live == 0, f"live={live}")
     except AssertionError as e:
         check("video call to echo test falls back to audio", False, str(e).splitlines()[0])
         if alice.get_by_role("button", name="Hang up").count():
@@ -174,6 +176,8 @@ def video_checks(browser, alice, bob, h) -> None:
         alice.get_by_role("button", name="Hang up").click()
         expect(alice.get_by_label("Number")).to_be_visible(timeout=5000)
         expect(bob.get_by_label("Number")).to_be_visible(timeout=5000)
+        live = alice.evaluate("window.dialdeck.liveVideoTracks()")
+        check("no live camera tracks after a rejected video offer", live == 0, f"live={live}")
     except AssertionError as e:
         check("audio fallback when the callee has no video", False, " | ".join(str(e).splitlines()[:3]))
         for p in (alice, bob):

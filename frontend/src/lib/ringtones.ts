@@ -84,7 +84,7 @@ export async function loadRingtones(): Promise<void> {
     builtins: builtins ?? state.builtins,
     customs: customs ?? state.customs,
     choice: prefs ? prefs.ringtone : state.choice,
-    adminDefault: admin || state.adminDefault,
+    adminDefault: client ? admin : state.adminDefault,
     loaded: true,
   });
 }

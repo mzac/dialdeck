@@ -1,6 +1,8 @@
 """Custom ringtone uploads: raw-body POST, owner-only serving, files under DATA_DIR/ringtones/<user_id>/."""
 
+import asyncio
 import json
+from collections import defaultdict
 import logging
 import os
 import re
@@ -95,6 +97,15 @@ async def _own(rid: int, user: User, db: AsyncSession) -> UserRingtone:
     return r
 
 
+_caps: defaultdict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
+
+
+async def _check_cap(db: AsyncSession, user_id: int) -> None:
+    count = await db.scalar(select(func.count()).select_from(UserRingtone).where(UserRingtone.owner_id == user_id))
+    if (count or 0) >= MAX_PER_USER:
+        raise HTTPException(409, f"At most {MAX_PER_USER} custom ringtones. Delete one first")
+
+
 @router.get("", response_model=list[RingtoneOut])
 async def list_ringtones(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     rows = await db.scalars(select(UserRingtone).where(UserRingtone.owner_id == user.id).order_by(UserRingtone.id))
@@ -109,9 +120,7 @@ async def upload(
     kind = DECLARED.get(declared)
     if not kind:
         raise HTTPException(415, "Use an MP3, M4A, WAV or OGG file")
-    count = await db.scalar(select(func.count()).select_from(UserRingtone).where(UserRingtone.owner_id == user.id))
-    if (count or 0) >= MAX_PER_USER:
-        raise HTTPException(409, f"At most {MAX_PER_USER} custom ringtones. Delete one first")
+    await _check_cap(db, user.id)
     try:
         declared_len = int(request.headers.get("content-length", "0"))
     except ValueError:
@@ -129,16 +138,22 @@ async def upload(
         raise HTTPException(400, "The file isn't really that type of audio")
     stored = f"{uuid.uuid4().hex}.{kind}"
     d = user_dir(user.id)
-    d.mkdir(parents=True, exist_ok=True, mode=0o700)
-    fd = os.open(d / stored, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "wb") as f:
-        f.write(buf)
-    row = UserRingtone(
-        owner_id=user.id, label=clean_label(label), stored_name=stored, mime=KIND_MIME[kind], size=len(buf)
-    )
-    db.add(row)
-    await db.commit()
-    await db.refresh(row)
+    async with _caps[user.id]:  # the cap is re-checked under a per-user lock: parallel uploads can't exceed it
+        await _check_cap(db, user.id)
+        d.mkdir(parents=True, exist_ok=True, mode=0o700)
+        fd = os.open(d / stored, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as f:
+            f.write(buf)
+        row = UserRingtone(
+            owner_id=user.id, label=clean_label(label), stored_name=stored, mime=KIND_MIME[kind], size=len(buf)
+        )
+        db.add(row)
+        try:
+            await db.commit()
+        except BaseException:
+            (d / stored).unlink(missing_ok=True)
+            raise
+        await db.refresh(row)
     return _out(row)
 
 

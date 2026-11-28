@@ -1,3 +1,5 @@
+import shutil
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -7,6 +9,8 @@ from ..database import get_db
 from ..deps import require_admin
 from ..models import CallRecord, Favorite, PushSubscription, SipProfile, User
 from ..models_ops import UserTotp
+from ..models_prefs import UserPrefs, UserRingtone
+from . import ringtones
 from ..asterisk.render import endpoint_names
 from ..profiles import sync_asterisk, upstream_states
 from ..sso import delete_user_auth_data
@@ -92,6 +96,9 @@ async def delete_user(user_id: int, admin: User = Depends(require_admin), db: As
     await db.execute(delete(PushSubscription).where(PushSubscription.user_id == user.id))
     await db.execute(delete(CallRecord).where(CallRecord.owner_id == user.id))
     await db.execute(delete(Favorite).where(Favorite.owner_id == user.id))
+    await db.execute(delete(UserRingtone).where(UserRingtone.owner_id == user.id))
+    await db.execute(delete(UserPrefs).where(UserPrefs.user_id == user.id))
     await db.delete(user)
     await db.commit()
+    shutil.rmtree(ringtones.user_dir(user_id), ignore_errors=True)
     await sync_asterisk(db)

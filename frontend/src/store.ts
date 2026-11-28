@@ -3,8 +3,8 @@ import { create } from "zustand";
 import { onAuthLost } from "./lib/events";
 import { api, type Favorite, type Profile, type Status, type User } from "./api";
 
-export type Page = "phone" | "recents" | "profiles" | "more" | "users" | "status" | "diag";
-const PAGES: Page[] = ["phone", "recents", "profiles", "more", "users", "status", "diag"];
+export type Page = "phone" | "recents" | "profiles" | "more" | "users" | "status" | "diag" | "settings";
+const PAGES: Page[] = ["phone", "recents", "profiles", "more", "users", "status", "diag", "settings"];
 
 /** The page in the URL hash (#recents …), so reloads and the back button keep your place. */
 export function pageFromHash(): Page {

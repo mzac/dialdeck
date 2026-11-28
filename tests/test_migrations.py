@@ -57,14 +57,14 @@ async def test_old_db_is_upgraded_backed_up_and_idempotent(tmp_path, monkeypatch
     c = sqlite3.connect(path)
     assert c.execute("SELECT username, nickname FROM users").fetchall() == [("alice", "none")]
     c.close()
-    assert _version(path) == 2
+    assert _version(path) == len(migrations.MIGRATIONS)
     bak = tmp_path / "old.db.bak-v0"
     assert bak.exists() and "nickname" not in _cols(bak, "users")
     assert (bak.stat().st_mode & 0o777) == 0o600
 
     bak.unlink()
     await _run(path)  # second run: no-op, no new backup
-    assert _version(path) == 2
+    assert _version(path) == len(migrations.MIGRATIONS)
     assert not bak.exists()
 
 

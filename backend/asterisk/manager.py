@@ -10,6 +10,7 @@ import os
 import secrets
 import shutil
 import socket
+import time
 from urllib.parse import unquote
 from pathlib import Path
 
@@ -71,6 +72,7 @@ class AsteriskManager:
         self._task: asyncio.Task | None = None
         self._lock = asyncio.Lock()  # serialise config writes + reloads
         self._stopping = False
+        self._restart_requested_run = False
         self._restart_requested = False
         self.last_error: str = ""
         self.on_incoming_offline = None  # async (profile_id, caller_num, caller_name, uid) -> None
@@ -222,6 +224,7 @@ class AsteriskManager:
         backoff = 1
         while not self._stopping:
             log.info("starting Asterisk")
+            self._restart_requested_run = self._restart_requested
             if self._restart_requested:  # started with the files apply_runtime() wrote: nothing is pending any more
                 self._restart_requested = False
                 settings.clear_pending()
@@ -229,6 +232,8 @@ class AsteriskManager:
                 "asterisk", "-f", "-n", "-C", str(self.conf_file),
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
             )  # fmt: skip
+            started = time.monotonic()
+            requested = self._restart_requested_run
             assert self.proc.stdout
             async for line in self.proc.stdout:
                 text = line.decode(errors="replace").rstrip()
@@ -237,6 +242,8 @@ class AsteriskManager:
             code = await self.proc.wait()
             if self._stopping:
                 break
+            if requested or time.monotonic() - started > 60:
+                backoff = 1  # a healthy run or a deliberate restart: don't keep the penalty of an old crash loop
             log.error("Asterisk exited with code %s; restarting in %ss", code, backoff)
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, 30)
@@ -266,7 +273,12 @@ class AsteriskManager:
             "asterisk", "-C", str(self.conf_file), "-rx", command,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
         )  # fmt: skip
-        out, _ = await asyncio.wait_for(proc.communicate(), timeout)
+        try:
+            out, _ = await asyncio.wait_for(proc.communicate(), timeout)
+        except TimeoutError:
+            proc.kill()  # never leave a hung `asterisk -rx` behind
+            await proc.wait()
+            raise
         if proc.returncode != 0:
             raise RuntimeError(out.decode(errors="replace").strip() or f"asterisk -rx exited {proc.returncode}")
         return out.decode(errors="replace")
@@ -342,7 +354,10 @@ class AsteriskManager:
                 return "restarting"
             self._restart_requested = True
             if when_idle:
-                await self.cli("core stop when convenient")
+                try:
+                    await self.cli("core stop when convenient", timeout=3)
+                except TimeoutError:  # the command blocks while calls are up; the shutdown stays armed in Asterisk
+                    return "restart_pending"
                 return "restart_pending" if await self.active_calls() else "restarting"
             try:  # unregister first, so a PBX with a contact limit does not refuse the next registration
                 await self.cli("pjsip send unregister *all", timeout=3)
@@ -351,6 +366,13 @@ class AsteriskManager:
                 pass
             await self.cli("core stop now")
             return "restarting"
+
+    async def cancel_restart(self) -> None:
+        """Disarm a pending "restart when calls end" (core abort shutdown). The settings stay pending."""
+        async with self._lock:
+            self._restart_requested = False
+            if self.proc and self.proc.returncode is None:
+                await self.cli("core abort shutdown", timeout=5)
 
     # ---- status --------------------------------------------------------------------
 

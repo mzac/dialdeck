@@ -284,8 +284,8 @@ def _restore_plain(archive: Path | str, data: Path) -> dict:
                         raise ValueError(f"backup is missing {member.name}")
                     if member.name in rt_names:
                         dest = rt_stage / member.name
-                        dest.parent.mkdir(parents=True, exist_ok=True)
-                        with open(dest, "wb") as out:
+                        dest.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+                        with os.fdopen(os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as out:
                             while chunk := f.read(1 << 20):
                                 out.write(chunk)
                         os.chmod(dest, 0o600)

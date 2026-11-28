@@ -17,6 +17,8 @@ const Profiles = lazy(() => import("./pages/Profiles"));
 const Diagnostics = lazy(() => import("./pages/Diagnostics"));
 const StatusPage = lazy(() => import("./pages/Status"));
 const Users = lazy(() => import("./pages/Users"));
+const AdminSettings = lazy(() => import("./pages/AdminSettings"));
+import { loadRingtones } from "./lib/ringtones";
 import { takeDialParam } from "./lib/dialParam";
 import { useApp } from "./store";
 
@@ -56,6 +58,7 @@ export default function App() {
     void loadProfiles();
     void loadFavorites();
     void loadStatus();
+    void loadRingtones();
     const t = window.setInterval(loadStatus, 10000);
     return () => clearInterval(t);
   }, [ready, loadProfiles, loadStatus, loadFavorites]);
@@ -128,6 +131,7 @@ export default function App() {
       {page === "profiles" && <Profiles />}
       {page === "more" && <More />}
       {page === "users" && (user.role === "admin" ? <Users /> : <PhonePage />)}
+      {page === "settings" && (user.role === "admin" ? <AdminSettings /> : <PhonePage />)}
       {page === "status" && <StatusPage />}
       {page === "diag" && <Diagnostics />}
       </Suspense>

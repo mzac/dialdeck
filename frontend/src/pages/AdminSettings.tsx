@@ -203,6 +203,7 @@ export default function AdminSettings() {
   const [pw, setPw] = useState("");
   const [totp, setTotp] = useState("");
   const [needTotp, setNeedTotp] = useState(false);
+  const [waiting, setWaiting] = useState(false); // restart armed, waiting for the last call to end
   const groupRefs = useRef<Record<string, HTMLElement | null>>({});
 
   const load = useCallback(async () => {
@@ -232,8 +233,17 @@ export default function AdminSettings() {
   // Poll while a restart is pending so the call count stays fresh.
   useEffect(() => {
     if (!data || data.pending === "none") return;
-    const t = window.setInterval(() => void load(), 5000);
-    return () => clearInterval(t);
+    // Back off 5 s -> 30 s and give up after ~10 minutes of "pending".
+    const t0 = Date.now();
+    let timer = 0;
+    const tick = () => {
+      const age = Date.now() - t0;
+      if (age > 600_000) return;
+      void load();
+      timer = window.setTimeout(tick, age < 60_000 ? 5000 : 30_000);
+    };
+    timer = window.setTimeout(tick, 5000);
+    return () => clearTimeout(timer);
   }, [data?.pending]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (fail && !data) return <div className="mx-auto max-w-2xl p-4 text-danger">{fail}</div>;
@@ -313,6 +323,7 @@ export default function AdminSettings() {
     try {
       const body = await settingsApi.apply(mode);
       setData(body);
+      setWaiting(body.result === "restart_pending");
       setMsg(
         body.result === "restart_pending"
           ? "Restart pending: the phone server restarts as soon as the last call ends."
@@ -320,6 +331,19 @@ export default function AdminSettings() {
             ? "Media settings reloaded. New calls use them."
             : "Applied.",
       );
+    } catch (e) {
+      setFail((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function cancelRestart() {
+    setBusy(true);
+    try {
+      setData(await settingsApi.cancelRestart());
+      setWaiting(false);
+      setMsg("Pending restart cancelled.");
     } catch (e) {
       setFail((e as Error).message);
     } finally {
@@ -354,6 +378,14 @@ export default function AdminSettings() {
               : "Reload the media settings. Running calls are not affected; new calls use the new values."}{" "}
             {data.active_calls} active call{data.active_calls === 1 ? "" : "s"}.
           </p>
+          {waiting && (
+            <p className="text-sm font-medium" role="status">
+              Restart pending until calls end.{" "}
+              <button className="btn-ghost text-sm" disabled={busy} aria-label="Cancel pending restart" onClick={() => void cancelRestart()}>
+                Cancel
+              </button>
+            </p>
+          )}
           {!frozen && (
             <div className="flex flex-wrap gap-2">
               {restart ? (
@@ -422,7 +454,7 @@ export default function AdminSettings() {
 
       <EnvOnlyList items={data.env_only} />
 
-      <div className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-surface pb-safe">
+      <div className="fixed inset-x-0 bottom-16 z-20 border-t border-border bg-surface md:bottom-0">
         <div className="mx-auto flex max-w-2xl items-center gap-3 p-3">
           <div className="min-w-0 flex-1 text-sm" role="status">
             {fail ? <span className="text-danger">{fail}</span> : msg ? <span className="text-ok">{msg}</span> : <span className="text-muted">{dirtyKeys.length ? `${dirtyKeys.length} unsaved change${dirtyKeys.length === 1 ? "" : "s"}` : "No changes"}</span>}

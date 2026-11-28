@@ -116,6 +116,16 @@ async def apply_asterisk(body: ApplyIn, _: User = Depends(require_admin)):
     return await _body({"result": result})
 
 
+@router.post("/asterisk/cancel")
+async def cancel_asterisk_restart(_: User = Depends(require_admin)):
+    """Cancel a restart that is waiting for the last call to end."""
+    try:
+        await asterisk.cancel_restart()
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(502, "Could not cancel the pending restart") from exc
+    return await _body({"result": "cancelled"})
+
+
 @client_router.get("/client")
 async def client_settings(_: User = Depends(current_user)):
     """Defaults every signed-in user's browser needs (ringtone picker, ringback region)."""

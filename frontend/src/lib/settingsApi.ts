@@ -48,8 +48,8 @@ export class SettingsError extends Error {
   }
 }
 
-async function call<T>(method: string, body?: unknown): Promise<T> {
-  const path = method === "POST" ? "/api/admin/settings/asterisk" : "/api/admin/settings";
+async function call<T>(method: string, body?: unknown, sub = ""): Promise<T> {
+  const path = method === "POST" ? `/api/admin/settings${sub || "/asterisk"}` : "/api/admin/settings";
   const res = await fetch(path, {
     method,
     credentials: "same-origin",
@@ -69,6 +69,7 @@ export const settingsApi = {
   save: (values: Record<string, SettingValue>, password?: string, totp?: string) =>
     call<SettingsBody>("PUT", { values, password: password || undefined, totp: totp || undefined }),
   apply: (mode: "now" | "when_idle") => call<SettingsBody>("POST", { mode }),
+  cancelRestart: () => call<SettingsBody>("POST", undefined, "/asterisk/cancel"),
 };
 
 /** Where a setup check's fix is a setting: check id → settings group (used by the Status page links). */

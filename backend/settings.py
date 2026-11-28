@@ -97,9 +97,14 @@ def _oidc_issuer(v: str) -> str:
 
 
 def _ringtone(v: str) -> str:
+    """DEFAULT_RINGTONE: empty, or builtin:<id> with a known built-in id."""
+    from .api.ringtones import builtin_ids
+
     v = v.strip()
-    if len(v) > 64 or not all(c.isalnum() or c in "_.-" for c in v):
-        raise ValueError("letters, digits, _ . - only")
+    if not v:
+        return ""
+    if not v.startswith("builtin:") or v[len("builtin:") :] not in builtin_ids():
+        raise ValueError("pick one of the built-in ringtones (builtin:<id>)")
     return v
 
 
@@ -151,18 +156,18 @@ SPECS: dict[str, Spec] = {
            "Off = automatic (Secure whenever the request is HTTPS). Turn on to force it; sign-in then needs HTTPS."),
         _S("OIDC_ISSUER", "str", "", "oidc", "Issuer URL",
            "The OpenID Connect provider (Authentik, Keycloak, Google...). SSO turns on when issuer and client ID "
-           "are both set.", validate=_oidc_issuer, placeholder="https://auth.example.com/application/o/dialdeck/"),
+           "are both set.", validate=_oidc_issuer, placeholder="https://auth.example.com/application/o/dialdeck/", sensitive=True),
         _S("OIDC_CLIENT_ID", "str", "", "oidc", "Client ID", "The client ID registered at your provider.",
-           validate=_label256),
+           validate=_label256, sensitive=True),
         _S("OIDC_CLIENT_SECRET", "secret", "", "oidc", "Client secret",
-           "Leave empty for public (PKCE-only) clients. Stored encrypted and never shown again.", validate=_secret),
+           "Leave empty for public (PKCE-only) clients. Stored encrypted and never shown again.", validate=_secret, sensitive=True),
         _S("OIDC_REDIRECT_URL", "str", "", "oidc", "Redirect URL",
            "Register this at your provider. Empty = derived from the request, which is fragile behind a proxy.",
-           validate=schemas.validate_http_url, placeholder="https://phone.example.com/api/auth/oidc/callback"),
+           validate=schemas.validate_http_url, placeholder="https://phone.example.com/api/auth/oidc/callback", sensitive=True),
         _S("OIDC_LABEL", "str", "SSO", "oidc", "Button label", 'Text on the sign-in button, e.g. "Authentik".',
            validate=schemas.validate_label),
         _S("OIDC_GROUPS_CLAIM", "str", "groups", "oidc", "Groups claim",
-           "Name of the token claim that lists a user's groups.", validate=schemas.validate_label),
+           "Name of the token claim that lists a user's groups.", validate=schemas.validate_label, sensitive=True),
         _S("OIDC_AUTOCREATE", "bool", False, "oidc", "Create accounts on first sign-in",
            "Automatically create a DialDeck user the first time someone signs in through SSO."),
         _S("OIDC_SESSION_HOURS", "int", 24, "oidc", "SSO session length (hours)",
@@ -244,7 +249,10 @@ def _parse_env(spec: Spec, raw: str) -> Any:
         if spec.type == "enum":
             v = raw.upper() if spec.key == "LOG_LEVEL" else raw.lower()
             return v if v in spec.options else spec.default
-        return raw.rstrip("/") if spec.key == "OIDC_ISSUER" else raw
+        v = raw.rstrip("/") if spec.key == "OIDC_ISSUER" else raw
+        if spec.validate and spec.type in ("str", "secret"):
+            v = spec.validate(v)
+        return v
     except ValueError:
         log.warning("%s in the environment is not a valid %s; using the default", spec.env_name, spec.type)
         return spec.default
@@ -296,9 +304,12 @@ async def load(db: AsyncSession) -> None:
             continue
         try:
             v = json.loads(row.value_json)
-            _cache[row.key] = crypto.decrypt(v) if spec.type == "secret" else v
+            v = crypto.decrypt(v) if spec.type == "secret" else v
+            if spec.validate and spec.type != "secret" and v is not None:
+                v = spec.validate(v)
+            _cache[row.key] = v
         except Exception:  # noqa: BLE001
-            log.warning("ignoring unreadable stored value for %s (SECRET_KEY changed?)", row.key)
+            log.warning("ignoring unreadable or invalid stored value for %s (SECRET_KEY changed?)", row.key)
     apply_live(set(SPECS))
 
 

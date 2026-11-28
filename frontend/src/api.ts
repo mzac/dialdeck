@@ -88,6 +88,7 @@ export type WebRtcSession = {
   domain: string;
   display_name: string;
   ice_servers: RTCIceServer[];
+  video?: boolean;
 };
 
 export type Favorite = { id: number; name: string; number: string };

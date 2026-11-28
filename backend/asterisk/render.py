@@ -337,11 +337,11 @@ def render_base(rt: Runtime) -> dict[str, str]:
 
     rtp = files["rtp.conf"].replace("@RTP_START@", str(rt.rtp_start)).replace("@RTP_END@", str(rt.rtp_end))
     if rt.stun_host:
-        rtp = rtp.replace(";@STUN@", f"stunaddr={rt.stun_host}")
+        rtp = rtp.replace(";@STUN@", f"stunaddr={esc(rt.stun_host)}")
     if rt.external_ip:
         # Advertise the external IP to browsers in ICE, but keep the real one for LAN/same-host clients.
         rtp += "\n[ice_host_candidates]\n" + "".join(
-            f"{ip} => {rt.external_ip},include_local_address\n" for ip in rt.local_ips
+            f"{esc(ip)} => {esc(rt.external_ip)},include_local_address\n" for ip in rt.local_ips
         )
     files["rtp.conf"] = rtp
 
@@ -351,10 +351,10 @@ def render_base(rt: Runtime) -> dict[str, str]:
         # (published RTP range + SIP_PORT), not the container's internal IP, which the PBX can't
         # reach. Peers on the container network (local_net) stay direct.
         nat = (
-            f"external_media_address = {rt.external_ip}\n"
-            f"external_signaling_address = {rt.external_ip}\n"
+            f"external_media_address = {esc(rt.external_ip)}\n"
+            f"external_signaling_address = {esc(rt.external_ip)}\n"
             f"external_signaling_port = {rt.sip_port}\n"
-        ) + "".join(f"local_net = {net}\n" for net in ("127.0.0.0/8", *rt.local_nets))
+        ) + "".join(f"local_net = {esc(net)}\n" for net in ("127.0.0.0/8", *rt.local_nets))
         pjsip = pjsip.replace(";@NAT@\n", nat)
     files["pjsip.conf"] = pjsip.replace(";@NAT@\n", "")
     return files

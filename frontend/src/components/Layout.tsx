@@ -49,7 +49,7 @@ export default function Layout({ children }: { children: ReactNode }) {
     document.title = missed > 0 ? `(${missed}) DialDeck` : "DialDeck";
   }, [missed]);
 
-  const current = page === "users" || page === "status" ? "more" : page === "diag" ? "phone" : page;
+  const current = page === "users" || page === "status" || page === "settings" ? "more" : page === "diag" ? "phone" : page;
 
   return (
     <div className="flex h-full flex-col">

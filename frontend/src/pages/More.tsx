@@ -1,9 +1,10 @@
-import { Activity, Bell, BellOff, ChevronRight, Download, KeyRound, LogOut, Monitor, Moon, Play, ShieldCheck, Sun, Users as UsersIcon } from "lucide-react";
+import { Activity, Bell, BellOff, ChevronRight, Download, KeyRound, LogOut, Monitor, Moon, Play, ShieldCheck, Sun, Settings as SettingsIcon, Users as UsersIcon } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { api } from "../api";
 import { canPickOutput, type DeviceKind, getDevice, setDevice } from "../lib/audioDevices";
 import { disablePush, enablePush, pushEnabled, pushSupport } from "../lib/push";
 import { phone, usePhone } from "../phone/engine";
+import CameraPicker from "../components/CameraPicker";
 import RingtonePicker from "../components/RingtonePicker";
 import { chooseRingtone, saveRegion, useRingtones } from "../lib/ringtones";
 import { getRegion, getRingVolume, previewRingback, REGIONS, type Region, setRingVolume } from "../phone/tones";
@@ -41,6 +42,7 @@ export default function More() {
         {pwDone && <p className="px-4 py-2 text-sm text-ok">Password changed.</p>}
         <Row icon={Activity} label="Connection status" onClick={() => setPage("status")} />
         {user?.role === "admin" && <Row icon={UsersIcon} label="Users" onClick={() => setPage("users")} />}
+        {user?.role === "admin" && <Row icon={SettingsIcon} label="Server settings" onClick={() => setPage("settings")} />}
       </section>
 
       <AccountSecurity />
@@ -461,6 +463,7 @@ function AudioDevices() {
         </p>
       )}
       {err && <p className="text-sm text-danger">{err}</p>}
+      <CameraPicker />
       <div className="flex items-center gap-2 border-t border-border pt-3">
         <BellOff size={18} className="text-muted" />
         <span className="flex-1">

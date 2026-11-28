@@ -69,7 +69,10 @@ async def test_oidc_enabled_is_computed(sa):
     assert config.OIDC_ENABLED is False
     r = await sa.put(
         "/api/admin/settings",
-        json={"values": {"OIDC_ISSUER": "https://auth.example.com/", "OIDC_CLIENT_ID": "dialdeck"}},
+        json={
+            "values": {"OIDC_ISSUER": "https://auth.example.com/", "OIDC_CLIENT_ID": "dialdeck"},
+            "password": "admin-pass-1",
+        },
     )
     assert r.status_code == 200
     assert config.OIDC_ENABLED is True and config.OIDC_ISSUER == "https://auth.example.com"
@@ -140,7 +143,7 @@ async def test_secrets_never_returned_or_logged(sa, caplog):
     ],
 )
 async def test_validation(sa, values):
-    r = await sa.put("/api/admin/settings", json={"values": values})
+    r = await sa.put("/api/admin/settings", json={"values": values, "password": "admin-pass-1"})
     assert r.status_code == 400, r.text
     assert set(r.json()["errors"]) & set(values)
     assert config.SIP_PORT == 5060 and config.EXTERNAL_IP == ""  # nothing was written
@@ -203,7 +206,10 @@ async def test_oidc_discovery_cache_cleared_on_issuer_change(sa):
     from backend import sso
 
     sso._cache["disc"] = (1.0, {"issuer": "x"})
-    r = await sa.put("/api/admin/settings", json={"values": {"OIDC_ISSUER": "https://other.example.com"}})
+    r = await sa.put(
+        "/api/admin/settings",
+        json={"values": {"OIDC_ISSUER": "https://other.example.com"}, "password": "admin-pass-1"},
+    )
     assert r.status_code == 200
     assert "disc" not in sso._cache
 
@@ -219,5 +225,69 @@ async def test_log_level_applies_now(sa):
 
 
 async def test_client_defaults_follow_settings(sa):
-    await sa.put("/api/admin/settings", json={"values": {"DEFAULT_RING_REGION": "uk", "DEFAULT_RINGTONE": "classic"}})
-    assert (await sa.get("/api/settings/client")).json() == {"default_ring_region": "uk", "default_ringtone": "classic"}
+    await sa.put(
+        "/api/admin/settings", json={"values": {"DEFAULT_RING_REGION": "uk", "DEFAULT_RINGTONE": "builtin:classic"}}
+    )
+    assert (await sa.get("/api/settings/client")).json() == {
+        "default_ring_region": "uk",
+        "default_ringtone": "builtin:classic",
+    }
+
+
+async def test_oidc_idp_settings_are_sensitive(sa):
+    for key, val in {
+        "OIDC_ISSUER": "https://x.example.com",
+        "OIDC_CLIENT_ID": "id",
+        "OIDC_CLIENT_SECRET": "s3cret-value",
+        "OIDC_REDIRECT_URL": "https://x.example.com/cb",
+        "OIDC_GROUPS_CLAIM": "roles",
+    }.items():
+        assert settings.SPECS[key].sensitive, key
+        r = await sa.put("/api/admin/settings", json={"values": {key: val}})
+        assert r.status_code == 401 and r.json()["detail"] == "password_required", key
+
+
+async def test_default_ringtone_must_be_a_builtin(sa):
+    for bad in ("classic", "builtin:nope", "custom:1", "../x"):
+        r = await sa.put("/api/admin/settings", json={"values": {"DEFAULT_RINGTONE": bad}})
+        assert r.status_code == 400 and "DEFAULT_RINGTONE" in r.json()["errors"], bad
+    r = await sa.put("/api/admin/settings", json={"values": {"DEFAULT_RINGTONE": "builtin:marimba"}})
+    assert r.status_code == 200
+
+
+async def test_load_drops_invalid_db_rows_and_env_is_validated(sa, monkeypatch):
+    from backend.models_settings import AppSetting
+
+    async with database.SessionLocal() as db:
+        db.add(AppSetting(key="EXTERNAL_IP", value_json='"1.2.3.4\\nfoo"'))
+        db.add(AppSetting(key="STUN_URL", value_json='"stun:ok.example.com:3478"'))
+        await db.commit()
+        await settings.load(db)
+    assert settings.get("EXTERNAL_IP") == ""
+    assert settings.get("STUN_URL") == "stun:ok.example.com:3478"
+    monkeypatch.setenv("EXTERNAL_IP", "not-an-ip")
+    assert settings.get("EXTERNAL_IP") == ""
+
+
+async def test_pending_restart_when_cli_blocks(monkeypatch, tmp_path):
+    from backend.asterisk.manager import AsteriskManager
+
+    m = AsteriskManager()
+    calls = []
+
+    async def cli(cmd, timeout=10):
+        calls.append(cmd)
+        if cmd == "core stop when convenient":
+            raise TimeoutError
+        return ""
+
+    class P:
+        returncode = None
+
+    monkeypatch.setattr(m, "cli", cli)
+    monkeypatch.setattr(m, "_write", lambda *a: None)
+    m.proc = P()
+    m.etc = tmp_path
+    assert await m.apply_runtime("asterisk_restart", when_idle=True) == "restart_pending"
+    await m.cancel_restart()
+    assert calls[-1] == "core abort shutdown" and m._restart_requested is False

@@ -191,6 +191,7 @@ class PhoneEngine {
   private localEnd = false; // we hung up / declined ourselves
   private noticeTimer: number | null = null;
   private retryAudio: { number: string; profileId: number } | null = null; // video INVITE refused: redial audio-only
+  private seenVideo = new Set<MediaStreamTrack>();
   private ownTracks = new Set<MediaStreamTrack>(); // cameras we opened ourselves (SIP.js won't stop these)
   private videoTimer: number | null = null;
   private wantedVideo = false; // we offered/answered with video and expect it to be negotiated
@@ -269,7 +270,7 @@ class PhoneEngine {
     }
     if (leg.stopped || this.gens.get(profileId) !== gen) return;
     const c = leg.creds;
-    usePhone.setState((st) => ({ videoByProfile: { ...st.videoByProfile, [profileId]: !!(c as { video?: boolean }).video } }));
+    usePhone.setState((st) => ({ videoByProfile: { ...st.videoByProfile, [profileId]: !!c.video } }));
     const wsUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${c.ws_path}`;
     const ua = new UserAgent({
       uri: UserAgent.makeURI(`sip:${c.username}@${c.domain}`),
@@ -448,8 +449,8 @@ class PhoneEngine {
     const leg = this.legs.get(profileId);
     if (!leg) return;
     try {
-      const c = await api.get<WebRtcSession & { video?: boolean }>(`/api/profiles/${profileId}/webrtc`);
-      if (leg.creds) (leg.creds as { video?: boolean }).video = !!c.video;
+      const c = await api.get<WebRtcSession>(`/api/profiles/${profileId}/webrtc`);
+      if (leg.creds) leg.creds.video = !!c.video;
       usePhone.setState((st) => ({ videoByProfile: { ...st.videoByProfile, [profileId]: !!c.video } }));
     } catch {
       /* keep what we had */
@@ -613,7 +614,7 @@ class PhoneEngine {
       void this.answer(); // notification/keyboard answers never switch the camera on by surprise
       return;
     }
-    startRingtone();
+    startRingtone(remote);
     if (document.visibilityState !== "visible") {
       const c = usePhone.getState().call;
       const who = c ? displayName(c.remote, c.remoteName) : "";
@@ -869,11 +870,26 @@ class PhoneEngine {
 
   /** Stop every camera track this call opened, so the camera light goes off. */
   private stopCameras() {
-    this.ownTracks.forEach((t) => t.stop());
+    const stop = (t?: MediaStreamTrack | null) => {
+      if (t && t.kind === "video") {
+        this.seenVideo.add(t);
+        t.stop();
+      }
+    };
+    this.ownTracks.forEach(stop);
     this.ownTracks.clear();
-    this.pc()
-      ?.getSenders()
-      .forEach((x) => x.track?.kind === "video" && x.track.stop());
+    const pc = this.pc();
+    // every transceiver, including stopped/rejected ones, and the stream SIP.js captured for the call
+    pc?.getTransceivers().forEach((x) => stop(x.sender.track));
+    pc?.getSenders().forEach((x) => stop(x.track));
+    const sdh = this.session?.sessionDescriptionHandler as (Web.SessionDescriptionHandler & { localMediaStream?: MediaStream }) | undefined;
+    sdh?.localMediaStream?.getVideoTracks().forEach(stop);
+  }
+
+  /** Debug/E2E: camera tracks this engine has seen that are still live (should be 0 outside a video call). */
+  liveVideoTracks(): number {
+    for (const t of [...this.seenVideo]) if (t.readyState === "ended") this.seenVideo.delete(t);
+    return this.seenVideo.size;
   }
 
   private async videoTick() {
@@ -954,6 +970,7 @@ class PhoneEngine {
       const st = await navigator.mediaDevices.getUserMedia({ video: constraints });
       const t = st.getVideoTracks()[0]!;
       this.ownTracks.add(t);
+      this.seenVideo.add(t);
       t.enabled = !usePhone.getState().call?.held;
       await vt.sender.replaceTrack(t);
       this.applyVideoParams();
@@ -1098,4 +1115,5 @@ function describe(code: number, reason: string): string {
 }
 
 export const phone = new PhoneEngine();
-(window as unknown as { dialdeck: PhoneEngine }).dialdeck = phone;
+// merge: tones.ts already registered window.dialdeck.ringtone()
+Object.assign(window as unknown as { dialdeck: PhoneEngine }, { dialdeck: Object.assign(phone, (window as unknown as { dialdeck?: object }).dialdeck ?? {}) });

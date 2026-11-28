@@ -8,8 +8,24 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select, text
 
-from . import backup, config, database, models_ops, sso  # noqa: F401  (models_ops registers its tables)
-from .api import admin, auth, dialrules, favorites, history, phone, profiles, push, system, users, voicemail
+from . import backup, config, database, models_ops, models_prefs, models_settings, sso  # noqa: F401  (register tables)
+from .api import (
+    admin,
+    auth,
+    dialrules,
+    favorites,
+    history,
+    phone,
+    prefs,
+    profiles,
+    push,
+    ringtones,
+    settings,
+    system,
+    users,
+    voicemail,
+)
+from . import settings as app_settings
 from .asterisk import ami
 from .asterisk.manager import asterisk
 from .auth import hash_password
@@ -64,10 +80,13 @@ async def _push_event(fn, ev) -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     config.secret_key()  # fail/generate early
-    sso.validate_startup()
     if database.engine is None:
         database.init_engine()
     await database.create_all()
+    async with database.SessionLocal() as db:
+        await app_settings.load(db)
+    sso.validate_startup()  # after the settings load: GUI-set header-auth/OIDC values get the checks too
+    await ringtones.sweep_orphans()
     if not backup.acquire_app_lock():
         log.warning("another DialDeck holds the data-directory lock: two instances on one /data corrupt it")
     await ensure_admin()
@@ -102,6 +121,10 @@ app.include_router(dialrules.router)
 app.include_router(dialrules.admin_router)
 app.include_router(voicemail.router)
 app.include_router(system.router)
+app.include_router(settings.router)
+app.include_router(settings.client_router)
+app.include_router(prefs.router)
+app.include_router(ringtones.router)
 
 
 CSP = "; ".join(

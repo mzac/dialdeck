@@ -147,3 +147,20 @@ def test_backup_includes_ringtones(tmp_path, monkeypatch):
     assert (data / "ringtones" / "7" / name).read_bytes() == MP3
     assert not (data / "ringtones" / "7" / "other.mp3").exists()
     assert not [p for p in data.iterdir() if p.name.startswith(".restore")]
+
+
+async def test_parallel_uploads_respect_cap(admin):
+    import asyncio
+
+    rs = await asyncio.gather(*[up(admin, MP3) for _ in range(9)])
+    assert sorted(r.status_code for r in rs).count(201) == 5
+    assert len((await admin.get("/api/ringtones")).json()) == 5
+
+
+async def test_delete_user_removes_ringtone_dir(admin, make_user):
+    bob = await make_user("bob")
+    assert (await up(bob, MP3)).status_code == 201
+    uid = next(u["id"] for u in (await admin.get("/api/users")).json() if u["username"] == "bob")
+    assert ringtones.user_dir(uid).is_dir()
+    assert (await admin.delete(f"/api/users/{uid}")).status_code == 204
+    assert not ringtones.user_dir(uid).exists()

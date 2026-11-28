@@ -334,6 +334,26 @@ def main() -> int:
         check("admin adds a SIP account for another user", True)
         alice.get_by_role("button", name="Back").click()
 
+        # ---- 4b. admin settings (A1) ---------------------------------------------------------------
+        try:
+            alice.get_by_role("button", name="More").click()
+            alice.get_by_role("button", name="Server settings").click()
+            sess = alice.get_by_label("Session length (hours)", exact=True)
+            expect(sess).to_be_visible(timeout=5000)
+            check("settings: Public / LAN IP for media is editable (not env-locked)", alice.get_by_label("Public / LAN IP for media").is_enabled())
+            sess.fill("24")
+            alice.get_by_role("button", name="Save settings").click()
+            expect(alice.get_by_text("Saved 1 change")).to_be_visible(timeout=5000)
+            alice.reload()
+            wait_ready(alice)
+            check("settings: Session length persisted after reload", alice.get_by_label("Session length (hours)", exact=True).input_value() == "24")
+            alice.get_by_label("Session length (hours)", exact=True).fill("168")
+            alice.get_by_role("button", name="Save settings").click()
+            expect(alice.get_by_text("Saved 1 change")).to_be_visible(timeout=5000)
+            alice.get_by_role("button", name="Phone").click()
+        except AssertionError as e:
+            check("admin server settings", False, str(e).splitlines()[0])
+
         # ---- 5. bob, in a separate browser, at the same time -----------------------------------------
         bob = new_page(browser)
         login(bob, "bob", "bob-temp-1")  # no forced password change by default
@@ -342,6 +362,27 @@ def main() -> int:
         # bob can't see alice's account
         r = bob.evaluate("fetch('/api/profiles/1').then(r => r.status)")
         check("bob cannot read alice's account (API)", r == 404, f"GET /api/profiles/1 → {r}")
+
+        # ---- 5b. ringtones (A3): bob picks Marimba, uploads and deletes a custom one ----------------
+        try:
+            bob.get_by_role("button", name="More").click()
+            group = bob.get_by_role("radiogroup", name="Ringtone")
+            group.get_by_role("radio", name="Marimba").check()
+            bob.reload()
+            wait_ready(bob)
+            bob.get_by_role("button", name="More").click()
+            check("ringtone: Marimba choice survives reload", bob.get_by_role("radiogroup", name="Ringtone").get_by_role("radio", name="Marimba").is_checked())
+            bob.get_by_label("Upload ringtone").set_input_files(files=[{"name": "tiny.mp3", "mimeType": "audio/mpeg", "buffer": b"ID3\x03\x00\x00\x00\x00\x00\x00" + b"\x00" * 512}])
+            dele = bob.get_by_role("button", name=re.compile("Delete ringtone"))
+            expect(dele).to_have_count(1, timeout=10000)
+            check("ringtone: custom upload listed", True)
+            dele.click()
+            expect(bob.get_by_role("button", name=re.compile("Delete ringtone"))).to_have_count(0, timeout=10000)
+            check("ringtone: custom ringtone deleted", True)
+            bob.get_by_role("radiogroup", name="Ringtone").get_by_role("radio", name="Marimba").check()  # uploading selected the custom one; deleting reset it
+            bob.get_by_role("button", name="Phone").click()
+        except AssertionError as e:
+            check("ringtones", False, str(e).splitlines()[0])
 
         # ---- 6. alice calls bob: browser → DialDeck → PBX → DialDeck → browser ---------------------------
         alice.get_by_role("button", name="Phone").click()
@@ -354,6 +395,8 @@ def main() -> int:
             shot(alice, "12-ringing")
             caller = bob.get_by_role("dialog").inner_text()
             check("bob sees incoming call with caller ID", "Alice" in caller, caller.replace("\n", " | "))
+            rt = bob.evaluate("window.dialdeck.ringtone()")
+            check("ring uses bob's chosen ringtone", rt == "builtin:marimba", str(rt))
             bob.get_by_role("button", name="Answer").click()
             sa, sb = wait_media(alice), stats(bob)
             shot(bob, "13-bob-in-call")
@@ -382,6 +425,10 @@ def main() -> int:
             check("alice → bob call", False, str(e).splitlines()[0])
             print(ast("pjsip show contacts"))
             print("bob reg:", bob.evaluate("window.dialdeck && JSON.stringify(Object.fromEntries(Object.entries({reg: document.querySelector('header')?.innerText})))"))
+
+        import e2e_video
+
+        e2e_video.video_checks(browser, alice, bob, sys.modules[__name__])
 
         # ---- 6b. same account on a second device: both ring, either can answer --------------------
         alice2 = new_page(browser)
