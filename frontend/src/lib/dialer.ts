@@ -1,6 +1,9 @@
 // Dialer state shared by the Dialer screen and the global keyboard handler.
 import { create } from "zustand";
+import { api } from "../api";
+import { splitPostDial } from "../phone/dtmf";
 import { phone, usePhone } from "../phone/engine";
+import { toast } from "./toast";
 import { useApp } from "../store";
 
 /** Like a phone's field-test code: dial this and press call to open diagnostics. */
@@ -36,8 +39,9 @@ export const setDialGate = (g: typeof dialGate) => {
   dialGate = g;
 };
 
-/** Call button: empty → bring back the last number (like iPhone); diag code → diagnostics. */
-export function pressCall() {
+/** Call button: empty → bring back the last number (like iPhone); diag code → diagnostics.
+ * `profileId`: place this one call on that line instead of the active one (#30). */
+export function pressCall(profileId?: number) {
   const { number, setNumber } = useDialer.getState();
   if (!canCallNow(number)) return;
   if (number === DIAG_CODE) {
@@ -48,9 +52,35 @@ export function pressCall() {
   } else {
     const go = () => {
       setNumber("");
-      void phone.dial(number);
+      void phone.dial(number, profileId);
     };
-    if (dialGate) void dialGate(number).then((ok) => ok && go());
+    // the emergency gate looks at the number to ring, not at the tones after it
+    const ring = splitPostDial(number).number;
+    if (dialGate) void dialGate(ring).then((ok) => ok && go());
     else go();
   }
+}
+
+type VoicemailBox = { profile_id: number; number: string };
+
+/** #27: the voicemail number saved for a line (Accounts, edit, Voicemail number); "" when none. */
+export async function voicemailNumberFor(profileId: number | null): Promise<string> {
+  if (profileId === null) return "";
+  try {
+    const all = await api.get<VoicemailBox[]>("/api/voicemail");
+    return all.find((b) => b.profile_id === profileId)?.number ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/** #27: long-press 1 on the dialer. Dials the active line's voicemail number (asks before holding a live call). */
+export async function dialVoicemail() {
+  const pid = useApp.getState().activeProfileId;
+  const n = await voicemailNumberFor(pid);
+  if (!n) {
+    toast("No voicemail number set for this line", { tone: "info" });
+    return;
+  }
+  void phone.dialConfirm(n, pid ?? undefined);
 }

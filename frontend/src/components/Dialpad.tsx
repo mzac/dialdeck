@@ -12,26 +12,46 @@ const KEYS: [string, string][] = [
   ["*", ""], ["0", "+"], ["#", ""],
 ];
 
-/** Phone-style keypad. Long-press 0 for "+". Sized to stay thumb-friendly on small phones. */
-export default function Dialpad({ onKey, dark = false }: { onKey: (k: string) => void; dark?: boolean }) {
+/**
+ * Phone-style keypad. Long-press 0 for "+" (and any key listed in `longPress`, e.g. 1 for voicemail).
+ * With `holdTone`, nothing is typed on touch-down: the key is delivered on release with how long it was held,
+ * so the in-call keypad can send a long tone (#67). Sized to stay thumb-friendly on small phones.
+ */
+export default function Dialpad({
+  onKey,
+  dark = false,
+  longPress,
+  holdTone,
+}: {
+  onKey: (k: string) => void;
+  dark?: boolean;
+  longPress?: Partial<Record<string, () => void>>;
+  holdTone?: (k: string, pressMs: number) => void;
+}) {
   const timer = useRef<number | null>(null);
   const handled = useRef(true); // true once this press has produced its key
   const pointer = useRef(false); // a pointer press is in flight: its click must not repeat the key
+  const pressedAt = useRef(0);
+  const longFor = (k: string) => longPress?.[k] ?? (k === "0" && !holdTone ? () => onKey("+") : undefined);
 
-  // Beep and register the key on touch-down, like a real phone. Only "0" waits for
-  // release, because a long press on it means "+".
+  // Beep and register the key on touch-down, like a real phone. Keys with a long-press action (and every key in
+  // hold-tone mode) wait for release, because how long they are held decides what they do.
   const down = (e: React.PointerEvent, k: string) => {
     e.preventDefault();
     pointer.current = true;
     keyBeep(k);
     haptic("tap");
-    if (k === "0") {
+    pressedAt.current = Date.now();
+    const lp = longFor(k);
+    if (holdTone || lp) {
       handled.current = false;
-      timer.current = window.setTimeout(() => {
-        handled.current = true;
-        haptic("tap");
-        onKey("+");
-      }, 500);
+      if (lp && !holdTone) {
+        timer.current = window.setTimeout(() => {
+          handled.current = true;
+          haptic("tap");
+          lp();
+        }, 500);
+      }
     } else {
       onKey(k);
     }
@@ -40,7 +60,10 @@ export default function Dialpad({ onKey, dark = false }: { onKey: (k: string) =>
     unlockAudio(); // iOS only starts audio from tap-release gestures
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
-    if (k === "0" && !handled.current) onKey("0");
+    if (!handled.current) {
+      if (holdTone) holdTone(k, Date.now() - pressedAt.current);
+      else onKey(k);
+    }
     handled.current = true;
   };
   const cancel = (k: string) => {
@@ -55,7 +78,8 @@ export default function Dialpad({ onKey, dark = false }: { onKey: (k: string) =>
     }
     keyBeep(k);
     haptic("tap");
-    onKey(k);
+    if (holdTone) holdTone(k, 0);
+    else onKey(k);
   };
 
   return (
@@ -68,6 +92,7 @@ export default function Dialpad({ onKey, dark = false }: { onKey: (k: string) =>
           onPointerDown={(e) => down(e, k)}
           onPointerUp={() => up(k)}
           onPointerCancel={() => cancel(k)}
+          onPointerLeave={() => pointer.current && cancel(k)}
           onClick={() => click(k)}
           onContextMenu={(e) => e.preventDefault()}
           className={`mx-auto flex aspect-square w-full max-w-[4.75rem] touch-manipulation flex-col items-center justify-center rounded-full transition active:scale-95 ${

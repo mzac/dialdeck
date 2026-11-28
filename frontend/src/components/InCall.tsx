@@ -9,6 +9,7 @@ import AudioUx from "./MuteReminder"; // D3: mic meter, push-to-talk chip, muted
 import VideoStage, { INCALL_ROOT_ID, VideoControls } from "./VideoStage";
 import { openAddContact, useContacts } from "../lib/contactsStore";
 import { displayName, matchContact } from "../lib/contacts";
+import { toneMs } from "../phone/dtmf";
 import { type Call, cleanNumber, phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
 import { useT } from "../lib/i18n";
@@ -62,7 +63,7 @@ export default function InCall({ call }: { call: Call }) {
   const t = useT();
   const timer = useTimer(call.startedAt);
   const [pad, setPad] = useState(false);
-  const [digits, setDigits] = useState("");
+  const digits = call.dtmfSent ?? ""; // #67: every tone sent on this call, incl. post-dial digits
   const [xfer, setXfer] = useState(false);
   const [adding, setAdding] = useState(false);
   const allCalls = usePhone((s) => s.calls);
@@ -150,17 +151,29 @@ export default function InCall({ call }: { call: Call }) {
           </button>
         )}
         {!failed && !pad && <AudioUx call={call} />}{/* D3 hook */}
-        {pad && <div className="mt-2 h-7 truncate font-mono text-xl tracking-widest">{digits}</div>}
+        {call.postDialWait && !failed && (
+          <button
+            aria-label={`Send tones ${call.postDialWait}`}
+            onClick={() => phone.confirmPostDial(call.id)}
+            className="mx-auto mt-3 block rounded-xl bg-white/15 px-4 py-2 text-sm font-semibold active:bg-white/25"
+          >
+            Send {call.postDialWait}
+          </button>
+        )}
+        {pad && (
+          <div aria-label="Sent tones" role="status" className="mt-2 h-7 truncate font-mono text-xl tracking-widest">
+            {digits}
+          </div>
+        )}
       </div>
 
       <div className={`flex flex-1 items-center justify-center py-4 transition-opacity ${call.reconnecting ? "pointer-events-none opacity-40" : ""}`} aria-busy={call.reconnecting || undefined}>
         {failed ? null : pad ? (
           <Dialpad
             dark
-            onKey={(k) => {
-              setDigits((d) => d + k);
-              phone.sendDtmf(k);
-            }}
+            // holding a key sends a long tone for as long as it is held (100-2000 ms); a tap keeps the normal length
+            holdTone={(k, ms) => phone.sendDtmf(k, ms >= 300 ? { durationMs: toneMs(ms) } : {})}
+            onKey={(k) => phone.sendDtmf(k)}
           />
         ) : (
           <div className="grid w-full max-w-[19rem] grid-cols-3 gap-6">
