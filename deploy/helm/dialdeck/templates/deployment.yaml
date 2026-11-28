@@ -44,8 +44,8 @@ spec:
         # Waits for the LoadBalancer Service to get an address and writes it to /run/dialdeck/env
         # (same app image, no extra images; talks to the API with the pod's ServiceAccount token).
         - name: discover-external-ip
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
-          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          image: {{ include "dialdeck.image" . | quote }}
+          imagePullPolicy: {{ include "dialdeck.imagePullPolicy" . }}
           command: ["python", "-c"]
           args:
             - |
@@ -82,12 +82,12 @@ spec:
       {{- end }}
       containers:
         - name: dialdeck
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
-          imagePullPolicy: {{ .Values.image.pullPolicy }}
-          {{- if $discover }}
-          # Source the discovered EXTERNAL_IP, then start the image's normal command.
-          command: ["/sbin/tini", "--", "sh", "-c", ". /run/dialdeck/env; exec \"$@\"", "dialdeck"]
-          args: {{ toJson .Values.command }}
+          image: {{ include "dialdeck.image" . | quote }}
+          imagePullPolicy: {{ include "dialdeck.imagePullPolicy" . }}
+          # The image entrypoint sources /run/dialdeck/env (written by the init container) and runs its
+          # own CMD, so the chart never repeats the start command. Only an explicit `command` overrides it.
+          {{- with .Values.command }}
+          args: {{ toJson . }}
           {{- end }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}

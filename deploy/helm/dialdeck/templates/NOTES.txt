@@ -1,4 +1,4 @@
-DialDeck {{ .Values.image.tag | default .Chart.AppVersion }} installed as "{{ include "dialdeck.fullname" . }}" in namespace {{ .Release.Namespace }}.
+DialDeck {{ include "dialdeck.image" . }} installed as "{{ include "dialdeck.fullname" . }}" in namespace {{ .Release.Namespace }}.
 
 1. Open the web UI
 {{- if .Values.ingress.enabled }}

@@ -7,7 +7,8 @@
       "properties": {
         "repository": { "type": "string", "minLength": 1 },
         "tag": { "type": "string" },
-        "pullPolicy": { "enum": ["Always", "IfNotPresent", "Never"] }
+        "digest": { "type": "string", "pattern": "^([a-z0-9]+:[a-fA-F0-9]{32,})?$" },
+        "pullPolicy": { "enum": ["", "Always", "IfNotPresent", "Never"] }
       }
     },
     "networking": {
@@ -54,6 +55,7 @@
         "create": { "type": "boolean" },
         "existingSecret": { "type": "string" },
         "secretKey": { "type": "string" },
+        "allowGeneratedKey": { "type": "boolean" },
         "adminPassword": { "type": "string" }
       }
     },
@@ -83,11 +85,24 @@
         "tls": { "type": "array" }
       }
     },
+    "httpRoute": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "annotations": { "type": "object" },
+        "parentRefs": { "type": "array", "items": { "type": "object" } },
+        "hostnames": { "type": "array", "items": { "type": "string" } },
+        "path": { "type": "string" },
+        "timeouts": { "type": "object" }
+      }
+    },
     "networkPolicy": {
       "type": "object",
       "properties": {
         "enabled": { "type": "boolean" },
         "ingressNamespace": { "type": "string" },
+        "gatewayNamespace": { "type": "string" },
+        "namespaceSelectors": { "type": "array", "items": { "type": "object" } },
         "mediaCIDRs": { "type": "array", "items": { "type": "string" } }
       }
     },

@@ -12,13 +12,22 @@ spec:
   policyTypes:
     - Ingress
   ingress:
-    # Web UI and /ws-sip from the ingress controller's namespace
+    {{- /* Web UI and /ws-sip: from the ingress controller / gateway namespaces and any extra selectors */}}
+    {{- $np := .Values.networkPolicy }}
+    {{- if or $np.ingressNamespace $np.gatewayNamespace $np.namespaceSelectors }}
     - from:
+        {{- range $ns := (list $np.ingressNamespace $np.gatewayNamespace | compact | uniq) }}
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: {{ .Values.networkPolicy.ingressNamespace | quote }}
+              kubernetes.io/metadata.name: {{ $ns | quote }}
+        {{- end }}
+        {{- range $np.namespaceSelectors }}
+        - namespaceSelector:
+            {{- toYaml . | nindent 12 }}
+        {{- end }}
       ports:
         - { port: 8000, protocol: TCP }
+    {{- end }}
     {{- with .Values.networkPolicy.mediaCIDRs }}
     # SIP and call audio (browsers and the PBX)
     - from:
