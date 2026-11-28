@@ -1,23 +1,32 @@
-import { Delete, Grid3x3, MicOff, Pause, Phone, PhoneOff, Play, Mic } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Delete, Grid3x3, Mic, MicOff, Pause, Phone, PhoneOff, Play, TriangleAlert, VolumeX } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import Dialpad from "../components/Dialpad";
 import FavoritesStrip, { FavoriteStar } from "../components/FavoritesStrip";
-import { type Call, phone, usePhone } from "../phone/engine";
+import { canCallNow, DIAG_CODE, lastDialled, pressCall, upstreamState, useDialer } from "../lib/dialer";
+import { useMicCheck } from "../lib/mic";
+import { type Call, cleanNumber, phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
+
+export { DIAG_CODE };
 
 export default function PhonePage() {
   const call = usePhone((s) => s.call);
   return call && call.state !== "incoming" ? <InCall call={call} /> : <Dialer />;
 }
 
-/** Like a phone's field-test code: dial this and press call to open diagnostics. */
-export const DIAG_CODE = "*3001#12345#*";
+function Banner({ tone = "danger", children }: { tone?: "danger" | "warn"; children: React.ReactNode }) {
+  const cls = tone === "danger" ? "bg-danger/10 text-danger" : "bg-warn/15 text-warn";
+  return <div className={`mb-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-xl px-3 py-2 text-center text-sm ${cls}`}>{children}</div>;
+}
 
 function Dialer() {
-  const { profiles, activeProfileId, setActiveProfile, setPage } = useApp();
-  const { reg, regError, recents } = usePhone();
-  const [number, setNumber] = useState("");
+  const { profiles, activeProfileId, setActiveProfile, setPage, status } = useApp();
+  const { reg, regError } = usePhone();
+  const { number, setNumber } = useDialer();
   const usable = profiles.filter((p) => p.is_enabled);
+  const mic = useMicCheck(reg === "registered");
+  const holdTimer = useRef<number | null>(null);
+  const longPressed = useRef(false);
 
   useEffect(() => {
     const pending = sessionStorage.getItem("dialdeck.dial");
@@ -25,7 +34,7 @@ function Dialer() {
       sessionStorage.removeItem("dialdeck.dial");
       setNumber(pending);
     }
-  }, []);
+  }, [setNumber]);
 
   if (usable.length === 0) {
     return (
@@ -48,22 +57,23 @@ function Dialer() {
     );
   }
 
-  const lastDialled = recents.find((r) => r.direction === "out")?.remote ?? "";
+  void status; // re-render when the PBX state changes
+  const upstream = upstreamState();
+  const canCall = canCallNow(number);
+  const lastNumber = lastDialled();
 
-  /** Call button: empty → bring back the last number (like iPhone); diag code → diagnostics. */
-  const onCall = () => {
-    if (number === DIAG_CODE) {
+  // iOS never fires contextmenu on long-press, so time the press ourselves.
+  const delDown = () => {
+    longPressed.current = false;
+    holdTimer.current = window.setTimeout(() => {
+      longPressed.current = true;
       setNumber("");
-      setPage("diag");
-      return;
-    }
-    if (!number) {
-      setNumber(lastDialled);
-      return;
-    }
-    void phone.dial(number);
+    }, 500);
   };
-  const canCall = number === DIAG_CODE || (!number ? !!lastDialled : reg === "registered");
+  const delUp = () => {
+    if (holdTimer.current) clearTimeout(holdTimer.current);
+    holdTimer.current = null;
+  };
 
   return (
     <div className="mx-auto flex h-full max-w-sm flex-col px-4 pt-3 pb-4">
@@ -84,6 +94,32 @@ function Dialer() {
 
       {regError && <p className="mb-2 rounded-xl bg-danger/10 px-3 py-2 text-center text-sm text-danger">{regError}</p>}
 
+      {(mic.status === "blocked" || mic.status === "insecure") && (
+        <Banner tone="warn">
+          <span>
+            {mic.status === "insecure"
+              ? "Needs HTTPS: the microphone only works on secure pages"
+              : "Microphone blocked: allow it in your browser settings"}
+          </span>
+          {mic.status === "blocked" && (
+            <button className="font-semibold underline" onClick={() => void mic.allow()}>
+              Allow
+            </button>
+          )}
+          {mic.error && <span className="basis-full text-xs">{mic.error}</span>}
+        </Banner>
+      )}
+
+      {reg === "registered" && upstream === "rejected" && (
+        <Banner>
+          <span>PBX refused this account's password</span>
+          <button className="font-semibold underline" onClick={() => setPage("profiles")}>
+            Edit account
+          </button>
+        </Banner>
+      )}
+      {reg === "registered" && upstream === "down" && <Banner tone="warn">Not connected to your PBX</Banner>}
+
       <FavoritesStrip />
 
       <div className="relative flex min-h-[4.5rem] flex-1 items-center justify-center">
@@ -94,7 +130,13 @@ function Dialer() {
           placeholder="Enter a number"
           value={number}
           onChange={(e) => setNumber(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && canCall && onCall()}
+          onPaste={(e) => {
+            const n = cleanNumber(e.clipboardData.getData("text"));
+            if (!n) return;
+            e.preventDefault();
+            setNumber(n);
+          }}
+          onKeyDown={(e) => e.key === "Enter" && canCall && pressCall()}
           className="w-full bg-transparent px-10 text-center text-[clamp(1.6rem,8vw,2.4rem)] font-light tracking-wide outline-none placeholder:text-muted/60 placeholder:text-xl"
         />
         {number && number !== DIAG_CODE && <FavoriteStar number={number} className="absolute right-0" />}
@@ -106,8 +148,9 @@ function Dialer() {
         <span />
         <button
           aria-label="Call"
+          title={!number && lastNumber ? `Redial ${lastNumber}` : undefined}
           disabled={!canCall}
-          onClick={onCall}
+          onClick={pressCall}
           className="mx-auto flex aspect-square w-full max-w-[4.75rem] items-center justify-center rounded-full bg-ok text-white shadow-lg transition active:scale-95 disabled:opacity-40"
         >
           <Phone size={30} fill="currentColor" />
@@ -115,12 +158,16 @@ function Dialer() {
         {number && (
           <button
             aria-label="Delete"
-            onClick={() => setNumber((n) => n.slice(0, -1))}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              setNumber("");
+            onPointerDown={delDown}
+            onPointerUp={delUp}
+            onPointerCancel={delUp}
+            onPointerLeave={delUp}
+            onClick={() => {
+              if (longPressed.current) longPressed.current = false;
+              else setNumber((n) => n.slice(0, -1));
             }}
-            className="mx-auto p-3 text-muted active:text-text"
+            onContextMenu={(e) => e.preventDefault()}
+            className="mx-auto touch-manipulation p-3 text-muted select-none active:text-text"
           >
             <Delete size={26} />
           </button>
@@ -144,10 +191,44 @@ function useTimer(startedAt: number | null) {
   return `${h ? h + ":" : ""}${mm}:${String(s % 60).padStart(2, "0")}`;
 }
 
+/** Poll media stats while a call is active: a quality dot, and a hint when no audio arrives. */
+function useCallQuality(call: Call) {
+  const [q, setQ] = useState<{ quality: "good" | "fair" | "poor" | null; noAudio: boolean }>({ quality: null, noAudio: false });
+  const active = call.state === "active";
+  const startedAt = call.startedAt;
+  const held = call.held;
+  useEffect(() => {
+    if (!active) {
+      setQ({ quality: null, noAudio: false });
+      return;
+    }
+    let alive = true;
+    const poll = async () => {
+      const s = await phone.stats().catch(() => null);
+      if (!alive || !s) return;
+      const total = s.packetsReceived + s.packetsLost;
+      const loss = total > 0 ? (s.packetsLost / total) * 100 : 0;
+      const quality = loss < 2 && s.jitterMs < 30 ? "good" : loss < 5 && s.jitterMs < 60 ? "fair" : "poor";
+      const noAudio = !held && s.bytesReceived === 0 && Date.now() - (startedAt ?? Date.now()) >= 5000;
+      setQ({ quality: total > 0 ? quality : null, noAudio });
+    };
+    const t = window.setInterval(() => void poll(), 2000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [active, startedAt, held]);
+  return q;
+}
+
 function InCall({ call }: { call: Call }) {
   const timer = useTimer(call.startedAt);
   const [pad, setPad] = useState(false);
   const [digits, setDigits] = useState("");
+  const setPage = useApp((s) => s.setPage);
+  const multi = useApp((s) => s.profiles.filter((p) => p.is_enabled).length > 1);
+  const { quality, noAudio } = useCallQuality(call);
+  const failed = call.state === "ended" && !!call.endReason;
 
   const status =
     call.state === "ended"
@@ -159,18 +240,43 @@ function InCall({ call }: { call: Call }) {
           : call.held
             ? `On hold · ${timer}`
             : timer;
+  const dot = quality === "good" ? "bg-green-400" : quality === "fair" ? "bg-yellow-400" : "bg-red-400";
 
   return (
     <div className="flex h-full flex-col bg-gradient-to-b from-slate-800 to-slate-950 px-6 pt-8 pb-6 text-white">
       <div className="text-center">
         <div className="truncate text-3xl font-light">{call.remoteName || call.remote}</div>
         {call.remoteName && <div className="mt-1 text-white/60">{call.remote}</div>}
-        <div className={`mt-2 tabular-nums ${call.state === "ended" && call.endReason ? "text-red-300" : "text-white/70"}`}>{status}</div>
+        {multi && call.line && (
+          <div className="mt-1 text-sm text-white/50">
+            {call.direction === "in" ? "to" : "via"} {call.line}
+          </div>
+        )}
+        <div className={`mt-2 flex items-center justify-center gap-2 tabular-nums ${failed ? "text-red-300" : "text-white/70"}`}>
+          {failed && <TriangleAlert size={16} />}
+          <span>{status}</span>
+          {quality && (
+            <span
+              role="img"
+              aria-label={`Call quality: ${quality}`}
+              title={`Call quality: ${quality}`}
+              className={`h-2.5 w-2.5 rounded-full ${dot}`}
+            />
+          )}
+        </div>
+        {noAudio && (
+          <button
+            onClick={() => setPage("diag")}
+            className="mx-auto mt-3 flex items-center gap-2 rounded-xl bg-amber-400/20 px-3 py-2 text-sm text-amber-200"
+          >
+            <VolumeX size={16} /> No audio from the other side. Tap for diagnostics
+          </button>
+        )}
         {pad && <div className="mt-2 h-7 truncate font-mono text-xl tracking-widest">{digits}</div>}
       </div>
 
       <div className="flex flex-1 items-center justify-center py-4">
-        {pad ? (
+        {failed ? null : pad ? (
           <Dialpad
             dark
             onKey={(k) => {
@@ -193,22 +299,33 @@ function InCall({ call }: { call: Call }) {
         )}
       </div>
 
-      <div className="grid grid-cols-3 items-center">
-        <span />
-        <button
-          aria-label="Hang up"
-          onClick={() => phone.hangup()}
-          disabled={call.state === "ended"}
-          className="mx-auto flex h-[4.75rem] w-[4.75rem] items-center justify-center rounded-full bg-red-500 shadow-lg transition active:scale-95 disabled:opacity-50"
-        >
-          <PhoneOff size={30} />
-        </button>
-        {pad && (
-          <button className="mx-auto text-sm text-white/80" onClick={() => setPad(false)}>
-            Hide
+      {failed ? (
+        <div className="mx-auto flex w-full max-w-xs gap-3">
+          <button className="btn flex-1 bg-white/15 text-white" onClick={() => phone.dismissCall()}>
+            Close
           </button>
-        )}
-      </div>
+          <button className="btn flex-1 bg-green-500 text-white" onClick={() => phone.redial()}>
+            <Phone size={18} fill="currentColor" /> Call again
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-3 items-center">
+          <span />
+          <button
+            aria-label="Hang up"
+            onClick={() => phone.hangup()}
+            disabled={call.state === "ended"}
+            className="mx-auto flex h-[4.75rem] w-[4.75rem] items-center justify-center rounded-full bg-red-500 shadow-lg transition active:scale-95 disabled:opacity-50"
+          >
+            <PhoneOff size={30} />
+          </button>
+          {pad && (
+            <button className="mx-auto text-sm text-white/80" onClick={() => setPad(false)}>
+              Hide
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

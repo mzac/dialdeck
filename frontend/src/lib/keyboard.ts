@@ -1,0 +1,97 @@
+// Desktop keyboard support: type digits, Enter to call/answer, Esc to hang up/decline, M to mute, paste a number.
+import { useEffect } from "react";
+import { phone, usePhone, cleanNumber } from "../phone/engine";
+import { keyBeep } from "../phone/tones";
+import { useApp } from "../store";
+import { canCallNow, pressCall, useDialer } from "./dialer";
+
+const DIAL_KEYS = /^[0-9*#+]$/;
+
+const typingElsewhere = (t: EventTarget | null) => {
+  const el = t as HTMLElement | null;
+  if (!el?.tagName) return false;
+  if (el.isContentEditable) return true;
+  if (!/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return false;
+  return el.getAttribute("aria-label") !== "Number"; // the dialer field handles itself
+};
+
+export function useKeyboard(enabled: boolean) {
+  useEffect(() => {
+    if (!enabled) return;
+
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+      const target = e.target as HTMLElement | null;
+      if (typingElsewhere(target)) return;
+      const inNumber = target?.getAttribute?.("aria-label") === "Number";
+      const onButton = !!target && /^(BUTTON|A)$/.test(target.tagName);
+      const { call } = usePhone.getState();
+      const page = useApp.getState().page;
+
+      // Incoming call: works on any page.
+      if (call?.state === "incoming") {
+        if (e.key === "Enter" && !onButton) {
+          e.preventDefault();
+          useApp.getState().setPage("phone");
+          void phone.answer();
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          phone.hangup();
+        }
+        return;
+      }
+      if (page !== "phone") return;
+
+      if (call) {
+        if (call.state === "ended") {
+          if (e.key === "Escape") phone.dismissCall();
+          return;
+        }
+        if (e.key === "Escape") {
+          e.preventDefault();
+          phone.hangup();
+        } else if (e.key.toLowerCase() === "m" && call.state === "active") {
+          phone.toggleMute();
+        } else if (DIAL_KEYS.test(e.key) && call.state === "active") {
+          e.preventDefault();
+          keyBeep(e.key);
+          phone.sendDtmf(e.key);
+        }
+        return;
+      }
+
+      // The number field already types, deletes and (via its own handler) calls.
+      if (inNumber) return;
+      const { number, setNumber } = useDialer.getState();
+      if (DIAL_KEYS.test(e.key)) {
+        e.preventDefault();
+        keyBeep(e.key);
+        setNumber((n) => n + e.key);
+      } else if (e.key === "Backspace") {
+        e.preventDefault();
+        setNumber((n) => n.slice(0, -1));
+      } else if (e.key === "Enter" && !onButton && canCallNow(number)) {
+        e.preventDefault();
+        pressCall();
+      }
+    };
+
+    const onPaste = (e: ClipboardEvent) => {
+      if (useApp.getState().page !== "phone" || usePhone.getState().call) return;
+      if (typingElsewhere(e.target)) return;
+      if ((e.target as HTMLElement | null)?.getAttribute?.("aria-label") === "Number") return; // handled on the field
+      const text = e.clipboardData?.getData("text") ?? "";
+      const n = cleanNumber(text);
+      if (!n) return;
+      e.preventDefault();
+      useDialer.getState().setNumber(n);
+    };
+
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("paste", onPaste);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("paste", onPaste);
+    };
+  }, [enabled]);
+}

@@ -1,3 +1,8 @@
+import { emitAuthLost } from "./lib/events";
+
+/** 401s on these are normal (wrong password, not signed in yet). */
+const AUTH_PATHS = ["/api/auth/login", "/api/auth/me", "/api/auth/hint"];
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -17,6 +22,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if (res.status === 401 && !AUTH_PATHS.some((p) => path.startsWith(p))) emitAuthLost();
     let msg = res.statusText;
     if (typeof data.detail === "string") msg = data.detail;
     else if (Array.isArray(data.detail))

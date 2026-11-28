@@ -1,7 +1,9 @@
-import { Activity, Bell, ChevronRight, KeyRound, LogOut, Monitor, Moon, Play, Sun, Users as UsersIcon } from "lucide-react";
+import { Activity, Bell, BellOff, ChevronRight, KeyRound, LogOut, Monitor, Moon, Play, Sun, Users as UsersIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api";
+import { canPickOutput, type DeviceKind, getDevice, setDevice } from "../lib/audioDevices";
 import { disablePush, enablePush, pushEnabled, pushSupport } from "../lib/push";
+import { phone, usePhone } from "../phone/engine";
 import { getRegion, previewRingback, REGIONS, type Region, setRegion } from "../phone/tones";
 import { useApp } from "../store";
 import ChangePassword from "./ChangePassword";
@@ -40,6 +42,7 @@ export default function More() {
 
       <Notifications />
       <RingSounds />
+      <AudioDevices />
 
       <section className="card p-4">
         <div className="label">Theme</div>
@@ -166,6 +169,96 @@ function RingSounds() {
         </button>
       </div>
       <p className="text-xs text-muted">The ringing you hear while calling, and the ring for incoming calls. Saved on this device.</p>
+    </section>
+  );
+}
+
+function AudioDevices() {
+  const dnd = usePhone((s) => s.dnd);
+  const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
+  const [choice, setChoice] = useState<Record<DeviceKind, string>>({ mic: getDevice("mic"), speaker: getDevice("speaker"), ringer: getDevice("ringer") });
+  const [err, setErr] = useState("");
+  const output = canPickOutput();
+
+  const refresh = () => {
+    navigator.mediaDevices
+      ?.enumerateDevices()
+      .then(setDevices)
+      .catch(() => {});
+  };
+  useEffect(() => {
+    refresh();
+    navigator.mediaDevices?.addEventListener?.("devicechange", refresh);
+    return () => navigator.mediaDevices?.removeEventListener?.("devicechange", refresh);
+  }, []);
+
+  const pick = (kind: DeviceKind, id: string) => {
+    setDevice(kind, id);
+    setChoice((c) => ({ ...c, [kind]: id }));
+  };
+  const mics = devices.filter((d) => d.kind === "audioinput");
+  const outs = devices.filter((d) => d.kind === "audiooutput");
+  const noLabels = devices.length > 0 && devices.every((d) => !d.label);
+
+  async function allowMic() {
+    setErr("");
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+      s.getTracks().forEach((t) => t.stop());
+      refresh();
+    } catch {
+      setErr("Microphone access is blocked. Allow it in your browser settings.");
+    }
+  }
+
+  const select = (kind: DeviceKind, label: string, list: MediaDeviceInfo[]) => (
+    <div>
+      <label className="label" htmlFor={`dev-${kind}`}>
+        {label}
+      </label>
+      <select id={`dev-${kind}`} className="input" value={choice[kind]} onChange={(e) => pick(kind, e.target.value)}>
+        <option value="">System default</option>
+        {list.map((d, i) => (
+          <option key={d.deviceId || i} value={d.deviceId}>
+            {d.label || `Device ${i + 1}`}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+
+  return (
+    <section className="card space-y-3 p-4">
+      <div className="font-medium">Audio devices</div>
+      {select("mic", "Microphone", mics)}
+      {output && select("speaker", "Speaker (call audio)", outs)}
+      {output && select("ringer", "Ringer (ringtone and ringback)", outs)}
+      {!output && <p className="text-xs text-muted">This browser can't choose the speaker; it uses the system default.</p>}
+      {noLabels && (
+        <p className="text-xs text-muted">
+          Device names show after you allow the microphone.{" "}
+          <button className="font-medium text-accent" onClick={() => void allowMic()}>
+            Allow microphone
+          </button>
+        </p>
+      )}
+      {err && <p className="text-sm text-danger">{err}</p>}
+      <div className="flex items-center gap-2 border-t border-border pt-3">
+        <BellOff size={18} className="text-muted" />
+        <span className="flex-1">
+          <span className="block font-medium">Do not disturb</span>
+          <span className="block text-xs text-muted">Reject incoming calls (the caller hears busy). They show up as missed.</span>
+        </span>
+        <button
+          role="switch"
+          aria-checked={dnd}
+          aria-label="Do not disturb"
+          className={`btn min-h-9 px-3 text-sm ${dnd ? "bg-accent text-accent-fg" : "bg-surface-2"}`}
+          onClick={() => phone.setDnd(!dnd)}
+        >
+          {dnd ? "On" : "Off"}
+        </button>
+      </div>
     </section>
   );
 }

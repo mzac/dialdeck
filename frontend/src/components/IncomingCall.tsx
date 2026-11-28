@@ -6,6 +6,7 @@ import { useApp } from "../store";
 export default function IncomingCall() {
   const call = usePhone((s) => s.call);
   const setPage = useApp((s) => s.setPage);
+  const multi = useApp((s) => s.profiles.filter((p) => p.is_enabled).length > 1);
   if (!call || call.state !== "incoming") return null;
 
   return (
@@ -15,6 +16,7 @@ export default function IncomingCall() {
           <div className="text-sm tracking-wide text-white/60 uppercase">Incoming call</div>
           <div className="mt-3 truncate text-4xl font-light">{call.remoteName || call.remote || "Unknown"}</div>
           {call.remoteName && <div className="mt-1 text-white/60">{call.remote}</div>}
+          {call.line && multi && <div className="mt-3 inline-block rounded-full bg-white/15 px-3 py-1 text-sm">Calling your {call.line} line</div>}
         </div>
         <div className="flex w-full max-w-xs justify-between">
           <button aria-label="Decline" onClick={() => phone.hangup()} className="flex flex-col items-center gap-2">

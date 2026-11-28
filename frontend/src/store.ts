@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { onAuthLost } from "./lib/events";
 import { api, type Favorite, type Profile, type Status, type User } from "./api";
 
 export type Page = "phone" | "recents" | "profiles" | "more" | "users" | "status" | "diag";
@@ -37,6 +38,8 @@ type AppState = {
   status: Status | null;
   activeProfileId: number | null;
   theme: Theme;
+  recentsSeenAt: number; // missed calls newer than this are "unseen" (badge on the Recents tab)
+  markRecentsSeen: () => void;
   setPage: (p: Page) => void;
   setUser: (u: User | null) => void;
   loadMe: () => Promise<void>;
@@ -71,6 +74,13 @@ export const useApp = create<AppState>((set, get) => ({
   status: null,
   activeProfileId: Number(safeGet("dialdeck.profile")) || null,
   theme: (safeGet("dialdeck.theme") as Theme) || "system",
+
+  recentsSeenAt: Number(safeGet("dialdeck.recentsSeen")) || Date.now(),
+  markRecentsSeen: () => {
+    const now = Date.now();
+    safeSet("dialdeck.recentsSeen", String(now));
+    set({ recentsSeenAt: now });
+  },
 
   setPage: (page) => set({ page }),
   setUser: (user) => set({ user }),
@@ -118,3 +128,8 @@ export const useApp = create<AppState>((set, get) => ({
     set({ user: null, profiles: [], favorites: [], status: null, page: "phone" });
   },
 }));
+
+// Session expired (a 401 from the API or the phone socket): drop back to the Login page.
+onAuthLost(() => {
+  if (useApp.getState().user) useApp.setState({ user: null, profiles: [], favorites: [], status: null, page: "phone" });
+});
