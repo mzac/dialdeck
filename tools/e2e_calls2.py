@@ -48,12 +48,9 @@ def _grows_within(page, timeout: float = 15) -> tuple[int, int]:
     """Like _grows, but keeps sampling: resuming a held call takes a re-INVITE, slow on small CI runners."""
     deadline = time.time() + timeout
     a = b = _recv(page)
-    while time.time() < deadline:
+    while time.time() < deadline and b <= a:
         time.sleep(1.5)
         b = _recv(page)
-        if b > a > 0 or (a == 0 and b > 0 and _recv(page) > b):
-            break
-        a = b if a == 0 else a
     return a, b
 
 
