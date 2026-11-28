@@ -26,8 +26,8 @@ def checks(browser, alice, bob, h) -> None:
     h.wait_ready(alice, 30)
     try:
         num = alice.get_by_label("Number")
-        for k in "3246":
-            alice.get_by_role("button", name=k, exact=True).click()
+        num.click()
+        alice.keyboard.type("3246")  # E-C-H-O on the keypad
         sug = alice.get_by_label("Suggestion Echo Tester 600")
         try:
             expect(sug).to_be_visible(timeout=5000)
