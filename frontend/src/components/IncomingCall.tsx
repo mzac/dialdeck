@@ -1,4 +1,4 @@
-import { BellOff, Phone, PhoneOff } from "lucide-react";
+import { BellOff, Phone, PhoneOff, Video } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { displayName } from "../lib/contacts";
 import { phone, usePhone } from "../phone/engine";
@@ -61,6 +61,11 @@ export default function IncomingCall() {
           <div className="text-sm tracking-wide text-white/60 uppercase">Incoming call</div>
           <div className="mt-3 truncate text-4xl font-light">{name || call.remote || "Unknown"}</div>
           {name && name !== call.remote && <div className="mt-1 text-white/60">{call.remote}</div>}
+          {call.videoOffered && (
+            <div className="mt-3 inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-sm">
+              <Video size={14} /> Video call
+            </div>
+          )}
           {call.line && multi && <div className="mt-3 inline-block rounded-full bg-white/15 px-3 py-1 text-sm">Calling your {call.line} line</div>}
         </div>
         <div className="flex w-full max-w-xs flex-col items-center gap-8">
@@ -73,19 +78,31 @@ export default function IncomingCall() {
             </button>
             <button
               ref={answerBtn}
-              aria-label="Answer"
+              aria-label={call.videoOffered ? "Answer with video" : "Answer"}
               onClick={() => {
                 setPage("phone");
-                void phone.answer();
+                void phone.answer({ video: !!call.videoOffered });
               }}
               className="flex flex-col items-center gap-2"
             >
               <span className="flex h-[4.75rem] w-[4.75rem] animate-pulse items-center justify-center rounded-full bg-green-500 shadow-lg active:scale-95">
                 <Phone size={30} fill="currentColor" />
               </span>
-              <span className="text-sm">Answer</span>
+              <span className="text-sm">{call.videoOffered ? "Answer with video" : "Answer"}</span>
             </button>
           </div>
+          {call.videoOffered && (
+            <button
+              aria-label="Answer audio only"
+              onClick={() => {
+                setPage("phone");
+                void phone.answer({ video: false });
+              }}
+              className="flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-sm text-white/90"
+            >
+              <Phone size={16} /> Answer audio only
+            </button>
+          )}
           {!call.silenced && (
             <button
               aria-label="Silence"

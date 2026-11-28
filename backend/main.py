@@ -144,7 +144,7 @@ async def security_headers(request, call_next):
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     resp.headers.setdefault("Referrer-Policy", "same-origin")
     resp.headers.setdefault("X-Frame-Options", "DENY")
-    resp.headers.setdefault("Permissions-Policy", "microphone=(self), camera=()")
+    resp.headers.setdefault("Permissions-Policy", "microphone=(self), camera=(self)")
     return resp
 
 

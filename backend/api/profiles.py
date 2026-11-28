@@ -8,7 +8,7 @@ from ..asterisk.render import BROWSER_DOMAIN, endpoint_names
 from ..database import get_db
 from ..deps import current_user, require_admin
 from ..models import CallRecord, ProfileSettings, SipProfile, User
-from ..profiles import registration, sync_asterisk, to_out, web_password
+from ..profiles import registration, sync_asterisk, to_out, video_enabled, web_password
 from ..schemas import ProfileCreate, ProfileOut, ProfileUpdate
 
 router = APIRouter(prefix="/api/profiles", tags=["profiles"])
@@ -128,6 +128,7 @@ async def webrtc_session(profile_id: int, user: User = Depends(current_user), db
         "domain": BROWSER_DOMAIN,
         "display_name": p.display_name or p.username,
         "ice_servers": ice,
+        "video": await video_enabled(db, p),
     }
 
 

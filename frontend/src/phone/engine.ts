@@ -9,6 +9,7 @@ import {
   Registerer,
   RegistererState,
   type Session,
+  type SessionDescriptionHandlerFactory,
   SessionState,
   UserAgent,
   Web,
@@ -18,6 +19,20 @@ import { transferSession } from "../components/TransferSheet";
 import { api, ApiError, type WebRtcSession } from "../api";
 import { getDevice, micConstraints, onDeviceChange, sinkTo } from "../lib/audioDevices";
 import { displayName } from "../lib/contacts";
+import {
+  cameraConstraints,
+  cameraMessage,
+  canVideo,
+  getCamera,
+  isSafari,
+  listCameras,
+  MAX_VIDEO_BITRATE,
+  onCameraChange,
+  preferH264,
+  sdpHasVideo,
+  setCamera,
+  slimVideoSdp,
+} from "../lib/videoDevices";
 import { emitAuthLost } from "../lib/events";
 import { closeCallNotifications, showCallNotification } from "../lib/push";
 import { clearMediaSession, holdWake, releaseWake, setMediaSession } from "../lib/wake";
@@ -39,6 +54,16 @@ export type Call = {
   profileId: number; // the account (line) this call is on
   line: string; // its label, e.g. "Office"
   silenced?: boolean; // ringing stopped on this device only (other devices keep ringing)
+  // ---- video (all absent/false on audio-only calls) ----
+  videoOffered?: boolean; // the incoming INVITE carries a live video stream
+  camera?: boolean; // our camera is sending
+  cameraUsed?: boolean; // our camera has been on at some point in this call (label: "Camera on" vs "Start video")
+  canSendVideo?: boolean; // a video stream is negotiated in our sending direction
+  remoteVideo?: boolean; // a video stream is negotiated in our receiving direction
+  // none: no remote video (audio layout) · waiting: negotiated, no frames yet · flowing · stalled: frames stopped (e.g. their camera is off)
+  vstate?: "none" | "waiting" | "flowing" | "stalled";
+  localStream?: MediaStream | null; // self-view
+  remoteStream?: MediaStream | null;
 };
 
 export type Recent = {
@@ -68,6 +93,7 @@ type PhoneState = {
   log: LogEntry[]; // recent phone events, shown in the diagnostics screen
   dnd: boolean; // do not disturb: reject incoming calls
   notice: string; // transient banner, e.g. a call missed while on another call
+  videoByProfile: Record<number, boolean>; // profile has "Video calls" enabled (from /webrtc)
 };
 
 const RECENTS_KEY = "dialdeck.recents";
@@ -97,6 +123,7 @@ export const usePhone = create<PhoneState>(() => ({
   log: [],
   dnd: loadDnd(),
   notice: "",
+  videoByProfile: {},
 }));
 
 export function logEvent(msg: string) {
@@ -114,7 +141,6 @@ const patchCall = (c: Partial<Call>) => {
 };
 
 const lineLabel = (pid: number) => useApp.getState().profiles.find((p) => p.id === pid)?.label ?? "";
-const audioOptions = () => ({ constraints: micConstraints() });
 
 /** Strip formatting from a typed or pasted number: "tel:(555) 123-4567" → "5551234567". */
 export function cleanNumber(input: string): string {
@@ -122,9 +148,24 @@ export function cleanNumber(input: string): string {
   return s.replace(/[\s().\- ]/g, "").replace(/[^0-9a-zA-Z+*#]/g, "");
 }
 
+const noVideoNotice = "The other side doesn't support video";
+const isRecv = (d: RTCRtpTransceiverDirection | null | undefined) => d === "sendrecv" || d === "recvonly";
+const isSend = (d: RTCRtpTransceiverDirection | null | undefined) => d === "sendrecv" || d === "sendonly";
+
 const micMessage = (e: unknown) => {
   const msg = (e as Error).message || "";
   return /permission|NotAllowed/i.test(msg) ? "Microphone blocked. Allow it in your browser settings." : msg;
+};
+
+/** The default SIP.js media handler, with video SDPs trimmed to fit Asterisk's 4000-byte WebSocket message limit. */
+const slimFactory: SessionDescriptionHandlerFactory = (session, options) => {
+  const sdh = Web.defaultSessionDescriptionHandlerFactory()(session, options);
+  const getDescription = sdh.getDescription.bind(sdh);
+  sdh.getDescription = async (o, m) => {
+    const d = await getDescription(o, m);
+    return { ...d, body: slimVideoSdp(d.body) };
+  };
+  return sdh;
 };
 
 /** One browser registration per enabled profile. */
@@ -149,6 +190,15 @@ class PhoneEngine {
   private elsewhere = false; // the CANCEL said another device answered
   private localEnd = false; // we hung up / declined ourselves
   private noticeTimer: number | null = null;
+  private retryAudio: { number: string; profileId: number } | null = null; // video INVITE refused: redial audio-only
+  private ownTracks = new Set<MediaStreamTrack>(); // cameras we opened ourselves (SIP.js won't stop these)
+  private videoTimer: number | null = null;
+  private wantedVideo = false; // we offered/answered with video and expect it to be negotiated
+  private videoSince = 0; // when remote video was first negotiated on this call
+  private everFlowed = false;
+  private lastFrames = 0;
+  private lastFrameAt = 0;
+  private remoteStreamCache: MediaStream | null = null;
   /** Set by a notification's Answer action: answer the next call on this account that arrives before `until`. */
   autoAnswer: { profileId: number; until: number } | null = null;
 
@@ -160,6 +210,7 @@ class PhoneEngine {
     const route = () => void sinkTo(this.audio, getDevice("speaker"));
     route();
     onDeviceChange(route);
+    onCameraChange(() => void this.cameraDeviceChanged());
     window.addEventListener("online", () => this.legs.forEach((l) => void this.reconnectNow(l)));
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState !== "visible") return;
@@ -218,6 +269,7 @@ class PhoneEngine {
     }
     if (leg.stopped || this.gens.get(profileId) !== gen) return;
     const c = leg.creds;
+    usePhone.setState((st) => ({ videoByProfile: { ...st.videoByProfile, [profileId]: !!(c as { video?: boolean }).video } }));
     const wsUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${c.ws_path}`;
     const ua = new UserAgent({
       uri: UserAgent.makeURI(`sip:${c.username}@${c.domain}`),
@@ -225,6 +277,7 @@ class PhoneEngine {
       authorizationPassword: c.password,
       displayName: c.display_name,
       transportOptions: { server: wsUrl, keepAliveInterval: 25 },
+      sessionDescriptionHandlerFactory: slimFactory,
       sessionDescriptionHandlerFactoryOptions: {
         iceGatheringTimeout: 1000,
         peerConnectionConfiguration: { iceServers: c.ice_servers },
@@ -348,7 +401,9 @@ class PhoneEngine {
     }
     const by = { ...usePhone.getState().regByProfile };
     delete by[pid];
-    usePhone.setState({ regByProfile: by });
+    const vp = { ...usePhone.getState().videoByProfile };
+    delete vp[pid];
+    usePhone.setState({ regByProfile: by, videoByProfile: vp });
     this.mirrorActive();
   }
 
@@ -388,15 +443,68 @@ class PhoneEngine {
     await transferSession(this.session, n, leg.creds.domain);
   }
 
-  async dial(input: string, profileId?: number) {
+  /** Re-read what this line may do (e.g. after "Video calls" was switched) without re-registering. */
+  async refreshCapabilities(profileId: number) {
+    const leg = this.legs.get(profileId);
+    if (!leg) return;
+    try {
+      const c = await api.get<WebRtcSession & { video?: boolean }>(`/api/profiles/${profileId}/webrtc`);
+      if (leg.creds) (leg.creds as { video?: boolean }).video = !!c.video;
+      usePhone.setState((st) => ({ videoByProfile: { ...st.videoByProfile, [profileId]: !!c.video } }));
+    } catch {
+      /* keep what we had */
+    }
+  }
+
+  /** Can this line place video calls? (profile opted in, and this browser has getUserMedia) */
+  videoAvailable(profileId?: number | null) {
+    const id = profileId ?? this.activeId;
+    return canVideo() && id !== null && !!usePhone.getState().videoByProfile[id];
+  }
+
+  /** Open the camera briefly to find out whether it works (permission, device present); never leaves it running. */
+  private async probeCamera(): Promise<string> {
+    try {
+      const st = await navigator.mediaDevices.getUserMedia({ video: cameraConstraints() });
+      st.getTracks().forEach((t) => t.stop());
+      return "";
+    } catch (e) {
+      return cameraMessage(e);
+    }
+  }
+
+  private mediaOptions(video: boolean) {
+    const base = micConstraints();
+    return {
+      constraints: { ...base, video: video ? cameraConstraints() : false },
+      ...(video && isSafari() ? { sessionDescriptionHandlerModifiers: [preferH264] } : {}),
+    };
+  }
+
+  async dial(input: string, profileId?: number, opts?: { video?: boolean }) {
     unlockAudio();
     const number = cleanNumber(input);
     const leg = profileId !== undefined ? this.legs.get(profileId) : this.activeLeg;
     if (!number || !leg?.ua || !leg.creds || this.session) return;
     const target = UserAgent.makeURI(`sip:${encodeURIComponent(number)}@${leg.creds.domain}`);
     if (!target) return;
-    const inviter = new Inviter(leg.ua, target, { sessionDescriptionHandlerOptions: audioOptions() });
+    let video = !!opts?.video && this.videoAvailable(leg.profileId);
+    if (video) {
+      const bad = await this.probeCamera();
+      if (bad) {
+        this.notify(`${bad} Calling with audio only.`);
+        video = false;
+      }
+      if (this.session) return; // another call started while the permission prompt was open
+    }
+    const o = this.mediaOptions(video);
+    const inviter = new Inviter(leg.ua, target, {
+      sessionDescriptionHandlerOptions: o,
+      ...(o.sessionDescriptionHandlerModifiers ? { sessionDescriptionHandlerModifiers: o.sessionDescriptionHandlerModifiers } : {}),
+    });
     this.track(inviter, { direction: "out", remote: number, remoteName: "", state: "dialing" }, leg.profileId);
+    if (video) patchCall({ camera: true });
+    this.wantedVideo = video;
     try {
       await inviter.invite({
         requestDelegate: {
@@ -409,7 +517,8 @@ class PhoneEngine {
           },
           onReject: (res) => {
             const code = res.message.statusCode ?? 0;
-            if (code !== 487) patchCall({ endReason: describe(code, res.message.reasonPhrase ?? "") });
+            if (video && (code === 488 || code === 415)) this.retryAudio = { number, profileId: leg.profileId };
+            else if (code !== 487) patchCall({ endReason: describe(code, res.message.reasonPhrase ?? "") });
           },
         },
       });
@@ -496,11 +605,12 @@ class PhoneEngine {
       },
     };
     this.track(inv, { direction: "in", remote, remoteName, state: "incoming" }, leg.profileId);
+    if (sdpHasVideo(inv.request.body) && this.videoAvailable(leg.profileId)) patchCall({ videoOffered: true });
     const aa = this.autoAnswer;
     if (aa && aa.profileId === leg.profileId && Date.now() < aa.until) {
       // DND and busy calls returned above, so only a free line gets here.
       this.autoAnswer = null;
-      void this.answer();
+      void this.answer(); // notification/keyboard answers never switch the camera on by surprise
       return;
     }
     startRingtone();
@@ -511,13 +621,25 @@ class PhoneEngine {
     }
   }
 
-  async answer() {
+  async answer(opts?: { video?: boolean }) {
     unlockAudio();
     stopTones();
     const s = this.session;
     if (s instanceof Invitation && s.state === SessionState.Initial) {
+      let video = !!opts?.video && !!usePhone.getState().call?.videoOffered;
+      if (video) {
+        const bad = await this.probeCamera();
+        if (bad) {
+          this.notify(`${bad} Answering with audio only.`);
+          video = false;
+        }
+      }
+      if (this.session !== s || s.state !== SessionState.Initial) return; // caller hung up during the prompt
       try {
-        await s.accept({ sessionDescriptionHandlerOptions: audioOptions() });
+        const o = this.mediaOptions(video);
+        if (video) patchCall({ camera: true });
+        this.wantedVideo = video;
+        await s.accept({ sessionDescriptionHandlerOptions: o, ...(o.sessionDescriptionHandlerModifiers ? { sessionDescriptionHandlerModifiers: o.sessionDescriptionHandlerModifiers } : {}) });
       } catch (e) {
         patchCall({ endReason: `Couldn't answer: ${micMessage(e)}` });
       }
@@ -565,6 +687,7 @@ class PhoneEngine {
         stopTones();
         this.attachAudio(s);
         patchCall({ state: "active", startedAt: Date.now() });
+        this.startVideoWatch(s);
       } else if (state === SessionState.Terminated) {
         stopTones();
         this.finish();
@@ -576,7 +699,7 @@ class PhoneEngine {
     const pc = (s.sessionDescriptionHandler as Web.SessionDescriptionHandler | undefined)?.peerConnection;
     if (!pc) return;
     const stream = new MediaStream();
-    pc.getReceivers().forEach((r) => r.track && stream.addTrack(r.track));
+    pc.getReceivers().forEach((r) => r.track && r.track.kind === "audio" && stream.addTrack(r.track));
     this.audio.srcObject = stream;
     void sinkTo(this.audio, getDevice("speaker"));
     void this.audio.play().catch(() => {});
@@ -584,11 +707,21 @@ class PhoneEngine {
 
   private finish() {
     const call = usePhone.getState().call;
+    const retry = this.retryAudio;
+    this.retryAudio = null;
+    this.stopVideoWatch(); // before the session is dropped: needs its peer connection to release the camera
     this.session = null;
     this.sessionLeg = null;
     this.audio.srcObject = null;
     releaseWake();
     clearMediaSession();
+    if (retry) {
+      // The video INVITE was refused (488/415): try once more as a plain audio call.
+      set({ call: null });
+      this.notify("Video isn't available for this call. Calling with audio only.");
+      void this.dial(retry.number, retry.profileId, { video: false });
+      return;
+    }
     if (!call) return;
     const answered = call.startedAt !== null;
     this.addRecent({
@@ -601,7 +734,7 @@ class PhoneEngine {
       ...(this.elsewhere && !answered ? { answeredElsewhere: true } : {}),
       ...(call.direction === "in" && !answered && this.localEnd ? { declined: true } : {}),
     });
-    set({ call: { ...call, state: "ended" } });
+    set({ call: { ...call, state: "ended", camera: false, remoteVideo: false, vstate: "none", localStream: null, remoteStream: null } });
     // Normal hang-ups clear themselves; a failed call stays up (with its reason) until dismissed.
     window.setTimeout(() => {
       const c = usePhone.getState().call;
@@ -630,7 +763,7 @@ class PhoneEngine {
     const muted = !call.muted;
     this.pc()
       ?.getSenders()
-      .forEach((s) => s.track && (s.track.enabled = !muted && !call.held));
+      .forEach((s) => s.track && s.track.kind === "audio" && (s.track.enabled = !muted && !call.held));
     patchCall({ muted });
   }
 
@@ -645,7 +778,7 @@ class PhoneEngine {
         onAccept: () => {
           this.pc()
             ?.getSenders()
-            .forEach((x) => x.track && (x.track.enabled = !held && !call.muted));
+            .forEach((x) => x.track && (x.track.enabled = x.track.kind === "video" ? !held : !held && !call.muted));
           this.pc()
             ?.getReceivers()
             .forEach((x) => x.track && (x.track.enabled = !held));
@@ -658,6 +791,247 @@ class PhoneEngine {
   sendDtmf(tone: string) {
     const sdh = this.session?.sessionDescriptionHandler as Web.SessionDescriptionHandler | undefined;
     sdh?.sendDtmf(tone, { duration: 120, interToneGap: 70 });
+  }
+
+  // ---- video ----------------------------------------------------------------------------------
+
+  /** The negotiated video m-line of the live call (not a refused/stopped one). */
+  private videoTransceiver(): RTCRtpTransceiver | undefined {
+    return this.pc()
+      ?.getTransceivers()
+      .find((t) => t.receiver.track.kind === "video" && t.mid !== null && !!t.currentDirection && (t.currentDirection as string) !== "stopped");
+  }
+
+  /** Re-read the call's video state from the peer connection into the store. Cheap; called on events and every second. */
+  private refreshVideo() {
+    const call = usePhone.getState().call;
+    if (!this.pc() || !call || call.state !== "active") return;
+    const vt = this.videoTransceiver();
+    const dir = vt?.currentDirection;
+    const remoteVideo = isRecv(dir);
+    const canSendVideo = isSend(dir);
+    if (this.wantedVideo && !vt) {
+      // We offered video and the answer refused it (port 0): release the camera and say so, keep the audio call.
+      this.wantedVideo = false;
+      this.stopCameras();
+      this.notify(noVideoNotice);
+    }
+    let remoteStream: MediaStream | null = null;
+    if (remoteVideo && vt) {
+      const t = vt.receiver.track;
+      if (!this.remoteStreamCache || this.remoteStreamCache.getVideoTracks()[0]?.id !== t.id) this.remoteStreamCache = new MediaStream([t]);
+      remoteStream = this.remoteStreamCache;
+      if (!this.videoSince) this.videoSince = Date.now();
+    } else {
+      this.remoteStreamCache = null;
+      this.videoSince = 0;
+      this.everFlowed = false;
+    }
+    const track = canSendVideo ? vt?.sender.track : null;
+    const camera = !!track && track.readyState === "live";
+    let localStream = call.localStream ?? null;
+    if (!camera) localStream = null;
+    else if (localStream?.getVideoTracks()[0]?.id !== track!.id) localStream = new MediaStream([track!]);
+    const patch: Partial<Call> = {};
+    if (!!call.remoteVideo !== remoteVideo) patch.remoteVideo = remoteVideo;
+    if (!!call.canSendVideo !== canSendVideo) patch.canSendVideo = canSendVideo;
+    if (!!call.camera !== camera) patch.camera = camera;
+    if (camera && !call.cameraUsed) patch.cameraUsed = true;
+    if ((call.remoteStream ?? null) !== remoteStream) patch.remoteStream = remoteStream;
+    if ((call.localStream ?? null) !== localStream) patch.localStream = localStream;
+    if (!remoteVideo && call.vstate !== "none") patch.vstate = "none";
+    if (Object.keys(patch).length) patchCall(patch);
+  }
+
+  private startVideoWatch(s: Session) {
+    if (this.videoTimer !== null) clearInterval(this.videoTimer);
+    const pc = (s.sessionDescriptionHandler as Web.SessionDescriptionHandler | undefined)?.peerConnection;
+    if (!pc) return;
+    const refresh = () => this.refreshVideo();
+    pc.addEventListener("track", refresh);
+    pc.addEventListener("signalingstatechange", () => pc.signalingState === "stable" && refresh());
+    refresh();
+    this.applyVideoParams();
+    this.videoTimer = window.setInterval(() => void this.videoTick(), 1000);
+  }
+
+  private stopVideoWatch() {
+    if (this.videoTimer !== null) clearInterval(this.videoTimer);
+    this.videoTimer = null;
+    this.stopCameras();
+    this.wantedVideo = false;
+    this.remoteStreamCache = null;
+    this.videoSince = 0;
+    this.everFlowed = false;
+    this.lastFrames = 0;
+    this.lastFrameAt = 0;
+  }
+
+  /** Stop every camera track this call opened, so the camera light goes off. */
+  private stopCameras() {
+    this.ownTracks.forEach((t) => t.stop());
+    this.ownTracks.clear();
+    this.pc()
+      ?.getSenders()
+      .forEach((x) => x.track?.kind === "video" && x.track.stop());
+  }
+
+  private async videoTick() {
+    this.refreshVideo();
+    const call = usePhone.getState().call;
+    const vt = this.videoTransceiver();
+    if (!call || call.state !== "active" || !call.remoteVideo || !vt) return;
+    let frames = 0;
+    try {
+      const rep = await this.pc()!.getStats(vt.receiver.track);
+      rep.forEach((r) => {
+        if (r.type === "inbound-rtp" && r.kind === "video") frames += r.framesDecoded ?? 0;
+      });
+    } catch {
+      return;
+    }
+    const now = Date.now();
+    if (frames > this.lastFrames) {
+      this.lastFrames = frames;
+      this.lastFrameAt = now;
+      this.everFlowed = true;
+    }
+    const v: Call["vstate"] = this.everFlowed
+      ? now - this.lastFrameAt < 2500
+        ? "flowing"
+        : "stalled"
+      : now - this.videoSince < 6000
+        ? "waiting"
+        : "none";
+    const cur = usePhone.getState().call;
+    if (cur && cur.vstate !== v) {
+      patchCall({ vstate: v });
+      if (v === "none" && cur.camera) this.notify("No video from the other side. Staying on audio.");
+    }
+  }
+
+  /** Cap the video bitrate (kbps budget for a phone on cellular; Asterisk relays this as-is). */
+  private applyVideoParams() {
+    this.pc()
+      ?.getSenders()
+      .forEach((snd) => {
+        if (snd.track?.kind !== "video") return;
+        try {
+          const p = snd.getParameters();
+          if (!p.encodings?.length) p.encodings = [{}];
+          p.encodings[0]!.maxBitrate = MAX_VIDEO_BITRATE;
+          void snd.setParameters(p).catch(() => {});
+        } catch {
+          /* not supported */
+        }
+      });
+  }
+
+  /** Camera button: stop sending (camera light off), start again, or, on an audio call, upgrade it to video. */
+  async toggleCamera() {
+    const call = usePhone.getState().call;
+    const vt = this.videoTransceiver();
+    if (!call || call.state !== "active") return;
+    if (call.camera && vt) {
+      vt.sender.track?.stop();
+      await vt.sender.replaceTrack(null).catch(() => {});
+      this.refreshVideo();
+      return;
+    }
+    if (!call.canSendVideo || !vt) {
+      await this.startVideo();
+      return;
+    }
+    await this.replaceCamera(cameraConstraints());
+  }
+
+  /** Put a freshly opened camera into the existing video sender (no renegotiation). */
+  private async replaceCamera(constraints: MediaTrackConstraints) {
+    const vt = this.videoTransceiver();
+    if (!vt) return;
+    vt.sender.track?.stop(); // mobile browsers open only one camera at a time
+    try {
+      const st = await navigator.mediaDevices.getUserMedia({ video: constraints });
+      const t = st.getVideoTracks()[0]!;
+      this.ownTracks.add(t);
+      t.enabled = !usePhone.getState().call?.held;
+      await vt.sender.replaceTrack(t);
+      this.applyVideoParams();
+    } catch (e) {
+      this.notify(cameraMessage(e));
+    }
+    this.refreshVideo();
+  }
+
+  /** Front/back camera on phones (facingMode); with several cameras on a laptop, the next one. */
+  async flipCamera() {
+    const track = this.videoTransceiver()?.sender.track;
+    if (!track) return;
+    const cur = track.getSettings();
+    if (cur.facingMode) {
+      const next = cur.facingMode === "user" ? "environment" : "user";
+      await this.replaceCamera({ facingMode: { ideal: next }, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24 } });
+      return;
+    }
+    const cams = await listCameras();
+    if (cams.length < 2) return;
+    const i = cams.findIndex((c) => c.deviceId === cur.deviceId);
+    const next = cams[(i + 1) % cams.length]!.deviceId;
+    setCamera(next); // remembered; cameraDeviceChanged() sees the track already uses it
+    await this.replaceCamera(cameraConstraints({ deviceId: { exact: next } }));
+  }
+
+  /** The camera picker changed: move a live camera over to the chosen device. */
+  private async cameraDeviceChanged() {
+    const call = usePhone.getState().call;
+    const track = this.videoTransceiver()?.sender.track;
+    if (!call?.camera || !track) return;
+    const want = getCamera();
+    if (want && track.getSettings().deviceId === want) return;
+    await this.replaceCamera(cameraConstraints());
+  }
+
+  /** Mid-call upgrade: add video to an audio call with a re-INVITE. Falls back to audio if the other side can't. */
+  async startVideo() {
+    const s = this.session;
+    const call = usePhone.getState().call;
+    if (!s || !call || s.state !== SessionState.Established || call.held) return;
+    if (!this.videoAvailable(this.sessionLeg)) {
+      this.notify("Video calls are off for this account. Turn them on under Accounts.");
+      return;
+    }
+    const bad = await this.probeCamera();
+    if (bad) {
+      this.notify(bad);
+      return;
+    }
+    this.wantedVideo = true;
+    const dropVideo = () => {
+      this.wantedVideo = false;
+      this.stopCameras();
+      this.notify(noVideoNotice);
+      this.refreshVideo();
+    };
+    try {
+      const o = this.mediaOptions(true);
+      await s.invite({
+        sessionDescriptionHandlerOptions: o,
+        ...(o.sessionDescriptionHandlerModifiers ? { sessionDescriptionHandlerModifiers: o.sessionDescriptionHandlerModifiers } : {}),
+        requestDelegate: {
+          onAccept: () =>
+            window.setTimeout(() => {
+              this.refreshVideo();
+              if (!usePhone.getState().call?.canSendVideo) dropVideo();
+              else this.applyVideoParams();
+            }, 0),
+          onReject: () => dropVideo(), // 488 / 415 / anything else: keep the audio call
+        },
+      });
+    } catch (e) {
+      this.wantedVideo = false;
+      this.stopCameras();
+      this.notify(cameraMessage(e));
+    }
   }
 
   /** Used by the end-to-end test and handy for debugging: media stats for the live call. */
@@ -674,6 +1048,7 @@ class PhoneEngine {
       codec: "",
       localCandidate: "",
       remoteCandidate: "",
+      video: { bytesSent: 0, bytesReceived: 0, framesDecoded: 0, framesSent: 0, frameWidth: 0, codec: "" },
     };
     const report = await pc.getStats();
     report.forEach((r) => {
@@ -685,6 +1060,17 @@ class PhoneEngine {
         out.jitterMs = Math.round((r.jitter ?? 0) * 1000);
         const codec = r.codecId ? report.get(r.codecId) : null;
         if (codec) out.codec = `${codec.mimeType} ${codec.clockRate / 1000} kHz`;
+      }
+      if (r.type === "outbound-rtp" && r.kind === "video") {
+        out.video.bytesSent += r.bytesSent ?? 0;
+        out.video.framesSent += r.framesSent ?? 0;
+      }
+      if (r.type === "inbound-rtp" && r.kind === "video") {
+        out.video.bytesReceived += r.bytesReceived ?? 0;
+        out.video.framesDecoded += r.framesDecoded ?? 0;
+        out.video.frameWidth = r.frameWidth ?? out.video.frameWidth;
+        const vc = r.codecId ? report.get(r.codecId) : null;
+        if (vc) out.video.codec = vc.mimeType;
       }
       if (r.type === "candidate-pair" && r.nominated && r.state === "succeeded") {
         out.rttMs = Math.round((r.currentRoundTripTime ?? 0) * 1000);

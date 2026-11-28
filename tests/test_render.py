@@ -347,3 +347,34 @@ def test_render_refuses_unvalidated_rules():
         render_profiles([conf(1, dial_rules=DialRules(outside_line_prefix="9)\nexten => x,1,Hangup()"))])
     with pytest.raises(ValueError):
         render_profiles([conf(1, dial_rules=DialRules(plus_replacement="0${X}"))])
+
+
+# ---- video (batch A2) ----------------------------------------------------------------------------
+
+
+def _eps(**kw):
+    files = render_profiles([conf(1, **kw), conf(2)])
+    return {n: kv for n, kv in sections(files["pjsip_profiles.conf"]) if kv.get("type") == "endpoint"}
+
+
+def test_video_off_adds_no_video_codecs():
+    eps = _eps()
+    assert eps["p1-web"]["allow"] == "opus,ulaw,alaw" and eps["p1-up"]["allow"] == "ulaw,alaw"
+    assert "max_video_streams" not in eps["p1-web"] and "max_video_streams" not in eps["p1-up"]
+    assert "vp8" not in render_profiles([conf(1)])["pjsip_profiles.conf"]
+
+
+def test_video_on_allows_same_video_codecs_on_both_legs_only_for_that_profile():
+    eps = _eps(video=True)
+    assert eps["p1-web"]["allow"] == "opus,ulaw,alaw,vp8,h264"
+    assert eps["p1-up"]["allow"] == "ulaw,alaw,vp8,h264"
+    assert eps["p1-web"]["max_video_streams"] == eps["p1-up"]["max_video_streams"] == "1"
+    assert eps["p1-web"]["bundle"] == "yes" and "bundle" not in eps["p1-up"]  # one transport for audio+video
+    # isolation: the other profile is untouched
+    assert eps["p2-web"]["allow"] == "opus,ulaw,alaw" and eps["p2-up"]["allow"] == "ulaw,alaw"
+    assert "max_video_streams" not in eps["p2-web"] and "bundle" not in eps["p2-web"]
+
+
+def test_video_format_modules_are_loaded():
+    modules = (Path(__file__).parent.parent / "backend/asterisk/templates/modules.conf").read_text()
+    assert "load => res_format_attr_h264.so" in modules and "load => res_format_attr_vp8.so" in modules

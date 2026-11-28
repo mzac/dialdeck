@@ -78,6 +78,7 @@ class ProfileConf:
     expiry: int
     web_password: str  # current browser-leg credential
     dial_rules: DialRules = field(default_factory=DialRules)
+    video: bool = False  # per-profile opt-in; passes VP8/H.264 through Asterisk (it cannot transcode video)
 
 
 @dataclass
@@ -94,6 +95,10 @@ class Runtime:
     http_port: int = 8088
     ami_port: int = 5038
     debug: bool = False
+
+
+# Same order on both legs: Asterisk relays video frames untouched, so the legs must agree on the codec.
+VIDEO_CODECS = ("vp8", "h264")
 
 
 def esc(value: str) -> str:
@@ -119,7 +124,10 @@ def render_profile_pjsip(p: ProfileConf) -> str:
     if p.transport == "tcp":
         server += ";transport=tcp"  # added after escaping: this ';' is a real URI parameter
     transport = f"transport-{p.transport}"
-    codecs = ",".join(p.codecs)
+    codecs = ",".join(p.codecs + (list(VIDEO_CODECS) if p.video else []))
+    web_codecs = "opus,ulaw,alaw" + ("," + ",".join(VIDEO_CODECS) if p.video else "")
+    video_opt = "max_video_streams=1\n" if p.video else ""
+    web_video_opt = video_opt + ("bundle=yes\n" if p.video else "")
     callerid = f'"{esc(p.display_name)}" <{esc(p.username)}>' if p.display_name else f"<{esc(p.username)}>"
     return f"""
 ; ---- profile {p.id}: upstream leg (plain SIP to the PBX/provider) ----
@@ -143,7 +151,7 @@ transport={transport}
 context={n['in']}
 disallow=all
 allow={codecs}
-outbound_auth={n['up']}
+{video_opt}outbound_auth={n['up']}
 aors={n['up']}
 from_user={esc(p.username)}
 from_domain={esc(domain)}
@@ -193,8 +201,8 @@ webrtc=yes
 dtls_auto_generate_cert=yes
 context={n['out']}
 disallow=all
-allow=opus,ulaw,alaw
-auth={n['web']}
+allow={web_codecs}
+{web_video_opt}auth={n['web']}
 aors={n['web']}
 callerid={callerid}
 dtmf_mode=rfc4733
