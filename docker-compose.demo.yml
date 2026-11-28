@@ -8,6 +8,7 @@ name: dialdeck-demo
 services:
   dialdeck:
     build: .
+    restart: unless-stopped
     ports:
       - "8080:8000"
       - "10000-10099:10000-10099/udp"
@@ -23,6 +24,7 @@ services:
 
   pbx:
     build: demo/pbx
+    restart: unless-stopped
 
 volumes:
   demo-data:
