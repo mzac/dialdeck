@@ -3,9 +3,19 @@ import { useEffect, useRef } from "react";
 import { displayName } from "../lib/contacts";
 import { phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
+import CallWaitingBanner from "./CallWaitingBanner";
 
 /** Full-screen on phones, a centred sheet on desktop. Shows on any page. */
 export default function IncomingCall() {
+  return (
+    <>
+      <FullScreenIncoming />
+      <CallWaitingBanner />
+    </>
+  );
+}
+
+function FullScreenIncoming() {
   const call = usePhone((s) => s.call);
   const setPage = useApp((s) => s.setPage);
   const multi = useApp((s) => s.profiles.filter((p) => p.is_enabled).length > 1);
@@ -70,7 +80,7 @@ export default function IncomingCall() {
         </div>
         <div className="flex w-full max-w-xs flex-col items-center gap-8">
           <div className="flex w-full justify-between">
-            <button aria-label="Decline" onClick={() => phone.hangup()} className="flex flex-col items-center gap-2">
+            <button aria-label="Decline" onClick={() => phone.hangup(call.id)} className="flex flex-col items-center gap-2">
               <span className="flex h-[4.75rem] w-[4.75rem] items-center justify-center rounded-full bg-red-500 shadow-lg active:scale-95">
                 <PhoneOff size={30} />
               </span>
@@ -81,7 +91,7 @@ export default function IncomingCall() {
               aria-label={call.videoOffered ? "Answer with video" : "Answer"}
               onClick={() => {
                 setPage("phone");
-                void phone.answer({ video: !!call.videoOffered });
+                void phone.answer(call.id, { video: !!call.videoOffered });
               }}
               className="flex flex-col items-center gap-2"
             >
@@ -96,7 +106,7 @@ export default function IncomingCall() {
               aria-label="Answer audio only"
               onClick={() => {
                 setPage("phone");
-                void phone.answer({ video: false });
+                void phone.answer(call.id, { video: false });
               }}
               className="flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-sm text-white/90"
             >
