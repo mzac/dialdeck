@@ -14,7 +14,11 @@ is ever written back to the remote server.
 
 DialDeck never contacts a server just because a user typed its URL. An admin must first list it under **Allowed
 outbound hosts** (`OUTBOUND_ALLOWED_HOSTS`): exact names, `*.suffix`, optionally `name:port`. HTTPS is required unless
-the entry is written `http://name`. An empty list turns CardDAV and LDAP off.
+the entry is written `http://name`. An entry without a port allows **any** port on that host; prefer `name:443`
+(or the LDAP port). An empty list turns CardDAV and LDAP off.
+
+Web Push is separate: endpoints must be on **Allowed push services** (`PUSH_ALLOWED_HOSTS`, defaults to the browser
+vendors' push services). That list never permits private or loopback addresses and redirects are not followed.
 
 Every outbound connection goes through `backend/netguard.py`:
 
@@ -29,7 +33,8 @@ Every outbound connection goes through `backend/netguard.py`:
 - bodies are capped, no compression is requested, proxy variables are ignored, and each request leaves an audit log
   line (purpose, host, status; never credentials).
 
-For a server with a private CA set `CARDDAV_CA_PEM` / `LDAP_CA_PEM` (PEM text; CardDAV also accepts a file path).
+For a server with a private CA set `CARDDAV_CA_PEM` / `LDAP_CA_PEM` (PEM text; CardDAV also accepts a file path). The CA is added to the system trust store, it does not replace it: any
+public CA is still trusted for that server too.
 
 ## CardDAV
 

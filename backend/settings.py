@@ -18,7 +18,8 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import crypto, schemas
+from . import crypto, netguard, schemas
+from .netguard import PUSH_ALLOWED_DEFAULT
 
 log = logging.getLogger("dialdeck.settings")
 audit = logging.getLogger("dialdeck.audit")
@@ -220,6 +221,10 @@ SPECS: dict[str, Spec] = {
         _S("VAPID_SUBJECT", "str", "https://github.com/mzac/dialdeck", "push", "Push contact",
            "Contact address push services can use to reach you: mailto:you@example.com or an https:// URL.",
            validate=schemas.validate_vapid_subject, placeholder="mailto:admin@example.com"),
+        _S("PUSH_ALLOWED_HOSTS", "str", PUSH_ALLOWED_DEFAULT, "push", "Allowed push services",
+           "Web Push endpoints DialDeck will contact (names, *.suffix, name:port). Independent of the outbound hosts "
+           "list; private and loopback addresses are always refused. Change only for a self-hosted push service.",
+           validate=netguard.validate_hosts, sensitive=True),
         _S("ADMIN_BACKUP_HTTP", "bool", False, "backup", "Allow backup download in the browser",
            "Lets admins download an encrypted backup (it contains the master secret) from More. Off = use the CLI. "
            "Needs your password to change.", sensitive=True),

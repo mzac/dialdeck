@@ -72,7 +72,7 @@ async def test_user_directory_opt_in(make_user):
     await c.put("/api/me/directory", json={"listed": False, "extension": "1003"})
     users = (await b.get("/api/directory")).json()["users"]
     assert [(u["name"], u["extension"]) for u in users] == [("Alice", "1001")]
-    assert set(users[0]) == {"user_id", "name", "extension"}  # nothing else leaks
+    assert set(users[0]) == {"name", "extension"}  # nothing else leaks
     assert (await a.get("/api/directory")).json()["users"] == []  # not yourself
     await a.put("/api/me/directory", json={"listed": False, "extension": "1001"})
     assert (await b.get("/api/directory")).json()["users"] == []
@@ -94,7 +94,8 @@ async def test_listing_default_extension_and_profile_ownership(make_user):
 async def test_disabled_user_hidden(admin, make_user):
     a, b = await make_user("xa"), await make_user("xb")
     await a.put("/api/me/directory", json={"listed": True, "extension": "2001"})
-    uid = (await b.get("/api/directory")).json()["users"][0]["user_id"]
+    uid = (await admin.get("/api/users")).json()
+    uid = next(u["id"] for u in uid if u["username"].startswith("xa"))
     r = await admin.put(f"/api/users/{uid}", json={"is_disabled": True})
     if r.status_code == 200:
         assert (await b.get("/api/directory")).json()["users"] == []

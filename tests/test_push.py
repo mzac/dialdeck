@@ -75,3 +75,69 @@ async def test_ami_parser_keeps_first_duplicate_header():
     r.feed_data(b"Event: UserEvent\r\nProfile: 1\r\nCallerName: x\r\nProfile: 2\r\n\r\n")
     msg = await _read_message(r)
     assert msg["Profile"] == "1"
+
+
+def test_endpoint_allowlist(monkeypatch):
+    monkeypatch.delenv("PUSH_ALLOWED_HOSTS")
+    ok = [
+        "https://fcm.googleapis.com/fcm/send/abc",
+        "https://updates.push.services.mozilla.com/wpush/v2/x",
+        "https://a.push.services.mozilla.com/x",
+        "https://wns2-par02p.notify.windows.com/w/?token=1",
+        "https://web.push.apple.com/abc",
+    ]
+    bad = [
+        "https://169.254.169.254/latest",
+        "https://127.0.0.1/x",
+        "https://localhost/x",
+        "https://example.com/x",
+        "https://fcm.googleapis.com.evil.example/x",
+        "https://evilfcm.googleapis.com/x",
+        "http://fcm.googleapis.com/x",
+        "https://user:pw@fcm.googleapis.com/x",
+        "https://[::1]/x",
+    ]
+    assert all(push.endpoint_allowed(u) for u in ok)
+    assert not any(push.endpoint_allowed(u) for u in bad)
+
+
+async def test_subscribe_rejects_unlisted_service(make_user):
+    c = await make_user("pushssrf")
+    _, p256dh, auth, _, _ = _receiver()
+    r = await c.post(
+        "/api/push/subscribe",
+        json={"endpoint": "https://169.254.169.254/x", "keys": {"p256dh": p256dh, "auth": auth}},
+    )
+    assert r.status_code == 400 and "allowed list" in r.json()["detail"]
+
+
+async def test_post_goes_through_netguard_without_redirects_or_private(monkeypatch):
+    from backend import netguard
+    from backend.models import PushSubscription
+
+    seen = {}
+
+    async def fake_fetch(url, **kw):
+        seen.update(kw, url=url)
+        return netguard.Response(201, {}, b"", url)
+
+    monkeypatch.setattr(netguard, "fetch", fake_fetch)
+    _, p256dh, auth, _, _ = _receiver()
+    sub = PushSubscription(endpoint="https://fcm.googleapis.com/x", p256dh=p256dh, auth=auth)
+    assert await push._post(sub, b"{}", 30) == 201
+    assert seen["follow_redirects"] is False and seen["allow_private"] is False and seen["purpose"] == "push"
+    assert "fcm.googleapis.com" in seen["allowed"]
+
+
+async def test_post_refuses_unlisted_host_and_private_ip(monkeypatch):
+    import pytest
+
+    from backend import netguard
+    from backend.models import PushSubscription
+
+    monkeypatch.setattr(netguard, "resolver", lambda h, p: ["10.0.0.5"])
+    _, p256dh, auth, _, _ = _receiver()
+    with pytest.raises(netguard.NetguardError):  # not on the push list
+        await push._post(PushSubscription(endpoint="https://internal.example/x", p256dh=p256dh, auth=auth), b"{}", 30)
+    with pytest.raises(netguard.NetguardError):  # on the list but resolving to a private range
+        await push._post(PushSubscription(endpoint="https://fcm.googleapis.com/x", p256dh=p256dh, auth=auth), b"{}", 30)

@@ -14,9 +14,9 @@ log = logging.getLogger("dialdeck.ldap")
 router = APIRouter(tags=["ldap"])
 
 
-def _guard(user: User) -> None:
+def _guard(user: User, bucket: str = "search") -> None:
     try:
-        ldapdir.rate_check(user.id)
+        ldapdir.rate_check(user.id, bucket)
     except ldapdir.RateLimited:
         raise HTTPException(429, "Too many directory searches, wait a moment") from None
 
@@ -39,7 +39,7 @@ async def lookup(number: str = Query("", max_length=40), user: User = Depends(cu
     """Reverse lookup for one number (incoming-call name fallback). {enabled, name|null}."""
     if not ldapdir.enabled():
         return {"enabled": False, "name": None}
-    _guard(user)
+    _guard(user, "lookup")
     try:
         hit = await ldapdir.lookup(number)
     except LdapError as exc:
