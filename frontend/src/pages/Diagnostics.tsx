@@ -1,6 +1,8 @@
 import { ChevronLeft, Mic } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
+import RingCheck, { takeRingCheckRequest } from "../components/RingCheck";
+import { IOS_FACTS, IOS_TIPS, installSteps, isIOS } from "../lib/platform";
 import { phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
 
@@ -15,6 +17,7 @@ export default function Diagnostics() {
   const { reg, regError, call, log } = usePhone();
   const [stats, setStats] = useState<Stats>(null);
   const [version, setVersion] = useState("");
+  const [ringFor, setRingFor] = useState<string | null>(takeRingCheckRequest);
   const profile = profiles.find((p) => p.id === activeProfileId);
   const upstream = status?.profiles.find((p) => p.id === activeProfileId);
 
@@ -50,6 +53,16 @@ export default function Diagnostics() {
         <h1 className="text-xl font-semibold">Diagnostics</h1>
       </div>
 
+      {ringFor === null ? (
+        <button className="btn-ghost w-full" onClick={() => setRingFor("")}>
+          Why didn't it ring?
+        </button>
+      ) : (
+        <RingCheck remote={ringFor} />
+      )}
+
+      {isIOS() && <IosGuide />}
+
       <Section title="Connection">
         {rows.map(([k, v]) => (
           <Row key={k} k={k} v={v} />
@@ -75,6 +88,8 @@ export default function Diagnostics() {
       </Section>
 
       <MicTest />
+
+      <NetworkTest />
 
       <Section title="Audio test (echo)">
         <div className="space-y-3 px-4 py-3">
@@ -205,6 +220,104 @@ function MicTest() {
           </>
         )}
         {error && <p className="text-sm text-danger">{error}</p>}
+      </div>
+    </Section>
+  );
+}
+
+/** Honest iOS guidance: what a web app can and cannot do there. */
+function IosGuide() {
+  const steps = installSteps();
+  return (
+    <Section title="iPhone and iPad: what to expect">
+      <div className="space-y-3 px-4 py-3 text-sm">
+        <ul className="list-disc space-y-1 pl-5 text-muted">
+          {IOS_FACTS.map((f) => (
+            <li key={f}>{f}</li>
+          ))}
+        </ul>
+        <p className="font-medium">Best settings</p>
+        <ul className="list-disc space-y-1 pl-5">
+          {IOS_TIPS.map((f) => (
+            <li key={f}>{f}</li>
+          ))}
+        </ul>
+        {steps && (
+          <>
+            <p className="font-medium">Install to the Home Screen</p>
+            <ol className="list-decimal space-y-1 pl-5">
+              {steps.map((f) => (
+                <li key={f}>{f}</li>
+              ))}
+            </ol>
+          </>
+        )}
+      </div>
+    </Section>
+  );
+}
+
+type NetResult = { types: string[]; ms: number; healthMs: number | null; hint: string };
+
+/** Pre-call network test: ICE candidate gathering (STUN/TURN reachability) and a round-trip to the server. */
+function NetworkTest() {
+  const [running, setRunning] = useState(false);
+  const [res, setRes] = useState<NetResult | null>(null);
+
+  async function run() {
+    setRunning(true);
+    setRes(null);
+    const t0 = performance.now();
+    let healthMs: number | null = null;
+    try {
+      const h0 = performance.now();
+      const r = await fetch("/health", { cache: "no-store" });
+      if (r.ok) healthMs = Math.round(performance.now() - h0);
+    } catch {
+      /* leave null */
+    }
+    const types = new Set<string>();
+    const pc = new RTCPeerConnection({ iceServers: phone.iceServers });
+    pc.createDataChannel("t");
+    await new Promise<void>((done) => {
+      const timer = window.setTimeout(done, 6000);
+      pc.onicecandidate = (e) => {
+        if (!e.candidate) {
+          clearTimeout(timer);
+          done();
+        } else if (e.candidate.type) types.add(e.candidate.type);
+      };
+      void pc.createOffer().then((o) => pc.setLocalDescription(o));
+    });
+    pc.close();
+    const list = ["host", "srflx", "relay"].filter((t) => types.has(t));
+    const configured = phone.iceServers.length > 0;
+    const hint = types.has("relay")
+      ? "TURN works: calls can be relayed even through strict firewalls."
+      : types.has("srflx")
+        ? "UDP to the STUN server works. Direct audio should be fine."
+        : configured
+          ? "No reply from the STUN/TURN server. UDP may be blocked on this network: calls may connect with no audio."
+          : "No STUN/TURN server configured, so only local addresses were found. That is fine when DialDeck is on the same network.";
+    setRes({ types: list, ms: Math.round(performance.now() - t0), healthMs, hint });
+    setRunning(false);
+  }
+
+  return (
+    <Section title="Network test">
+      <div className="space-y-3 px-4 py-3" aria-live="polite">
+        <button className="btn-ghost w-full" disabled={running} onClick={() => void run()}>
+          {running ? "Testing…" : "Test network"}
+        </button>
+        {res && (
+          <div className="space-y-1 text-sm">
+            <p>
+              Test complete. Candidate types: <strong>{res.types.join(", ") || "none"}</strong> ({res.ms} ms)
+            </p>
+            <p>Round trip to DialDeck: {res.healthMs === null ? "failed" : `${res.healthMs} ms`}</p>
+            <p className="text-muted">{res.hint}</p>
+          </div>
+        )}
       </div>
     </Section>
   );

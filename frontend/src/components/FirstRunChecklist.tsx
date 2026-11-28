@@ -3,6 +3,7 @@ import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { enablePush, pushEnabled, pushSupport } from "../lib/push";
 import { useApp } from "../store";
+import { usePrimer } from "./PermissionPrimer";
 
 const HIDE_KEY = "dialdeck.checklist.hidden";
 
@@ -40,6 +41,7 @@ export default function FirstRunChecklist() {
   const [canInstall, setCanInstall] = useState(!!deferredInstall);
   const [called, setCalled] = useState(false);
   const [err, setErr] = useState("");
+  const { ask, primer } = usePrimer();
 
   const refresh = useCallback(async () => {
     try {
@@ -102,14 +104,14 @@ export default function FirstRunChecklist() {
         <button
           className="btn-ghost min-h-9 px-3 text-sm"
           onClick={() =>
-            run(async () => {
+            ask("mic", () => void run(async () => {
               try {
                 const s = await navigator.mediaDevices.getUserMedia({ audio: true });
                 s.getTracks().forEach((t) => t.stop());
               } catch {
                 throw new Error("Microphone access is blocked. Allow it in your browser's site settings.");
               }
-            })
+            }))
           }
         >
           Allow
@@ -130,7 +132,7 @@ export default function FirstRunChecklist() {
               : "So you hear calls when the app is in the background.",
       action:
         support === "ok" ? (
-          <button className="btn-ghost min-h-9 px-3 text-sm" onClick={() => run(enablePush)}>
+          <button className="btn-ghost min-h-9 px-3 text-sm" onClick={() => ask("notifications", () => void run(enablePush))}>
             Turn on
           </button>
         ) : undefined,
@@ -179,6 +181,7 @@ export default function FirstRunChecklist() {
         ))}
       </ul>
       {err && <p className="text-sm text-danger">{err}</p>}
+      {primer}
       <button
         className="text-sm font-medium text-muted"
         onClick={() => {
