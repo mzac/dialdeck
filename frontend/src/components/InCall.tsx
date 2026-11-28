@@ -61,6 +61,7 @@ export default function InCall({ call }: { call: Call }) {
   const [xfer, setXfer] = useState(false);
   const [adding, setAdding] = useState(false);
   const allCalls = usePhone((s) => s.calls);
+  const merged = usePhone((s) => !!s.conference);
   const liveCalls = useMemo(() => allCalls.filter((c) => c.state !== "incoming" && c.state !== "ended"), [allCalls]);
   const setPage = useApp((s) => s.setPage);
   const multi = useApp((s) => s.profiles.filter((p) => p.is_enabled).length > 1);
@@ -145,26 +146,27 @@ export default function InCall({ call }: { call: Call }) {
             <Ctl label="Keypad" onClick={() => setPad(true)} disabled={call.state !== "active"}>
               <Grid3x3 />
             </Ctl>
-            <Ctl label={call.held ? "Resume" : "Hold"} active={call.held} prominent={call.held && liveCalls.length < 2} toggle onClick={() => void phone.toggleHold()} disabled={call.state !== "active"}>
+            <Ctl label={call.held ? "Resume" : "Hold"} active={call.held} prominent={call.held && liveCalls.length < 2} toggle onClick={() => void phone.toggleHold()} disabled={call.state !== "active" || merged}>
               {call.held ? <Play /> : <Pause />}
             </Ctl>
-            <Ctl label="Add call" onClick={() => void addCall()} disabled={call.state !== "active" || liveCalls.length >= 2}>
+            <Ctl label="Add call" onClick={() => void addCall()} disabled={call.state !== "active" || liveCalls.length >= 2 || merged}>
               <UserPlus />
             </Ctl>
-            <Ctl label="Transfer" onClick={() => setXfer(true)} disabled={call.state !== "active"}>
+            <Ctl label="Transfer" onClick={() => setXfer(true)} disabled={call.state !== "active" || merged}>
               <PhoneForwarded />
             </Ctl>
           </div>
         )}
       </div>
 
-      {!failed && !pad && <VideoControls call={call} />}
+      {!failed && !pad && !merged && <VideoControls call={call} />}
 
       {adding && call.state === "active" && <AddCallSheet call={call} onCancel={cancelAdd} onPlaced={() => setAdding(false)} />}
       {xfer && (
         <TransferSheet
-          onTransfer={async (n) => {
-            await phone.transfer(n);
+          onTransfer={async (n, mode) => {
+            if (mode === "consult") await phone.consult(n);
+            else await phone.transfer(n);
             setXfer(false);
           }}
           onClose={() => setXfer(false)}
@@ -186,7 +188,8 @@ export default function InCall({ call }: { call: Call }) {
             aria-label="Hang up"
             onClick={() => {
               haptic("success");
-              phone.hangup();
+              if (merged) liveCalls.forEach((c) => phone.hangup(c.id)); // leaves the whole conference
+              else phone.hangup();
             }}
             disabled={call.state === "ended"}
             className="mx-auto flex h-[4.75rem] w-[4.75rem] items-center justify-center rounded-full bg-red-500 shadow-lg transition active:scale-95 disabled:opacity-50"

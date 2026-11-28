@@ -15,7 +15,8 @@ import {
   Web,
 } from "sip.js";
 import { create } from "zustand";
-import { transferSession } from "../components/TransferSheet";
+import { referSession, transferSession } from "../components/TransferSheet";
+import { type ConferenceHandle, startConference } from "./conference";
 import { api, ApiError, type WebRtcSession } from "../api";
 import { getDevice, micConstraints, onDeviceChange, sinkTo } from "../lib/audioDevices";
 import { displayName } from "../lib/contacts";
@@ -100,6 +101,8 @@ type PhoneState = {
   dnd: boolean; // do not disturb: reject incoming calls
   notice: string; // transient banner, e.g. a call missed while on another call
   videoByProfile: Record<number, boolean>; // profile has "Video calls" enabled (from /webrtc)
+  conference: [string, string] | null; // two calls mixed locally in the browser (3-way merge)
+  consult: { heldId: string; consultId: string } | null; // attended transfer: the held call and the consult call
 };
 
 const RECENTS_KEY = "dialdeck.recents";
@@ -131,6 +134,8 @@ export const usePhone = create<PhoneState>(() => ({
   dnd: loadDnd(),
   notice: "",
   videoByProfile: {},
+  conference: null,
+  consult: null,
 }));
 
 export function logEvent(msg: string) {
@@ -484,6 +489,122 @@ class PhoneEngine {
     if (!this.session || !leg?.creds || !n) return;
     logEvent(`transfer to ${n}`);
     await transferSession(this.session, n, leg.creds.domain);
+  }
+
+  // ---- attended transfer ---------------------------------------------------------------------
+
+  /** Attended transfer, step 1: hold the current call and dial `target` on the same line (call B). */
+  async consult(target: string) {
+    const a = this.focused;
+    const n = cleanNumber(target);
+    if (!a || !this.isUp(a) || !n) throw new Error("No call to transfer");
+    if (this.conf) await this.split();
+    if (!this.canAddCall()) throw new Error("Can't place another call right now");
+    await this.dial(n, a.profileId);
+    const b = this.focused;
+    if (!b || b.id === a.id) throw new Error("Couldn't place the consult call");
+    usePhone.setState({ consult: { heldId: a.id, consultId: b.id } });
+    logEvent(`consult call to ${n}`);
+  }
+
+  /** Why the two live calls cannot be transferred into each other (null: they can). */
+  transferBlocker(): string | null {
+    const ups = [...this.entries.values()].filter((e) => this.isUp(e));
+    if (ups.length !== 2) return "Needs two calls that are both connected";
+    if (ups[0]!.profileId !== ups[1]!.profileId) return "Both calls must be on the same line to transfer";
+    return null;
+  }
+
+  /** Attended transfer, step 2: connect the two remote parties to each other (REFER with Replaces) and drop out. */
+  async transferCalls(fromId: string, toId: string) {
+    const a = this.entries.get(fromId);
+    const b = this.entries.get(toId);
+    const why = this.transferBlocker();
+    if (!a || !b || why) throw new Error(why ?? "Calls are no longer up");
+    if (this.conf) await this.split();
+    logEvent("attended transfer");
+    a.localEnd = b.localEnd = true;
+    try {
+      await referSession(a.session, b.session, [b.session]);
+    } catch (e) {
+      a.localEnd = b.localEnd = false;
+      throw e; // both calls stay up
+    }
+    usePhone.setState({ consult: null });
+  }
+
+  /** Consult is over without a transfer: hang up the consult call and resume the held one. */
+  async cancelConsult() {
+    const c = usePhone.getState().consult;
+    if (!c) return;
+    usePhone.setState({ consult: null });
+    this.hangup(c.consultId);
+    const a = this.entries.get(c.heldId);
+    if (!a) return;
+    for (let i = 0; i < 30 && this.entries.has(c.consultId); i++) await new Promise((r) => setTimeout(r, 100));
+    this.focus(a.id);
+    await this.toggleHold(a.id);
+  }
+
+  // ---- local 3-way merge ---------------------------------------------------------------------
+
+  private conf: { handle: ConferenceHandle; ids: [string, string] } | null = null;
+
+  /** Two connected calls can be merged (any line: the mix happens in the browser). */
+  canMerge() {
+    return !this.conf && [...this.entries.values()].filter((e) => this.isUp(e)).length === 2 && !usePhone.getState().consult;
+  }
+
+  /** Mix both calls: each party hears the other party and us. Both calls are resumed. */
+  async merge() {
+    if (!this.canMerge()) return;
+    const [a, b] = [...this.entries.values()].filter((e) => this.isUp(e)) as [Entry, Entry];
+    for (const e of [a, b]) {
+      if (getCall(e.id)?.camera) {
+        this.stopCamerasOf(e); // video is off while merged
+        patchCallId(e.id, { camera: false });
+      }
+      if (getCall(e.id)?.held && !(await this.setHold(e, false))) throw new Error("Couldn't resume both calls");
+    }
+    const leg = (e: Entry) => {
+      const pc = this.pcOf(e)!;
+      const remote = pc.getReceivers().find((r) => r.track.kind === "audio")?.track;
+      const mic = pc.getSenders().find((s) => s.track?.kind === "audio")?.track ?? null;
+      if (!remote) throw new Error("No audio to mix");
+      return { pc, remote, mic };
+    };
+    const muted = getCall(focusId ?? a.id)?.muted ?? false;
+    const handle = await startConference(leg(a), leg(b), muted);
+    this.conf = { handle, ids: [a.id, b.id] };
+    usePhone.setState({ conference: [a.id, b.id] });
+    patchCallId(a.id, { muted });
+    patchCallId(b.id, { muted });
+    logEvent("calls merged");
+  }
+
+  /** Leave the merge: the original microphone goes back on each call. Stays on the same call(s), un-merged. */
+  private async unmerge() {
+    const c = this.conf;
+    if (!c) return;
+    this.conf = null;
+    usePhone.setState({ conference: null });
+    await c.handle.stop();
+    for (const id of c.ids) {
+      const e = this.entries.get(id);
+      if (e) this.applyHoldMedia(e, getCall(id)?.held ?? false);
+    }
+    logEvent("calls un-merged");
+  }
+
+  /** Split the conference: the other call goes on hold again, the focused one stays live. */
+  async split() {
+    const c = this.conf;
+    if (!c) return;
+    await this.unmerge();
+    const keep = focusId && c.ids.includes(focusId) ? focusId : c.ids[0];
+    const other = c.ids.find((i) => i !== keep);
+    const e = other ? this.entries.get(other) : undefined;
+    if (e && this.isUp(e)) await this.setHold(e, true);
   }
 
   /** Re-read what this line may do (e.g. after "Video calls" was switched) without re-registering. */
@@ -864,6 +985,9 @@ class PhoneEngine {
     const wasFocus = focusId === e.id;
     if (wasFocus) this.stopVideoWatch(); // before the session is dropped: needs its peer connection to release the camera
     else this.stopCamerasOf(e);
+    if (this.conf?.ids.includes(e.id)) void this.unmerge(); // a party left: the other goes back to a normal call
+    const cs = usePhone.getState().consult;
+    if (cs && (cs.heldId === e.id || cs.consultId === e.id)) usePhone.setState({ consult: null });
     this.entries.delete(e.id);
     this.autoAnswer = null;
     this.ownTracks.delete(e.id);
@@ -935,6 +1059,12 @@ class PhoneEngine {
     const call = usePhone.getState().call;
     if (!call) return;
     const muted = !call.muted;
+    if (this.conf) {
+      // merged: muting silences our microphone in both mixes (not the other party's voice)
+      this.conf.handle.setMuted(muted);
+      for (const id of this.conf.ids) patchCallId(id, { muted });
+      return;
+    }
     this.pc()
       ?.getSenders()
       .forEach((s) => s.track && s.track.kind === "audio" && (s.track.enabled = !muted && !call.held));
@@ -1008,6 +1138,7 @@ class PhoneEngine {
   async toggleHold(id?: string): Promise<boolean> {
     const e = this.entryOf(id);
     if (!e) return false;
+    if (this.conf) await this.split(); // holding while merged: leave the conference first
     if (e.holdOp) await e.holdOp; // a hold in flight settles first, so we never double-toggle
     const call = getCall(e.id);
     if (!call || !this.isUp(e)) return false;
@@ -1020,6 +1151,7 @@ class PhoneEngine {
   async ensureHeld(id?: string): Promise<boolean> {
     const e = this.entryOf(id);
     if (!e) return false;
+    if (this.conf) await this.split();
     if (e.holdOp) return e.holdOp;
     const call = getCall(e.id);
     if (!call || !this.isUp(e)) return false;
@@ -1040,6 +1172,7 @@ class PhoneEngine {
 
   /** Two calls: make the held one live and hold the other. */
   async swap() {
+    if (this.conf) return;
     const calls = usePhone.getState().calls.filter((c) => this.entries.has(c.id) && c.state === "active");
     if (calls.length < 2) return;
     const target = calls.find((c) => c.held) ?? calls.find((c) => c.id !== focusId)!;
@@ -1246,6 +1379,7 @@ class PhoneEngine {
 
   /** Camera button: stop sending (camera light off), start again, or, on an audio call, upgrade it to video. */
   async toggleCamera() {
+    if (this.conf) return; // video is off while calls are merged
     const call = usePhone.getState().call;
     const vt = this.videoTransceiver();
     if (!call || call.state !== "active") return;
@@ -1311,6 +1445,7 @@ class PhoneEngine {
 
   /** Mid-call upgrade: add video to an audio call with a re-INVITE. Falls back to audio if the other side can't. */
   async startVideo() {
+    if (this.conf) return;
     const s = this.session;
     const call = usePhone.getState().call;
     if (!s || !call || s.state !== SessionState.Established || call.held) return;
