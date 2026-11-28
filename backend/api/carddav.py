@@ -3,6 +3,7 @@
 import hashlib
 import json
 import time
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator
@@ -104,6 +105,8 @@ async def update_account(
     aid: int, body: AccountIn, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)
 ):
     a = await _own(aid, user, db)
+    if urlsplit(a.url).hostname != urlsplit(body.url).hostname and not body.password:
+        raise HTTPException(400, "Enter the password again when you change the server")
     moved = (a.url, a.username) != (body.url, body.username) or bool(body.password)
     a.label, a.url, a.username, a.enabled = body.label, body.url, body.username, body.enabled
     if body.password:
@@ -121,6 +124,8 @@ async def delete_account(aid: int, user: User = Depends(current_user), db: Async
     await carddav.clear_cards(db, a)  # also bumps the contacts revision
     await db.delete(a)
     await db.commit()
+    carddav.forget_account(aid)
+    _last_manual.pop(aid, None)
     return Response(status_code=204)
 
 

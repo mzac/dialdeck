@@ -238,3 +238,26 @@ async def test_admin_test_endpoint(api, admin, make_user, configured):
     assert r.status_code == 200 and r.json()["ok"] is True
     bob = await make_user("bob")
     assert (await bob.post("/api/admin/ldap/test")).status_code == 403
+
+
+def test_same_number_rules():
+    assert ldapdir._same_number("5550100106", "15550100106")  # long: suffix either way
+    assert ldapdir._same_number("15550100106", "5550100106")
+    assert ldapdir._same_number("1006", "1006")
+    assert not ldapdir._same_number("2001006", "1006")  # a short extension never matches a longer number's tail
+    assert not ldapdir._same_number("1006", "2001006")
+    assert not ldapdir._same_number("", "1006")
+
+
+async def test_lookup_short_extension_not_mislabelled(configured):
+    # Frank's long number ends in 0106; "0106" alone must not name him
+    assert await ldapdir.lookup("0106") is None
+
+
+def test_lookup_and_search_use_separate_rate_buckets():
+    ldapdir._hits.clear()
+    for _ in range(ldapdir.RATE_LIMIT):
+        ldapdir.rate_check(1, "search")
+    with pytest.raises(ldapdir.RateLimited):
+        ldapdir.rate_check(1, "search")
+    ldapdir.rate_check(1, "lookup")

@@ -201,14 +201,12 @@ def _check_attr(attr: str) -> None:
 
 
 def _item(body: str) -> bytes:
-    for op, tag in ((">=", 0xA5), ("<=", 0xA6)):
-        if op in body:
-            attr, val = body.split(op, 1)
-            _check_attr(attr)
-            return enc_seq(enc_octets(attr), enc_octets(_unescape(val)), tag=tag)
     if "=" not in body:
         raise LdapError("filter item needs '='")
     attr, val = body.split("=", 1)
+    if attr[-1:] in (">", "<"):
+        _check_attr(attr[:-1])
+        return enc_seq(enc_octets(attr[:-1]), enc_octets(_unescape(val)), tag=0xA5 if attr[-1] == ">" else 0xA6)
     _check_attr(attr)
     if val == "*":
         return enc_octets(attr, tag=0x87)  # present
@@ -474,6 +472,9 @@ class Connection:
         op = self._read_msg(mid)
         if op.tag != APP_EXT_RES or parse_result(op).code != RC_SUCCESS:
             raise LdapError("server refused StartTLS")
+        if self._buf:
+            raise LdapError("data after StartTLS response")
+        self._buf = b""
         assert self._sock
         self._sock = self._ctx().wrap_socket(self._sock, server_hostname=self.host)
 

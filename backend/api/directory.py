@@ -112,16 +112,14 @@ async def get_directory(
     """Household entries plus listed users (never the caller). Only name/extension of users is exposed."""
     shared = await _shared_all(db)
     q = (
-        select(DirectoryListing, User.username)
+        select(DirectoryListing)
         .join(User, User.id == DirectoryListing.user_id)
         .where(DirectoryListing.listed.is_(True), User.is_disabled.is_(False), User.id != user.id)
         .where(DirectoryListing.extension != "")
     )
-    users = [
-        {"user_id": r.user_id, "name": r.display_name or uname, "extension": r.extension}
-        for r, uname in (await db.execute(q)).all()
-    ]
-    users.sort(key=lambda u: (u["name"].lower(), u["user_id"]))
+    # No login names and no user ids in the payload: a blank display name falls back to the extension.
+    users = [{"name": r.display_name.strip() or r.extension, "extension": r.extension} for r in await db.scalars(q)]
+    users.sort(key=lambda u: (u["name"].lower(), u["extension"]))
     out = {"shared": shared, "users": users}
     etag = '"d-' + hashlib.sha1(json.dumps(out, sort_keys=True).encode()).hexdigest()[:16] + '"'
     headers = {"ETag": etag, "Cache-Control": "private, no-store"}
