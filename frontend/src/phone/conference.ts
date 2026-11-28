@@ -49,8 +49,34 @@ export async function startConference(a: ConfLeg, b: ConfLeg, muted: boolean): P
   const mixA = toA.stream.getAudioTracks()[0]!;
   const mixB = toB.stream.getAudioTracks()[0]!;
   const prev = { a: sa.track, b: sb.track };
-  await sa.replaceTrack(mixA);
-  await sb.replaceTrack(mixB);
+  // A suspended context (backgrounded tab, iOS interruption) silences the mix, so wake it whenever it stops.
+  const wake = () => {
+    if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
+  };
+  ctx.onstatechange = wake;
+  document.addEventListener("visibilitychange", wake);
+  const cleanup = () => {
+    ctx.onstatechange = null;
+    document.removeEventListener("visibilitychange", wake);
+    mixA.stop();
+    mixB.stop();
+    void ctx.close().catch(() => {});
+  };
+  try {
+    await sa.replaceTrack(mixA);
+    await sb.replaceTrack(mixB);
+  } catch {
+    // Half-merged is worse than not merged: put each call's own track back.
+    for (const [s, t] of [[sa, a.mic ?? prev.a], [sb, b.mic ?? prev.b]] as const) {
+      try {
+        if (t && t.readyState === "live") await s.replaceTrack(t);
+      } catch {
+        /* the call is gone */
+      }
+    }
+    cleanup();
+    throw new Error("Couldn't merge calls");
+  }
   let stopped = false;
   return {
     setMuted(m) {
@@ -69,9 +95,7 @@ export async function startConference(a: ConfLeg, b: ConfLeg, muted: boolean): P
       };
       await back(sa, a.mic ?? prev.a);
       await back(sb, b.mic ?? prev.b);
-      mixA.stop();
-      mixB.stop();
-      void ctx.close().catch(() => {});
+      cleanup();
     },
   };
 }

@@ -1,16 +1,21 @@
 """Server-side call screening: per-user block list and preferences (see backend/asterisk/render.py for enforcement)."""
 
 import json
+import logging
+import re
 from datetime import datetime
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, UniqueConstraint, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
-from .asterisk.render import Screening, validate_screening
+from .asterisk.render import MAX_SCREEN_ENTRIES, Screening, validate_screening
 from .database import Base
 from .models import Favorite, now
 from .models_contacts import Contact, ContactNumber
+from .schemas import validate_block_entry
+
+log = logging.getLogger("dialdeck.screening")
 
 MAX_BLOCKED = 500
 MAX_BYPASS_CONTACTS = 50
@@ -84,17 +89,34 @@ async def load_screening(db: AsyncSession, owner_ids: set[int]) -> dict[int, Scr
                     .where(Contact.owner_id == oid, ContactNumber.owner_id == oid, Contact.id.in_(ids))
                 )
                 bypass += [d for (d,) in nums.all()]
+        mine: list[str] = []
+        for d in blocked.get(oid, []):
+            try:
+                mine.append(validate_block_entry(d))
+            except ValueError:
+                log.warning("screening: user %s has an invalid blocked entry, skipped", oid)
+        # The block list is always kept; bypass numbers get what is left of the render budget.
+        good = [d for d in dict.fromkeys(bypass) if re.fullmatch(r"[0-9]{3,32}", d)]
+        if len(good) != len(set(bypass)):
+            log.warning("screening: user %s has bypass numbers that are not 3-32 digits, skipped", oid)
+        room = max(0, MAX_SCREEN_ENTRIES - len(mine))
+        if len(good) > room:
+            log.warning("screening: user %s has too many bypass numbers, using the first %s", oid, room)
+        raw = {
+            "blocked": mine,
+            "anonymous": p.anonymous if p else "allow",
+            "quiet_enabled": bool(p and p.quiet_enabled),
+            "quiet": loads_list(p.quiet_json) if p else [],
+            "timezone": p.timezone if p else "",
+            "bypass": good[:room],
+        }
         try:
-            out[oid] = validate_screening(
-                {
-                    "blocked": blocked.get(oid, []),
-                    "anonymous": p.anonymous if p else "allow",
-                    "quiet_enabled": bool(p and p.quiet_enabled),
-                    "quiet": loads_list(p.quiet_json) if p else [],
-                    "timezone": p.timezone if p else "",
-                    "bypass": [d for d in dict.fromkeys(bypass) if d.isdigit() and len(d) >= 3],
-                }
-            )
+            out[oid] = validate_screening(raw)
         except ValueError:
-            continue
+            # Bad preferences (hand-edited DB): keep the block list rather than silently dropping all screening.
+            log.warning("screening: user %s has invalid preferences; only the block list is applied", oid)
+            try:
+                out[oid] = validate_screening({"blocked": mine})
+            except ValueError:
+                log.exception("screening: user %s block list could not be rendered", oid)
     return out

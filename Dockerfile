@@ -51,4 +51,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
 # tini reaps Asterisk and forwards signals so calls hang up cleanly on stop.
 ENTRYPOINT ["/sbin/tini", "--"]
 # X-Forwarded-* headers are trusted only from FORWARDED_ALLOW_IPS (set it to your reverse proxy's IP).
-CMD ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
+CMD ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--ws-max-size", "65536"]

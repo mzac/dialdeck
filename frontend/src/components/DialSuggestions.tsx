@@ -86,8 +86,8 @@ export function DialerHint({ number }: { number: string }) {
           {name}
         </span>
       ) : digits.length >= 3 && number !== DIAG_CODE ? (
-        <button type="button" aria-label="Add to contacts" onClick={() => openAddContact({ number })} className="flex items-center gap-1 text-muted underline-offset-2 hover:underline">
-          <UserPlus size={14} /> Add to contacts
+        <button type="button" aria-label="Save as contact" onClick={() => openAddContact({ number })} className="flex items-center gap-1 text-muted underline-offset-2 hover:underline">
+          <UserPlus size={14} /> Save as contact
         </button>
       ) : null}
     </div>
