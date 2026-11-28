@@ -150,6 +150,10 @@ Everything is optional.
 | `VAPID_SUBJECT` | project URL | Contact (`mailto:` or `https:`) sent to push services |
 | `BASE_PATH` | `/` | Serve the app under a sub-path (`/dialdeck`). The proxy must NOT strip the prefix. See [docs/deployment.md](docs/deployment.md#hosting-under-a-sub-path) |
 | `PUBLIC_URL` | derived per request | The address users type, incl. any sub-path (`https://example.com/dialdeck`). Used for passkeys, QR / bookmarklet links and webhooks. Also editable in Settings |
+| `OUTBOUND_ALLOWED_HOSTS` | *(empty)* | Servers DialDeck may contact for CardDAV and LDAP: names, `*.suffix`, `name:port`; `http://name` allows plain HTTP. Empty switches the features off. See [docs/directories.md](docs/directories.md) |
+| `OUTBOUND_ALLOW_PRIVATE` | `false` | Let allowed hosts resolve to LAN addresses (Nextcloud at home). Loopback and link-local are always refused |
+| `CARDDAV_ENABLED` / `CARDDAV_SYNC_MINUTES` / `CARDDAV_CA_PEM` | `true` / `60` / *(empty)* | Read-only CardDAV address books: on/off, background sync interval (min 15), extra CA for a private CA |
+| `LDAP_SERVER`, `LDAP_PORT`, `LDAP_TLS`, `LDAP_BIND_DN`, `LDAP_BIND_PASSWORD`, `LDAP_BASE_DN`, `LDAP_USER_FILTER`, `LDAP_CA_PEM`, `LDAP_ALLOW_PLAINTEXT`... | *(empty)* | LDAP directory lookup (search and caller names). All also editable under Server settings |
 | `LOG_LEVEL` | `INFO` | `DEBUG` also logs every Asterisk call step |
 
 ## Image tags, SSO and backups

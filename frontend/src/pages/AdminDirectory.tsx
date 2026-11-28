@@ -74,7 +74,7 @@ export default function AdminDirectory() {
         ))}
       </ul>
       {draft && (
-        <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/50 md:items-center" onClick={(e) => e.target === e.currentTarget && setDraft(null)} onKeyDown={(e) => e.key === "Escape" && setDraft(null)}>
+        <div role="presentation" className="fixed inset-0 z-40 flex items-end justify-center bg-black/50 md:items-center" onClick={(e) => e.target === e.currentTarget && setDraft(null)} onKeyDown={(e) => e.key === "Escape" && setDraft(null)}>
           <form
             role="dialog"
             aria-modal="true"

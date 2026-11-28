@@ -32,7 +32,8 @@ your admin configured or used a feature:
 | STUN / TURN server | Only if an admin sets one (none by default) | Standard ICE connectivity checks |
 | Your single sign-on provider (OIDC) | Only if an admin configures SSO | Standard OpenID Connect login and token exchange |
 | CardDAV address book server (Nextcloud, Radicale, iCloud...) | Only if an admin lists the host under "Allowed outbound hosts" **and** a user adds an address book. Syncs about hourly (admin-set, 15 min minimum) and on "Sync now" | HTTPS requests (PROPFIND/REPORT) with the username and app password the user entered, to read contacts. Read-only: nothing is written back. The password is stored encrypted and never shown again. Every such request goes through one guard that refuses loopback, link-local and (unless the admin opts in) private-network addresses |
-| LDAP and IMAP voicemail servers (planned) | Only if an admin configures them and lists the host | Requests to the server you configured |
+| LDAP / Active Directory server | Only if an admin configures it **and** lists the host under "Allowed outbound hosts". Queried when a user searches the directory (2+ characters) or a call rings from an unknown number; results are cached in memory for 10 minutes | LDAPS or StartTLS (plaintext only if the admin explicitly allows it). The admin's read-only bind account searches for the typed text or number. Only name and phone numbers of up to 20 matches are returned, never a full export. Same guard as above |
+| IMAP voicemail servers (planned) | Only if an admin configures them and lists the host | Requests to the server you configured |
 
 The web app loads **no** third-party resources: no external fonts, scripts, CDNs, trackers or ads. Everything is
 served by your own DialDeck server, and the Content-Security-Policy enforces that (`default-src 'self'`).

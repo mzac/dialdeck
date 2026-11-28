@@ -26,5 +26,18 @@ services:
     build: demo/pbx
     restart: unless-stopped
 
+  # Directory fixtures (CardDAV + LDAP) for tools/e2e.sh only. Off unless `--profile fixtures` is given, so the demo
+  # stack is unchanged: docker compose --profile fixtures -f docker-compose.demo.yml -f tools/docker-compose.fixtures.yml ...
+  fixtures:
+    profiles: [fixtures]
+    build:
+      context: .
+      dockerfile: demo/fixtures/Dockerfile
+    restart: unless-stopped
+    mem_limit: 64m
+    volumes:
+      - fixtures-ca:/ca
+
 volumes:
   demo-data:
+  fixtures-ca:

@@ -16,6 +16,23 @@ from playwright.sync_api import expect
 
 
 def checks(browser, alice, bob, h) -> None:
+    try:
+        _checks(browser, alice, bob, h)
+    finally:  # leave no household entries, no carol and no "Al" contacts behind
+        _, d = h.api(alice, "GET", "/api/directory")
+        for e in (d or {}).get("shared", []):
+            h.api(alice, "DELETE", f"/api/admin/directory/shared/{e['id']}")
+        _, users = h.api(alice, "GET", "/api/users")
+        for u in users or []:
+            if u["username"] == "carol":
+                h.api(alice, "DELETE", f"/api/users/{u['id']}")
+        _, cs = h.api(bob, "GET", "/api/contacts")
+        for c in cs or []:
+            if c["name"] in ("Al", "Albert"):
+                h.api(bob, "DELETE", f"/api/contacts/{c['id']}")
+
+
+def _checks(browser, alice, bob, h) -> None:
     check = h.check
 
     # ---- household directory (#7): admin writes, bob reads --------------------------------------------------

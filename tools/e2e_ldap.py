@@ -19,10 +19,20 @@ from playwright.sync_api import expect
 
 
 def checks(browser, alice, bob, h) -> None:
+    try:
+        _checks(browser, alice, bob, h)
+    finally:
+        # leave LDAP off so later modules and reruns start clean
+        h.api(alice, "PUT", "/api/admin/settings", {"values": {"LDAP_SERVER": "", "LDAP_BIND_PASSWORD": ""}})
+
+
+def _checks(browser, alice, bob, h) -> None:
     check = h.check
     host = os.environ.get("E2E_LDAP_HOST", "fixtures")
     port = int(os.environ.get("E2E_LDAP_PORT", "3389"))
     ca = os.environ.get("E2E_LDAP_CA_PEM", "")
+    if not ca and os.environ.get("FIXTURES_CONTAINER"):  # the fixtures container generated the CA at start
+        ca = h.sh(os.environ["FIXTURES_CONTAINER"], "cat /ca/ca.pem")
     if not ca and os.environ.get("E2E_LDAP_CA_FILE"):
         with open(os.environ["E2E_LDAP_CA_FILE"]) as f:
             ca = f.read()

@@ -111,6 +111,7 @@ export default function MergeSheet({ a, b, onClose }: { a: Contact; b: Contact; 
 
   return createPortal(
     <div
+      role="presentation"
       className="fixed inset-0 z-40 flex items-end justify-center bg-black/50 md:items-center"
       onClick={(e) => e.target === e.currentTarget && onClose()}
       onKeyDown={(e) => e.key === "Escape" && onClose()}

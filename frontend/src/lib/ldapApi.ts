@@ -47,10 +47,7 @@ export async function ldapLookup(number: string): Promise<string> {
 export function useLdapSearch(q: string, delay = 250): LdapPerson[] {
   const [people, setPeople] = useState<LdapPerson[]>([]);
   useEffect(() => {
-    if (q.trim().length < MIN_QUERY) {
-      setPeople([]);
-      return;
-    }
+    if (q.trim().length < MIN_QUERY) return;
     let live = true;
     const id = window.setTimeout(() => void searchLdap(q).then((p) => live && setPeople(p)), delay);
     return () => {
@@ -58,7 +55,7 @@ export function useLdapSearch(q: string, delay = 250): LdapPerson[] {
       window.clearTimeout(id);
     };
   }, [q, delay]);
-  return people;
+  return q.trim().length < MIN_QUERY ? [] : people;
 }
 
 /**
