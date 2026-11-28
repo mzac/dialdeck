@@ -109,3 +109,22 @@ async def test_connections_overwrite_deleted_data(app):
 
     async with database.engine.connect() as conn:
         assert (await conn.exec_driver_sql("PRAGMA secure_delete")).scalar() == 1
+
+
+def test_tighten_fixes_modes_and_prunes(tmp_path):
+    import os
+
+    from backend.migrations import _tighten
+
+    db = tmp_path / "dialdeck.db"
+    db.write_bytes(b"x")
+    os.chmod(db, 0o644)
+    for v in range(5):
+        b = tmp_path / f"dialdeck.db.bak-v{v}"
+        b.write_bytes(b"x")
+        os.chmod(b, 0o644)
+    _tighten(db)
+    assert db.stat().st_mode & 0o777 == 0o600
+    left = sorted(p.name for p in tmp_path.glob("dialdeck.db.bak-v*"))
+    assert left == ["dialdeck.db.bak-v3", "dialdeck.db.bak-v4"]
+    assert all(p.stat().st_mode & 0o777 == 0o600 for p in tmp_path.glob("dialdeck.db.bak-v*"))
