@@ -198,7 +198,7 @@ Only tested against an Asterisk "PBX" so far. Real providers and FreePBX/3CX are
 
 ## Docs
 
-[Architecture](docs/architecture.md) · [Deployment, HTTPS & no-audio troubleshooting](docs/deployment.md) · [Privacy](PRIVACY.md) · [Security, SSO & backups](docs/security.md) · [Roadmap](docs/roadmap.md) · [Development](CLAUDE.md)
+[Architecture](docs/architecture.md) · [Deployment, HTTPS & no-audio troubleshooting](docs/deployment.md) · [Privacy](PRIVACY.md) · [Security, SSO & backups](docs/security.md) · [Roadmap](https://github.com/mzac/dialdeck/milestone/1) · [Development](CLAUDE.md)
 
 ## License
 
