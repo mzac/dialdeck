@@ -16,9 +16,12 @@
 import { createElement, Fragment, type ReactNode, useSyncExternalStore } from "react";
 import { api } from "../api";
 import core from "../i18n/en/core.json";
+import dialer from "../i18n/en/dialer.json";
 import directory from "../i18n/en/directory.json";
 
-export type MessageKey = keyof typeof core | keyof typeof directory; // | keyof typeof import("../i18n/en/<ns>.json") per added namespace
+export type MessageKey = keyof typeof core | keyof typeof dialer | keyof typeof directory;
+
+
 export type Params = Record<string, string | number>;
 export type RichParams = Record<string, string | number | ReactNode>;
 
