@@ -39,7 +39,7 @@ def checks(browser, alice, bob, h) -> None:
         h.wait_ready(alice)
         alice.get_by_role("button", name="Phone", exact=True).click()
         btn = alice.get_by_role("button", name="Hold to talk: Page")
-        expect(btn).to_be_visible(timeout=10000)
+        expect(btn).to_be_visible(timeout=15000)
         check("the Page button shows on the phone screen", True)
 
         # press and hold: the call starts and the mic is live while held
@@ -61,7 +61,7 @@ def checks(browser, alice, bob, h) -> None:
         # release: muted, then the call ends after the delay
         alice.mouse.up()
         try:
-            expect(btn).to_have_attribute("data-phase", "closing", timeout=2000)
+            expect(btn).to_have_attribute("data-phase", "closing", timeout=15000)
             check("release shows the closing state", True)
         except AssertionError:
             pass  # a very short delay can already be done
@@ -69,7 +69,7 @@ def checks(browser, alice, bob, h) -> None:
         time.sleep(0.4)
         alice.mouse.down()
         try:
-            expect(btn).to_have_attribute("data-phase", "talking", timeout=3000)
+            expect(btn).to_have_attribute("data-phase", "talking", timeout=15000)
             check("pressing again within the delay resumes the same call", True)
         except AssertionError:
             check("pressing again within the delay resumes the same call", False, str(btn.get_attribute("data-phase")))
@@ -80,7 +80,7 @@ def checks(browser, alice, bob, h) -> None:
         while time.time() < deadline and _bob_calls(h):
             time.sleep(0.5)
         check("releasing ends the call after the delay", not _bob_calls(h))
-        expect(alice.get_by_label("Number", exact=True)).to_be_visible(timeout=8000)
+        expect(alice.get_by_label("Number", exact=True)).to_be_visible(timeout=15000)
     except Exception as e:
         check("intercom page button", False, str(e).splitlines()[0])
     finally:

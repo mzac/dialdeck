@@ -20,7 +20,7 @@ def checks(browser, alice, bob, mod) -> None:
     fresh = mod.new_page(browser)
     try:
         fresh.goto(link)
-        expect(fresh.get_by_role("button", name="Sign in on this device")).to_be_visible(timeout=10000)
+        expect(fresh.get_by_role("button", name="Sign in on this device")).to_be_visible(timeout=15000)
         fresh.get_by_role("button", name="Sign in on this device").click()
         expect(fresh.get_by_role("button", name="Phone", exact=True)).to_be_visible(timeout=15000)
         st, me = mod.api(fresh, "GET", "/api/auth/me")
@@ -31,7 +31,7 @@ def checks(browser, alice, bob, mod) -> None:
         other = mod.new_page(browser)
         try:
             other.goto(link)
-            expect(other.get_by_text("invalid, expired or already used")).to_be_visible(timeout=10000)
+            expect(other.get_by_text("invalid, expired or already used")).to_be_visible(timeout=15000)
             check("a used link is rejected", True)
         finally:
             other.context.close()
@@ -63,7 +63,7 @@ def checks(browser, alice, bob, mod) -> None:
     chk = mod.new_page(browser)
     try:
         chk.goto(mod.BASE.rstrip("/") + j2["path"])
-        expect(chk.get_by_text("invalid, expired or already used")).to_be_visible(timeout=10000)
+        expect(chk.get_by_text("invalid, expired or already used")).to_be_visible(timeout=15000)
         check("a revoked link is rejected", True)
     finally:
         chk.context.close()

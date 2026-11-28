@@ -1894,7 +1894,7 @@ class PhoneEngine {
       codec: "",
       localCandidate: "",
       remoteCandidate: "",
-      video: { bytesSent: 0, bytesReceived: 0, framesDecoded: 0, framesSent: 0, frameWidth: 0, codec: "" },
+      video: { bytesSent: 0, bytesReceived: 0, framesDecoded: 0, framesSent: 0, frameWidth: 0, codec: "", keyFrames: 0, pliSent: 0, firSent: 0, packetsLost: 0, pliReceived: 0, keyFramesEncoded: 0 },
     };
     const report = await pc.getStats();
     report.forEach((r) => {
@@ -1910,10 +1910,16 @@ class PhoneEngine {
       if (r.type === "outbound-rtp" && r.kind === "video") {
         out.video.bytesSent += r.bytesSent ?? 0;
         out.video.framesSent += r.framesSent ?? 0;
+        out.video.pliReceived += r.pliCount ?? 0;
+        out.video.keyFramesEncoded += r.keyFramesEncoded ?? 0;
       }
       if (r.type === "inbound-rtp" && r.kind === "video") {
         out.video.bytesReceived += r.bytesReceived ?? 0;
         out.video.framesDecoded += r.framesDecoded ?? 0;
+        out.video.keyFrames += r.keyFramesDecoded ?? 0; // diagnostics for the e2e video checks (keyframe requests through Asterisk)
+        out.video.pliSent += r.pliCount ?? 0;
+        out.video.firSent += r.firCount ?? 0;
+        out.video.packetsLost += r.packetsLost ?? 0;
         out.video.frameWidth = r.frameWidth ?? out.video.frameWidth;
         const vc = r.codecId ? report.get(r.codecId) : null;
         if (vc) out.video.codec = vc.mimeType;

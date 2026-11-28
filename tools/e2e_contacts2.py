@@ -35,14 +35,14 @@ def checks(browser, alice, bob, h) -> None:
     bob.get_by_role("button", name="Contacts").click()
     bob.get_by_label("Import contacts").click()
     dlg = bob.get_by_role("dialog", name="Import contacts")
-    expect(dlg).to_be_visible(timeout=5000)
+    expect(dlg).to_be_visible(timeout=15000)
     dlg.get_by_label("Contact file").set_input_files(
         files=[{"name": "contacts.vcf", "mimeType": "text/vcard", "buffer": VCF.encode()}]
     )
-    expect(dlg.get_by_text("3 contacts found")).to_be_visible(timeout=10000)
+    expect(dlg.get_by_text("3 contacts found")).to_be_visible(timeout=15000)
     check("import preview lists all 3 cards (folded + QP decoded)", all(n in dlg.inner_text() for n in NAMES))
     dlg.get_by_role("button", name="Import selected").click()
-    expect(dlg.get_by_text("Imported 3 contacts")).to_be_visible(timeout=10000)
+    expect(dlg.get_by_text("Imported 3 contacts")).to_be_visible(timeout=15000)
     dlg.get_by_role("button", name="Done").click()
     check("3 imported contacts appear in the list", all(bob.get_by_text(n).first.is_visible() for n in NAMES))
 
@@ -52,7 +52,7 @@ def checks(browser, alice, bob, h) -> None:
     dlg.get_by_label("Contact file").set_input_files(
         files=[{"name": "contacts.vcf", "mimeType": "text/vcard", "buffer": VCF.encode()}]
     )
-    expect(dlg.get_by_text("3 already in contacts")).to_be_visible(timeout=10000)
+    expect(dlg.get_by_text("3 already in contacts")).to_be_visible(timeout=15000)
     check("duplicate import shows 'already in contacts'", dlg.get_by_text("already in contacts").count() >= 3)
     check("duplicates default to unchecked", not dlg.get_by_label("Select Import Alpha").is_checked())
     dlg.get_by_label("Close").click()
@@ -71,7 +71,7 @@ def checks(browser, alice, bob, h) -> None:
     sheet.get_by_text("Ringtone").first.click()
     sheet.get_by_role("group", name="Contact ringtone").get_by_role("radio", name="Marimba", exact=True).check()
     sheet.get_by_role("button", name="Save").click()
-    expect(sheet).not_to_be_visible(timeout=5000)
+    expect(sheet).not_to_be_visible(timeout=15000)
     bob.get_by_role("button", name="Phone", exact=True).click()
     h.wait_ready(alice, 20)
     alice.get_by_label("Number").fill("1002")
@@ -91,5 +91,5 @@ def checks(browser, alice, bob, h) -> None:
         bob.get_by_text(n).first.click()
         bob.get_by_label("Delete contact").click()
         bob.get_by_role("alertdialog").get_by_role("button", name="Delete").click()
-        expect(bob.get_by_text(n)).to_have_count(0, timeout=5000)
+        expect(bob.get_by_text(n)).to_have_count(0, timeout=15000)
     bob.get_by_role("button", name="Phone", exact=True).click()

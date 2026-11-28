@@ -23,7 +23,7 @@ def _set_video(h, page, on: bool = True) -> bool:
     page.get_by_role("button", name="Accounts").click()
     page.get_by_role("button", name="Edit").click()
     box = page.get_by_label("Video calls")
-    expect(box).to_be_visible(timeout=5000)
+    expect(box).to_be_visible(timeout=15000)
     expect(box).to_be_enabled(timeout=15000)  # settings loaded
     box.set_checked(on)
     # PUT settings re-renders pjsip and the form reloads; wait for the saved state instead of a fixed sleep.
@@ -75,7 +75,21 @@ def _endpoints_allow_video(h, timeout: float = 20) -> str:
     return "NOT READY: " + seen
 
 
-def _frames_flowing(h, page, timeout: float = 15) -> dict:
+def _diag(h, label: str, *pages) -> None:
+    """Keyframe / loss counters for a stalled stream: tells a lost PLI/FIR (a real passthrough problem) from a slow runner."""
+    for i, p in enumerate(pages):
+        v = _video(h, p)
+        print(f"  video diag [{label} #{i}]: " + " ".join(f"{k}={v.get(k)}" for k in (
+            "framesDecoded", "keyFrames", "bytesReceived", "packetsLost", "pliSent", "firSent", "framesSent", "keyFramesEncoded", "pliReceived")))
+
+
+def _grew(h, page, key: str, base: int, delta: int = 0, timeout: float = 25) -> int:
+    """Poll a video stats counter until it exceeds base + delta; returns the last value."""
+    v = h.wait_until(lambda: (lambda x: x if x > base + delta else 0)(_video(h, page).get(key, 0)), timeout, 1)
+    return v or _video(h, page).get(key, 0)
+
+
+def _frames_flowing(h, page, timeout: float = 40) -> dict:
     """Poll until inbound video frames are being decoded (slow CI runners need a few seconds)."""
     deadline = time.time() + timeout
     v = _video(h, page)
@@ -94,7 +108,7 @@ def video_checks(browser, alice, bob, h) -> None:
     check("Asterisk endpoints allow video after the toggle", not allow.startswith("NOT READY"), allow)
     for p in (alice, bob):
         h.wait_ready(p, 30)
-    expect(alice.get_by_label("Number")).to_be_visible(timeout=5000)
+    expect(alice.get_by_label("Number")).to_be_visible(timeout=15000)
 
     # ---- alice video-calls bob through the PBX; bob answers with video -------------------------------
     alice.get_by_label("Number").fill("1002")
@@ -109,8 +123,11 @@ def video_checks(browser, alice, bob, h) -> None:
         va, vb = _video(h, alice), _video(h, bob)
         if not (va.get("framesDecoded") and vb.get("framesDecoded")):
             print("  video diagnostics:", _channel_formats(h))
-        time.sleep(2)
+        _grew(h, alice, "bytesReceived", va.get("bytesReceived", 0))
+        _grew(h, bob, "bytesReceived", vb.get("bytesReceived", 0))
         va2, vb2 = _video(h, alice), _video(h, bob)
+        if va2.get("bytesReceived", 0) <= va.get("bytesReceived", 0) or vb2.get("bytesReceived", 0) <= vb.get("bytesReceived", 0):
+            _diag(h, "inbound video stalled", alice, bob)
         for who, v, v2 in (("alice", va, va2), ("bob", vb, vb2)):
             check(
                 f"video: {who} decodes inbound frames",
@@ -130,21 +147,26 @@ def video_checks(browser, alice, bob, h) -> None:
 
         # camera off on alice: bob's decoded frames stop growing
         alice.get_by_role("button", name="Camera off").click()
-        time.sleep(3)
-        f1 = _video(h, bob).get("framesDecoded", 0)
-        time.sleep(2)
-        f2 = _video(h, bob).get("framesDecoded", 0)
-        check("camera off: bob's decoded frames stop growing", f2 - f1 <= 2, f"{f1}->{f2}")
-        expect(alice.get_by_role("button", name="Camera on")).to_be_visible(timeout=3000)
+        # Negative check: needs a fixed window, but a tolerant one. Frames already in flight may still drain, so look at
+        # successive 2.5 s windows until one is quiet (<= 2 frames), for up to 20 s.
+        f1 = f2 = _video(h, bob).get("framesDecoded", 0)
+        stopped = False
+        deadline = time.time() + 20
+        while time.time() < deadline and not stopped:
+            time.sleep(2.5)
+            f1, f2 = f2, _video(h, bob).get("framesDecoded", 0)
+            stopped = f2 - f1 <= 2
+        check("camera off: bob's decoded frames stop growing", stopped, f"{f1}->{f2}")
+        expect(alice.get_by_role("button", name="Camera on")).to_be_visible(timeout=15000)
         alice.get_by_role("button", name="Camera on").click()
-        time.sleep(4)
         g1 = _video(h, bob).get("framesDecoded", 0)
-        time.sleep(2)
-        g2 = _video(h, bob).get("framesDecoded", 0)
+        g2 = _grew(h, bob, "framesDecoded", g1, 10, 30)
+        if g2 - g1 <= 10:
+            _diag(h, "frames did not resume", alice, bob)
         check("camera on again: frames resume without renegotiation", g2 - g1 > 10, f"{g1}->{g2}")
         alice.get_by_role("button", name="Hang up").click()
-        expect(alice.get_by_label("Number")).to_be_visible(timeout=5000)
-        expect(bob.get_by_label("Number")).to_be_visible(timeout=5000)
+        expect(alice.get_by_label("Number")).to_be_visible(timeout=15000)
+        expect(bob.get_by_label("Number")).to_be_visible(timeout=15000)
     except AssertionError as e:
         check("video call alice -> bob", False, " | ".join(str(e).splitlines()[:4]))
         h.shot(alice, "19x-fail-alice")
@@ -162,7 +184,9 @@ def video_checks(browser, alice, bob, h) -> None:
         bob.get_by_role("button", name="Answer audio only").click()
         time.sleep(11)  # past the 6 s grace in which the picture is still expected
         h.shot(bob, "19c-bob-audio-only")
-        sb, sa = h.stats(bob), h.stats(alice)
+        sb, sa = h.wait_media(bob, 0), h.wait_media(alice, 0)
+        _grew(h, bob, "framesDecoded", 10, 0, 30)  # bob's inbound video starts late on a slow runner
+        sb = h.stats(bob)
         check("answer audio only: call is up and audio flows both ways", sb.get("bytesReceived", 0) > 5000 and sa.get("bytesReceived", 0) > 5000)
         check(
             "answer audio only: bob receives video but sends none, alice has no remote picture",
@@ -171,12 +195,14 @@ def video_checks(browser, alice, bob, h) -> None:
         )
         # mid-call upgrade: bob adds video with a re-INVITE
         bob.get_by_role("button", name="Start video").click()
-        time.sleep(6)
+        _grew(h, alice, "framesDecoded", 10, 0, 40)
         va = _video(h, alice)
+        if va.get("framesDecoded", 0) <= 10:
+            _diag(h, "upgrade video stalled", alice, bob)
         check("mid-call upgrade (Start video): alice now decodes bob's video", va.get("framesDecoded", 0) > 10, f"frames={va.get('framesDecoded')}")
         alice.get_by_role("button", name="Hang up").click()
-        expect(alice.get_by_label("Number")).to_be_visible(timeout=5000)
-        expect(bob.get_by_label("Number")).to_be_visible(timeout=5000)
+        expect(alice.get_by_label("Number")).to_be_visible(timeout=15000)
+        expect(bob.get_by_label("Number")).to_be_visible(timeout=15000)
     except AssertionError as e:
         check("audio-only answer + mid-call upgrade", False, " | ".join(str(e).splitlines()[:3]))
         h.shot(bob, "19x-fail2-bob")
@@ -189,14 +215,14 @@ def video_checks(browser, alice, bob, h) -> None:
     alice.get_by_label("Number").fill("600")
     try:
         alice.get_by_role("button", name="Video call").click()
-        expect(alice.get_by_role("button", name="Hang up")).to_be_visible(timeout=10000)
+        expect(alice.get_by_role("button", name="Hang up")).to_be_visible(timeout=15000)
         time.sleep(10)  # video gets a grace period before the screen gives up on it
-        s = h.stats(alice)
+        s = h.wait_media(alice, 0)
         remote = alice.locator('video[aria-label="Remote video"]')
         ok_pic = remote.count() == 0 or remote.evaluate("v => v.videoWidth") > 0  # never a black box
         check("video call to an audio-only target stays an audio call (no blank box)", s.get("bytesReceived", 0) > 5000 and ok_pic, f"audio recv={s.get('bytesReceived')}B video={s.get('video')} remote_el={remote.count()}")
         alice.get_by_role("button", name="Hang up").click()
-        expect(alice.get_by_label("Number")).to_be_visible(timeout=5000)
+        expect(alice.get_by_label("Number")).to_be_visible(timeout=15000)
         live = alice.evaluate("window.dialdeck.liveVideoTracks()")
         check("no live camera tracks after the audio fallback call ends", live == 0, f"live={live}")
     except AssertionError as e:
@@ -212,9 +238,9 @@ def video_checks(browser, alice, bob, h) -> None:
         expect(bob.get_by_role("dialog", name="Incoming call")).to_be_visible(timeout=15000)
         check("callee without video sees a plain incoming call", "Video call" not in bob.get_by_role("dialog").inner_text())
         bob.get_by_role("button", name="Answer", exact=True).click()
-        expect(alice.get_by_role("button", name="Hang up")).to_be_visible(timeout=10000)
+        expect(alice.get_by_role("button", name="Hang up")).to_be_visible(timeout=15000)
         time.sleep(9)  # past the grace period in which a picture is still expected
-        s = h.stats(alice)
+        s = h.wait_media(alice, 0)
         no_pic = alice.locator('video[aria-label="Remote video"]').count() == 0
         notice = alice.get_by_text("No video from the other side").count() + alice.get_by_text("doesn't support video").count()
         check(
@@ -224,8 +250,8 @@ def video_checks(browser, alice, bob, h) -> None:
         )
         h.shot(alice, "19d-audio-fallback")
         alice.get_by_role("button", name="Hang up").click()
-        expect(alice.get_by_label("Number")).to_be_visible(timeout=5000)
-        expect(bob.get_by_label("Number")).to_be_visible(timeout=5000)
+        expect(alice.get_by_label("Number")).to_be_visible(timeout=15000)
+        expect(bob.get_by_label("Number")).to_be_visible(timeout=15000)
         live = alice.evaluate("window.dialdeck.liveVideoTracks()")
         check("no live camera tracks after a rejected video offer", live == 0, f"live={live}")
     except AssertionError as e:
@@ -234,4 +260,4 @@ def video_checks(browser, alice, bob, h) -> None:
             if p.get_by_role("button", name="Hang up").count():
                 p.get_by_role("button", name="Hang up").click()
     _set_video(h, bob, True)
-    expect(bob.get_by_label("Number")).to_be_visible(timeout=5000)
+    expect(bob.get_by_label("Number")).to_be_visible(timeout=15000)

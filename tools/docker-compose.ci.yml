@@ -1,0 +1,9 @@
+# CI-only overlay: use the images that docker/build-push-action built (with the GitHub Actions layer cache) instead of
+# letting compose build them again. See .github/actions/stack/action.yml.
+services:
+  dialdeck:
+    image: dialdeck-ci/dialdeck:ci
+  pbx:
+    image: dialdeck-ci/pbx:ci
+  fixtures:
+    image: dialdeck-ci/fixtures:ci

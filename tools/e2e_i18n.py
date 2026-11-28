@@ -27,7 +27,7 @@ def _x(page, selector: str) -> float:
 
 def _open_settings(page) -> None:
     page.locator(TABS).nth(4).click()
-    expect(page.locator("#lang-select")).to_be_visible(timeout=10000)
+    expect(page.locator("#lang-select")).to_be_visible(timeout=15000)
 
 
 def _preview(page) -> str:

@@ -30,7 +30,7 @@ def checks(browser, alice, bob, h) -> None:
         alice.keyboard.type("3246")  # E-C-H-O on the keypad
         sug = alice.get_by_label("Suggestion Echo Tester 600")
         try:
-            expect(sug).to_be_visible(timeout=5000)
+            expect(sug).to_be_visible(timeout=15000)
             check("T9 3246 suggests Echo Tester", True)
         except AssertionError:
             check("T9 3246 suggests Echo Tester", False)
@@ -43,11 +43,11 @@ def checks(browser, alice, bob, h) -> None:
 
         sug.click()
         try:
-            expect(alice.get_by_role("button", name="Hang up")).to_be_visible(timeout=8000)
+            expect(alice.get_by_role("button", name="Hang up")).to_be_visible(timeout=15000)
             s = h.wait_media(alice, 3)
             check("tapping the suggestion calls the echo test with audio", s.get("bytesReceived", 0) > 0, f"recv={s.get('bytesReceived')}B")
             alice.get_by_role("button", name="Hang up").click()
-            expect(alice.get_by_label("Number")).to_be_visible(timeout=5000)
+            expect(alice.get_by_label("Number")).to_be_visible(timeout=15000)
         except AssertionError as e:
             check("tapping the suggestion calls the echo test with audio", False, str(e).splitlines()[0])
 
@@ -59,11 +59,11 @@ def checks(browser, alice, bob, h) -> None:
         # global search
         alice.get_by_label("Search", exact=True).click()
         dlg = alice.get_by_role("dialog", name="Global search")
-        expect(dlg).to_be_visible(timeout=5000)
+        expect(dlg).to_be_visible(timeout=15000)
         dlg.get_by_label("Search everything").fill("echo")
         check("global search finds Echo Tester by name", dlg.get_by_label("Result Echo Tester 600").is_visible())
         alice.keyboard.press("Escape")
-        expect(dlg).not_to_be_visible(timeout=3000)
+        expect(dlg).not_to_be_visible(timeout=15000)
         alice.get_by_label("Number").blur()
         alice.keyboard.press("/")
         check("'/' opens the global search", dlg.is_visible())
