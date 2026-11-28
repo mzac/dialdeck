@@ -40,10 +40,10 @@ export default function RingtonePicker({
     ...customs.map((c) => ({ id: `custom:${c.id}`, label: c.label, custom: c.id })),
   ];
 
-  async function preview(id: string) {
+  async function preview(id: string, key: string = id) {
     setErr("");
     try {
-      await togglePreview(id);
+      await togglePreview(id, key);
     } catch (e) {
       setErr((e as Error).message);
     }
@@ -86,23 +86,26 @@ export default function RingtonePicker({
                 checked={value === r.id}
                 onChange={() => {
                   onChange(r.id);
-                  const p = r.id || r.play;
-                  if (p) void preview(p);
+                  if (r.id) void preview(r.id);
+                  else if (r.play) void preview(r.play, `default:${r.play}`);
                 }}
               />
               <span className="truncate">{r.label}</span>
             </label>
-            {(r.id || r.play) && (
-              <button
-                type="button"
-                className="btn-ghost shrink-0"
-                aria-label={`Preview ${r.label}`}
-                aria-pressed={playing === (r.id || r.play)}
-                onClick={() => void preview((r.id || r.play)!)}
-              >
-                {playing === (r.id || r.play) ? <Pause size={18} /> : <Play size={18} />}
-              </button>
-            )}
+            {(r.id || r.play) && (() => {
+              const key = r.id || `default:${r.play}`;
+              return (
+                <button
+                  type="button"
+                  className="btn-ghost shrink-0"
+                  aria-label={`Preview ${r.label}`}
+                  aria-pressed={playing === key}
+                  onClick={() => void preview((r.id || r.play)!, key)}
+                >
+                  {playing === key ? <Pause size={18} /> : <Play size={18} />}
+                </button>
+              );
+            })()}
             {manage && r.custom !== undefined && (
               <button
                 type="button"

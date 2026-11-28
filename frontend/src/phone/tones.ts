@@ -289,19 +289,21 @@ export function stopPreview() {
 }
 
 /** Tap to play, tap again to stop. Plays once, through the chosen ringer output device. */
-export async function togglePreview(id: string) {
-  if (previewing === id) return stopPreview();
+/** `key` identifies the button that started the preview (defaults to the tone id), so two rows that play the same
+ * tone, e.g. "Default (Classic)" and "Classic", don't both show as playing. */
+export async function togglePreview(id: string, key: string = id) {
+  if (previewing === key) return stopPreview();
   stopTones();
   stopPreview();
-  setPreviewing(id);
+  setPreviewing(key);
   try {
     const [c, buf] = await Promise.all([runningContext(), loadBuffer(id)]);
-    if (previewing !== id) return;
+    if (previewing !== key) return;
     previewSrc = playBuffer(c, buf, () => {
-      if (previewing === id) setPreviewing("");
+      if (previewing === key) setPreviewing("");
     });
   } catch {
-    if (previewing === id) setPreviewing("");
+    if (previewing === key) setPreviewing("");
     throw new Error("Couldn't play that sound");
   }
 }
