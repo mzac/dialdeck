@@ -5,6 +5,11 @@ import { ContactSheetHost } from "./components/ContactSheet";
 import Toaster from "./components/Toaster";
 import { useContacts } from "./lib/contactsStore";
 import IncomingCall from "./components/IncomingCall";
+import IntercomBanner from "./components/IntercomBanner";
+import { refreshIntercomData, registerIntercom } from "./lib/intercom";
+import { registerPrivacyHeader } from "./lib/privacy";
+import { setRingOverride } from "./phone/tones";
+import { ringOverrideFor } from "./lib/alertInfo";
 import Layout from "./components/Layout";
 import { parseCallIntent } from "./lib/push";
 import { useKeyboard } from "./lib/keyboard";
@@ -39,6 +44,13 @@ export default function App() {
     // Opened from a call notification: switch to the called account so the call reaches us.
     const openFrom = (url: string, answer = false) => {
       const intent = parseCallIntent(url);
+      // Reminder notification: ?dial=<n> pre-fills the dialer (a fresh window reads it from its own URL instead).
+      try {
+        const n = new URL(url, location.href).searchParams.get("dial");
+        if (n) sessionStorage.setItem("dialdeck.dial", n.replace(/[^0-9+*#]/g, ""));
+      } catch {
+        /* not a URL */
+      }
       if (intent) useApp.getState().setActiveProfile(intent.profile);
       // Answering only ever comes from the service worker (the notification's Answer button), never from the URL.
       if (intent && answer) phone.autoAnswerNext(intent.profile);
@@ -76,6 +88,28 @@ export default function App() {
       window.removeEventListener("focus", onFocus);
     };
   }, [ready, loadProfiles, loadStatus, loadFavorites]);
+
+  // I3: intercom auto-answer, distinctive rings and caller-ID privacy, for as long as someone is signed in.
+  useEffect(() => {
+    if (!ready) return;
+    setRingOverride(ringOverrideFor);
+    const offIntercom = registerIntercom();
+    const offPrivacy = registerPrivacyHeader();
+    return () => {
+      offIntercom();
+      offPrivacy();
+      setRingOverride(null);
+    };
+  }, [ready]);
+  // Line alert modes, privacy modes and contact flags are server data: refresh when the lines change.
+  const linesKey = profiles.map((p) => `${p.id}:${p.is_enabled}`).join(",");
+  useEffect(() => {
+    if (!ready) return;
+    void refreshIntercomData();
+    const onFocus = () => void refreshIntercomData();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [ready, linesKey]);
 
   // Keep the phone registered on every enabled profile (so all of them ring), whatever page is showing.
   // The active profile is the outgoing line.
@@ -163,6 +197,7 @@ export default function App() {
       {page === "diag" && <Diagnostics />}
       </Suspense>
       <IncomingCall />
+      <IntercomBanner />
       <ContactSheetHost />
       <SearchSheetHost />
       <Toaster />

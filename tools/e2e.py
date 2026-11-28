@@ -121,6 +121,10 @@ def call_and_check_echo(page: Page, number: str, name: str) -> None:
     page.get_by_label("Number").fill(number)
     page.get_by_role("button", name="Call", exact=True).click()
     try:
+        # I1: "+1600" (a short NANP number that dial rules turn into 600) gets the sanity sheet first.
+        page.wait_for_timeout(600)
+        if page.get_by_role("button", name="Call anyway").count():
+            page.get_by_role("button", name="Call anyway").click()
         expect(page.get_by_role("button", name="Hang up")).to_be_visible(timeout=8000)
         s = wait_media(page, 3)
         check(name, s.get("bytesReceived", 0) > 0, f"recv={s.get('bytesReceived')}B")
@@ -606,6 +610,22 @@ def main() -> int:
         import e2e_dialing
 
         e2e_dialing.checks(browser, alice, bob, sys.modules[__name__])
+
+        import e2e_dialer
+
+        e2e_dialer.checks(browser, alice, bob, sys.modules[__name__])
+
+        import e2e_incoming
+
+        e2e_incoming.checks(browser, alice, bob, sys.modules[__name__])
+
+        import e2e_alertinfo
+
+        e2e_alertinfo.checks(browser, alice, bob, sys.modules[__name__])
+
+        import e2e_intercom
+
+        e2e_intercom.checks(browser, alice, bob, sys.modules[__name__])
 
         import e2e_i18n  # last: it switches bob to en-XA and back (restored in its own finally)
 

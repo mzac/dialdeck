@@ -12,7 +12,7 @@ from . import config, crypto, sipsrv
 from .asterisk.manager import asterisk
 from .asterisk.render import ProfileConf, endpoint_names
 from .models import ProfileSettings, SipProfile, User
-from .schemas import PROFILE_COLORS, ProfileOut
+from .schemas import PROFILE_COLORS, ProfileOut, validate_alert_info, validate_cid_prefix, validate_cid_privacy
 
 log = logging.getLogger("dialdeck")
 
@@ -101,6 +101,19 @@ def to_conf(p: SipProfile) -> ProfileConf | None:
     )
 
 
+def _with_alert(c: ProfileConf, r: ProfileSettings) -> ProfileConf:
+    try:
+        return replace(
+            c,
+            alert_info=validate_alert_info(r.alert_info),
+            cid_privacy=validate_cid_privacy(r.cid_privacy),
+            cid_prefix=validate_cid_prefix(r.cid_prefix) if r.cid_privacy == "prefix" else "",
+        )
+    except ValueError:
+        log.error("profile %s: invalid alert-info/privacy settings ignored", c.id)
+        return c
+
+
 async def active_confs(db: AsyncSession, retry: frozenset[int] = frozenset()) -> list[ProfileConf]:
     rows = await db.scalars(
         select(SipProfile)
@@ -121,6 +134,17 @@ async def active_confs(db: AsyncSession, retry: frozenset[int] = frozenset()) ->
         )
         video = set(await db.scalars(q))
         confs = [replace(c, video=True) if c.id in video else c for c in confs]
+        # Alert-Info / caller-ID privacy (batch I3): same owner check, and only validated values are attached.
+        ai_q = (
+            select(ProfileSettings)
+            .join(
+                SipProfile,
+                (SipProfile.id == ProfileSettings.profile_id) & (SipProfile.owner_id == ProfileSettings.owner_id),
+            )
+            .where((ProfileSettings.alert_info != "off") | (ProfileSettings.cid_privacy != "none"))
+        )
+        extra = {r.profile_id: r for r in await db.scalars(ai_q)}
+        confs = [_with_alert(c, extra[c.id]) if c.id in extra else c for c in confs]
         # Outbound policy is per OWNER: attach each user's policy to that user's profiles only.
         from .api.policy import to_policy
         from .models_policy import OutboundPolicy as PolicyRow

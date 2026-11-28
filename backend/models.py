@@ -118,3 +118,6 @@ class ProfileSettings(Base):
     dial_rules_json: Mapped[str] = mapped_column(String(1000), default="")
     video_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     color: Mapped[str] = mapped_column(String(7), default="", server_default="")
+    alert_info: Mapped[str] = mapped_column(String(8), default="off", server_default="off")  # off | ring | intercom
+    cid_privacy: Mapped[str] = mapped_column(String(8), default="none", server_default="none")  # none | header | prefix
+    cid_prefix: Mapped[str] = mapped_column(String(8), default="", server_default="")

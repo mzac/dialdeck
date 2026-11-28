@@ -14,7 +14,11 @@ from . import (
     database,
     models_carddav,
     models_contacts,
+    models_contactflags,
     models_directory,
+    models_paging,
+    models_reminders,
+    models_speeddial,
     models_screening,
     models_ops,
     models_provision,
@@ -27,6 +31,10 @@ from .api import (
     admin,
     auth,
     carddav as carddav_api,
+    contactflags,
+    paging,
+    reminders,
+    speeddial,
     directory,
     ldap as ldap_api,
     devices,
@@ -132,9 +140,10 @@ async def lifespan(app: FastAPI):
             sipsrv.applied = {c.id: c.srv for c in confs}
             await asterisk.start(confs)
     sync_task = asyncio.create_task(carddav.sync_loop())
+    reminder_task = asyncio.create_task(reminders.reminder_loop())
     srv_task = asyncio.create_task(sipsrv_refresh_loop()) if config.ASTERISK_ENABLED else None
     yield
-    for t in (sync_task, srv_task):
+    for t in (sync_task, reminder_task, srv_task):
         if t:
             t.cancel()
             try:
@@ -176,6 +185,10 @@ app.include_router(carddav_api.router)
 app.include_router(ldap_api.router)
 app.include_router(directory.router)
 app.include_router(logs_api.router)
+app.include_router(speeddial.router)
+app.include_router(reminders.router)
+app.include_router(contactflags.router)
+app.include_router(paging.router)
 
 
 CSP = "; ".join(

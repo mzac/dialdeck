@@ -19,6 +19,10 @@ import { SignInAnotherDevice } from "./Provision";
 import { apiUrl } from "../lib/base";
 import LanguageSection from "../components/settings/LanguageSection";
 import AddressBooksSection from "../components/settings/AddressBooksSection";
+import RingingSection from "../components/settings/RingingSection";
+import SpeedDialSection from "../components/settings/SpeedDialSection";
+import IntercomSection from "../components/settings/IntercomSection";
+import PagingSection from "../components/settings/PagingSection";
 import DirectorySection from "../components/settings/DirectorySection";
 import { getLanguage, useT } from "../lib/i18n";
 
@@ -100,6 +104,10 @@ export default function SettingsPage() {
       <DirectorySection />
       <RingtoneSection />
       <RingSounds />
+      <RingingSection />
+      <SpeedDialSection />
+      <IntercomSection />
+      <PagingSection />
       <AudioDevices />
 
       <section className="card p-4">

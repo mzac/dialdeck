@@ -230,7 +230,8 @@ async def test_migration_marks_existing_rows_explicit_and_is_idempotent(tmp_path
     with eng.begin() as conn:
         migrations.srv.m_h1_profile_port_explicit(conn)
     eng.dispose()
-    assert migrations.MIGRATIONS[-1].__name__ == "m_h1_profile_port_explicit"
+    names = [m.__name__ for m in migrations.MIGRATIONS]
+    assert names.index("m_h1_profile_port_explicit") < names.index("m_i3_profile_alert")  # append-only order
 
 
 async def test_api_port_empty_is_automatic_and_explicit_is_kept(admin):

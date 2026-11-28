@@ -427,3 +427,30 @@ class PolicyIn(BaseModel):
         if not out:
             raise ValueError("Keep at least one emergency number")
         return out
+
+
+# ---- caller-ID privacy / Alert-Info (batch I3) -----------------------------------------------------------------------
+
+ALERT_INFO_MODES = ("off", "ring", "intercom")
+CID_PRIVACY_MODES = ("none", "header", "prefix")
+CID_PREFIX_RE = re.compile(r"^[*#0-9]{1,6}$")
+
+
+def validate_alert_info(v: str) -> str:
+    if v not in ALERT_INFO_MODES:
+        raise ValueError("alert_info must be off, ring or intercom")
+    return v
+
+
+def validate_cid_privacy(v: str) -> str:
+    if v not in CID_PRIVACY_MODES:
+        raise ValueError("cid_privacy must be none, header or prefix")
+    return v
+
+
+def validate_cid_prefix(v: str) -> str:
+    """Star-code prefix that hides the number (e.g. *67): 1-6 of 0-9 * #, or empty."""
+    v = v.strip(" ")
+    if v and not CID_PREFIX_RE.fullmatch(v):
+        raise ValueError("prefix may only contain 0-9, * and # (up to 6 characters)")
+    return v
