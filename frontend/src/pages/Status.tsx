@@ -1,7 +1,45 @@
 import { ChevronLeft } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { api } from "../api";
 import { usePhone } from "../phone/engine";
 import { useApp } from "../store";
+
+type Check = { id: string; level: "ok" | "info" | "warn" | "error"; title: string; detail: string; fix: string };
+
+/** Admin-only setup checks: common misconfigurations with a suggested fix. */
+function SetupChecks() {
+  const [checks, setChecks] = useState<Check[] | null>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    api.get<Check[]>("/api/system/checks").then(setChecks).catch(() => setChecks([]));
+  }, []);
+  if (!checks || checks.length === 0) return null;
+  const bad = checks.filter((c) => c.level === "warn" || c.level === "error");
+  const tone = (l: Check["level"]) => (l === "ok" ? "bg-ok" : l === "info" ? "bg-muted" : l === "warn" ? "bg-warn" : "bg-danger");
+  const shown = open ? checks : bad;
+  return (
+    <section>
+      <div className="mb-2 flex items-center justify-between">
+        <h2 className="text-sm font-medium text-muted">Setup checks {bad.length === 0 ? "· all good" : `· ${bad.length} to review`}</h2>
+        <button className="text-xs text-accent" onClick={() => setOpen(!open)}>
+          {open ? "Show only problems" : "Show all"}
+        </button>
+      </div>
+      <ul className="card divide-y divide-border">
+        {shown.length === 0 && <li className="px-4 py-3 text-sm text-muted">Nothing to fix.</li>}
+        {shown.map((c) => (
+          <li key={c.id} className="px-4 py-3">
+            <div className="flex items-center gap-2 font-medium">
+              <span className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full ${tone(c.level)}`} /> {c.title}
+            </div>
+            {c.detail && <p className="mt-1 text-sm text-muted">{c.detail}</p>}
+            {c.fix && c.level !== "ok" && <p className="mt-1 text-sm">Fix: {c.fix}</p>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 
 export default function StatusPage() {
   const { status, loadStatus, setPage, user, activeProfileId } = useApp();
@@ -21,6 +59,8 @@ export default function StatusPage() {
         </button>
         <h1 className="text-xl font-semibold">Connection status</h1>
       </div>
+
+      {user?.role === "admin" && <SetupChecks />}
 
       <section className="card divide-y divide-border">
         <div className="flex items-center justify-between px-4 py-3">

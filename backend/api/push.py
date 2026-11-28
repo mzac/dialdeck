@@ -6,7 +6,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import push
 from ..database import get_db
 from ..deps import current_user
-from ..models import PushSubscription, User
+from ..config import ASTERISK_ENABLED
+from ..models import PushSubscription, SipProfile, User
 
 router = APIRouter(prefix="/api/push", tags=["push"])
 
@@ -60,3 +61,16 @@ async def test(user: User = Depends(current_user)):
     if n == 0:
         raise HTTPException(404, "No device accepted the notification. Enable notifications on this device first.")
     return {"delivered": n}
+
+
+class DeclineIn(BaseModel):
+    profile: int
+
+
+@router.post("/decline")
+async def decline(body: DeclineIn, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    """The "Decline" button on the call notification: hang up the caller still waiting for this profile's phone."""
+    profile = await db.get(SipProfile, body.profile)
+    if not profile or profile.owner_id != user.id:
+        raise HTTPException(404, "Account not found")
+    return {"declined": await push.decline(profile.id) if ASTERISK_ENABLED else False}
