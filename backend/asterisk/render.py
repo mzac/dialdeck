@@ -211,11 +211,14 @@ def render_base(rt: Runtime) -> dict[str, str]:
 
     pjsip = files["pjsip.conf"].replace("@SIP_PORT@", str(rt.sip_port))
     if rt.external_ip:
-        # Behind Docker/NAT: tell the PBX to send audio to the host's address (the published
-        # RTP range), not the container's internal IP. Peers on the container network stay direct.
-        nat = f"external_media_address = {rt.external_ip}\n" + "".join(
-            f"local_net = {net}\n" for net in ("127.0.0.0/8", *rt.local_nets)
-        )
+        # Behind Docker/NAT: tell the PBX to send audio *and incoming calls* to the host's address
+        # (published RTP range + SIP_PORT), not the container's internal IP, which the PBX can't
+        # reach. Peers on the container network (local_net) stay direct.
+        nat = (
+            f"external_media_address = {rt.external_ip}\n"
+            f"external_signaling_address = {rt.external_ip}\n"
+            f"external_signaling_port = {rt.sip_port}\n"
+        ) + "".join(f"local_net = {net}\n" for net in ("127.0.0.0/8", *rt.local_nets))
         pjsip = pjsip.replace(";@NAT@\n", nat)
     files["pjsip.conf"] = pjsip.replace(";@NAT@\n", "")
     return files

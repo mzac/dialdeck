@@ -201,6 +201,13 @@ def main() -> int:
         except AssertionError as e:
             check("*3001#12345#* opens diagnostics", False, str(e).splitlines()[0])
         alice.get_by_role("button", name="Back").click()
+        alice.get_by_role("button", name="Connection status and diagnostics").click()
+        try:
+            expect(alice.get_by_role("heading", name="Diagnostics")).to_be_visible(timeout=3000)
+            check("status badge opens diagnostics", True)
+        except AssertionError as e:
+            check("status badge opens diagnostics", False, str(e).splitlines()[0])
+        alice.get_by_role("button", name="Back").click()
         alice.get_by_label("Number").fill("")
 
         # ---- 3. DTMF to the PBX's IVR ----------------------------------------------------------
@@ -227,23 +234,30 @@ def main() -> int:
         alice.get_by_role("button", name="Users").click()
         alice.get_by_role("button", name="Add", exact=True).click()
         alice.get_by_placeholder("Username").fill("bob")
-        alice.get_by_placeholder("Temporary password").fill("bob-temp-1")
+        alice.get_by_placeholder("Password").fill("bob-temp-1")
         alice.get_by_role("button", name="Create user").click()
         expect(alice.get_by_text("bob", exact=True)).to_be_visible()
         shot(alice, "10-users")
         check("admin creates user", True)
 
+        # admin sets up bob's SIP account for him
+        alice.locator("li", has_text="bob").get_by_role("button", name="SIP accounts").click()
+        alice.get_by_role("button", name="Add", exact=True).click()
+        alice.get_by_placeholder("Office").fill("Work")
+        alice.get_by_placeholder("pbx.example.com").fill("pbx")
+        alice.get_by_placeholder("1001").fill("1002")
+        alice.locator("input[type=password]").fill("demo-1002")
+        alice.get_by_placeholder("Alice Smith").fill("Bob")
+        alice.get_by_role("button", name="Save").click()
+        expect(alice.get_by_text("1002@pbx")).to_be_visible()
+        shot(alice, "10b-user-sip-accounts")
+        check("admin adds a SIP account for another user", True)
+        alice.get_by_role("button", name="Back").click()
+
         # ---- 5. bob, in a separate browser, at the same time -----------------------------------------
         bob = new_page(browser)
-        login(bob, "bob", "bob-temp-1", new_pw="bob-pass-12")
-        bob.get_by_role("button", name="Add account").click()
-        bob.get_by_placeholder("Office").fill("Work")
-        bob.get_by_placeholder("pbx.example.com").fill("pbx")
-        bob.get_by_placeholder("1001").fill("1002")
-        bob.locator("input[type=password]").fill("demo-1002")
-        bob.get_by_placeholder("Alice Smith").fill("Bob")
-        bob.get_by_role("button", name="Save").click()
-        check("second user registered at the same time (bob/1002)", wait_ready(bob))
+        login(bob, "bob", "bob-temp-1")  # no forced password change by default
+        check("bob signs in without forced change; phone ready with admin-made account", wait_ready(bob))
 
         # bob can't see alice's account
         r = bob.evaluate("fetch('/api/profiles/1').then(r => r.status)")
@@ -320,7 +334,7 @@ def main() -> int:
         shot(alice, "14-recents")
         alice.get_by_role("button", name="More").click()
         shot(alice, "15-more")
-        alice.get_by_role("button", name="Connection status").click()
+        alice.get_by_role("button", name="Connection status", exact=True).click()
         time.sleep(1)
         shot(alice, "16-status")
         bob.get_by_role("button", name="Phone").click()

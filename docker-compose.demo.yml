@@ -11,6 +11,8 @@ services:
     ports:
       - "8080:8000"
       - "10000-10099:10000-10099/udp"
+      - "5060:5060/udp"   # incoming calls from a PBX outside Docker (with EXTERNAL_IP)
+      - "5060:5060/tcp"
     environment:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       EXTERNAL_IP: ${EXTERNAL_IP:-}

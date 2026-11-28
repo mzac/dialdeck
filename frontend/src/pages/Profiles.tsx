@@ -106,7 +106,15 @@ const EMPTY: FormState = {
   password: "",
 };
 
-function ProfileForm({ profile, onClose }: { profile: Profile | null; onClose: () => void }) {
+export function ProfileForm({
+  profile,
+  onClose,
+  base = "/api/profiles",
+}: {
+  profile: Profile | null;
+  onClose: () => void;
+  base?: string; // admins editing someone else's accounts use /api/users/{id}/profiles
+}) {
   const [f, setF] = useState<FormState>(profile ? { ...profile, password: "" } : EMPTY);
   const [advanced, setAdvanced] = useState(false);
   const [error, setError] = useState("");
@@ -120,8 +128,8 @@ function ProfileForm({ profile, onClose }: { profile: Profile | null; onClose: (
     try {
       const body = { ...f, label: f.label || f.username };
       const res = profile
-        ? await api.put<Profile & { apply_error: string }>(`/api/profiles/${profile.id}`, body)
-        : await api.post<Profile & { apply_error: string }>("/api/profiles", body);
+        ? await api.put<Profile & { apply_error: string }>(`${base}/${profile.id}`, body)
+        : await api.post<Profile & { apply_error: string }>(base, body);
       if (res.apply_error) setError(`Saved, but the phone server couldn't apply it: ${res.apply_error}`);
       else onClose();
     } catch (err) {
@@ -133,7 +141,7 @@ function ProfileForm({ profile, onClose }: { profile: Profile | null; onClose: (
 
   async function remove() {
     if (!profile || !confirm(`Delete "${profile.label}"?`)) return;
-    await api.del(`/api/profiles/${profile.id}`);
+    await api.del(`${base}/${profile.id}`);
     onClose();
   }
 

@@ -6,7 +6,7 @@ from .. import config, crypto
 from ..asterisk.manager import asterisk
 from ..asterisk.render import BROWSER_DOMAIN, endpoint_names
 from ..database import get_db
-from ..deps import current_user
+from ..deps import current_user, require_admin
 from ..models import SipProfile, User
 from ..profiles import sync_asterisk, to_out, web_password
 from ..schemas import ProfileCreate, ProfileOut, ProfileUpdate
@@ -56,12 +56,28 @@ async def list_profiles(user: User = Depends(current_user), db: AsyncSession = D
     return [to_out(p) for p in rows]
 
 
-@router.post("", status_code=201)
-async def create_profile(body: ProfileCreate, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
-    p = SipProfile(owner_id=user.id)
+async def _create(body: ProfileCreate, owner: User, db: AsyncSession) -> dict:
+    p = SipProfile(owner_id=owner.id)
     _apply(p, body)
     db.add(p)
-    return await _save(p, user, db)
+    return await _save(p, owner, db)
+
+
+async def _delete(p: SipProfile, owner: User, db: AsyncSession) -> None:
+    was_default = p.is_default
+    await db.delete(p)
+    await db.flush()
+    if was_default:
+        nxt = await db.scalar(select(SipProfile).where(SipProfile.owner_id == owner.id).order_by(SipProfile.id))
+        if nxt:
+            nxt.is_default = True
+    await db.commit()
+    await sync_asterisk(db)
+
+
+@router.post("", status_code=201)
+async def create_profile(body: ProfileCreate, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    return await _create(body, user, db)
 
 
 @router.get("/{profile_id}", response_model=ProfileOut)
@@ -80,16 +96,7 @@ async def update_profile(
 
 @router.delete("/{profile_id}", status_code=204)
 async def delete_profile(profile_id: int, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
-    p = await _own(profile_id, user, db)
-    was_default = p.is_default
-    await db.delete(p)
-    await db.flush()
-    if was_default:
-        nxt = await db.scalar(select(SipProfile).where(SipProfile.owner_id == user.id).order_by(SipProfile.id))
-        if nxt:
-            nxt.is_default = True
-    await db.commit()
-    await sync_asterisk(db)
+    await _delete(await _own(profile_id, user, db), user, db)
 
 
 @router.get("/{profile_id}/webrtc")
@@ -112,6 +119,54 @@ async def webrtc_session(profile_id: int, user: User = Depends(current_user), db
         "display_name": p.display_name or p.username,
         "ice_servers": ice,
     }
+
+
+# ---- admin: manage another user's SIP accounts ---------------------------------------------
+
+admin_router = APIRouter(prefix="/api/users/{user_id}/profiles", tags=["admin"])
+
+
+async def _target(user_id: int, db: AsyncSession) -> User:
+    owner = await db.get(User, user_id)
+    if not owner:
+        raise HTTPException(404, "User not found")
+    return owner
+
+
+@admin_router.get("", response_model=list[ProfileOut])
+async def admin_list(user_id: int, _: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
+    owner = await _target(user_id, db)
+    rows = await db.scalars(select(SipProfile).where(SipProfile.owner_id == owner.id).order_by(SipProfile.id))
+    return [to_out(p) for p in rows]
+
+
+@admin_router.post("", status_code=201)
+async def admin_create(
+    user_id: int, body: ProfileCreate, _: User = Depends(require_admin), db: AsyncSession = Depends(get_db)
+):
+    return await _create(body, await _target(user_id, db), db)
+
+
+@admin_router.put("/{profile_id}")
+async def admin_update(
+    user_id: int,
+    profile_id: int,
+    body: ProfileUpdate,
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    owner = await _target(user_id, db)
+    p = await _own(profile_id, owner, db)
+    _apply(p, body)
+    return await _save(p, owner, db)
+
+
+@admin_router.delete("/{profile_id}", status_code=204)
+async def admin_delete(
+    user_id: int, profile_id: int, _: User = Depends(require_admin), db: AsyncSession = Depends(get_db)
+):
+    owner = await _target(user_id, db)
+    await _delete(await _own(profile_id, owner, db), owner, db)
 
 
 status_router = APIRouter(prefix="/api/status", tags=["status"])

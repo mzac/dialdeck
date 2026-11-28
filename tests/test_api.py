@@ -166,6 +166,47 @@ async def test_hint_hidden_after_admin_reset_by_other_admin(admin):
     assert (await admin.get("/api/auth/hint")).json()["default_login"] is None
 
 
+async def test_new_user_not_forced_to_change_password_by_default(app, admin):
+    from httpx import ASGITransport, AsyncClient
+
+    assert (await admin.post("/api/users", json={"username": "carol", "password": "pw"})).status_code == 201
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        me = (await c.post("/api/auth/login", json={"username": "carol", "password": "pw"})).json()
+        assert me["must_change_password"] is False
+        assert (await c.get("/api/profiles")).status_code == 200
+
+
+async def test_admin_manages_sip_accounts_for_a_user(make_user, admin):
+    bob = await make_user("bob")
+    bob_id = (await bob.get("/api/auth/me")).json()["id"]
+    r = await admin.post(f"/api/users/{bob_id}/profiles", json=PROFILE)
+    assert r.status_code == 201, r.text
+    pid = r.json()["id"]
+    assert PROFILE["password"] not in r.text
+    # bob sees and can use it
+    mine = (await bob.get("/api/profiles")).json()
+    assert [p["id"] for p in mine] == [pid] and mine[0]["is_default"]
+    assert (await bob.get(f"/api/profiles/{pid}/webrtc")).status_code == 200
+    # admin edits and lists it, never sees the password
+    r = await admin.put(f"/api/users/{bob_id}/profiles/{pid}", json={**PROFILE, "label": "Desk", "password": ""})
+    assert r.status_code == 200 and r.json()["label"] == "Desk" and r.json()["has_password"]
+    listed = await admin.get(f"/api/users/{bob_id}/profiles")
+    assert PROFILE["password"] not in listed.text and listed.json()[0]["label"] == "Desk"
+    # wrong owner in the path → 404
+    me = (await admin.get("/api/auth/me")).json()
+    assert (await admin.put(f"/api/users/{me['id']}/profiles/{pid}", json=PROFILE)).status_code == 404
+    assert (await admin.delete(f"/api/users/{bob_id}/profiles/{pid}")).status_code == 204
+    assert (await bob.get("/api/profiles")).json() == []
+
+
+async def test_non_admin_cannot_manage_other_users_sip_accounts(make_user):
+    alice = await make_user("alice")
+    bob = await make_user("bob")
+    bob_id = (await bob.get("/api/auth/me")).json()["id"]
+    assert (await alice.get(f"/api/users/{bob_id}/profiles")).status_code == 403
+    assert (await alice.post(f"/api/users/{bob_id}/profiles", json=PROFILE)).status_code == 403
+
+
 async def test_disabled_user_is_signed_out(make_user, admin):
     bob = await make_user("bob")
     users = {u["username"]: u for u in (await admin.get("/api/users")).json()}

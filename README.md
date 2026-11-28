@@ -48,7 +48,8 @@ Browser ──HTTPS + WebSocket──▶ [ DialDeck container ] ──plain SIP/
 
 ```bash
 docker run -d --name dialdeck --restart unless-stopped \
-  -p 8080:8000 -p 10000-10099:10000-10099/udp \
+  -p 8080:8000 -p 10000-10099:10000-10099/udp -p 5060:5060/udp -p 5060:5060/tcp \
+  -e EXTERNAL_IP=192.168.1.10 \
   -e SECRET_KEY="$(openssl rand -base64 48)" \
   -v dialdeck-data:/data \
   ghcr.io/mzac/dialdeck:latest
@@ -58,8 +59,9 @@ docker run -d --name dialdeck --restart unless-stopped \
 2. Open the site and sign in with **admin / admin** (shown on the login page until you change it).
 3. **Accounts → Add**: enter your SIP server, extension and password. When both dots in the header are green, you're ready.
 
-If browsers reach the host from another network or through NAT, set `EXTERNAL_IP` to the address they use.
-Otherwise calls may connect with no audio.
+Set `EXTERNAL_IP` to the host's IP, the one your PBX and browsers use to reach it. With Docker's default
+networking, DialDeck needs it to tell your PBX where to send audio and incoming calls. Without it, calls can
+connect with no audio, and incoming calls never ring.
 
 <details>
 <summary><b>No PBX? Try the demo</b></summary>
@@ -95,7 +97,7 @@ Everything is optional.
 | Variable | Default | Description |
 |---|---|---|
 | `SECRET_KEY` | generated | Encrypts saved SIP passwords and signs sessions. **Back it up**: lose it and saved SIP passwords must be re-entered. If unset, one is generated in `/data/secret.key` |
-| `EXTERNAL_IP` | — | IP browsers use to reach this host's UDP ports (public IP behind NAT) |
+| `EXTERNAL_IP` | — | This host's IP as your PBX/browsers see it. Needed with Docker bridge networking for audio and incoming calls |
 | `RTP_START` / `RTP_END` | `10000` / `10099` | UDP ports for call audio (2 per active call). Must match what you publish |
 | `ADMIN_USERNAME` | `admin` | First admin account |
 | `ADMIN_PASSWORD` | — | Its password. If unset it's `admin`, shown on the login page, and must be changed at first login |
@@ -103,7 +105,7 @@ Everything is optional.
 | `SESSION_HOURS` | `168` | How long a sign-in lasts |
 | `STUN_URL` | — | e.g. `stun:stun.l.google.com:19302`, handed to browsers |
 | `TURN_URL` / `TURN_USERNAME` / `TURN_PASSWORD` | — | A TURN server for browsers on restrictive networks |
-| `SIP_PORT` | `5060` | Local port Asterisk uses toward your PBX |
+| `SIP_PORT` | `5060` | SIP port toward your PBX. Publish it 1:1 (`-p 5060:5060/udp`), or change both if 5060 is taken |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | Reverse proxy IP(s) whose `X-Forwarded-For` is trusted (comma-separated) |
 | `LOG_LEVEL` | `INFO` | `DEBUG` also logs every Asterisk call step |
 

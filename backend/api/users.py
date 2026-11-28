@@ -26,7 +26,10 @@ async def create_user(body: UserCreate, _: User = Depends(require_admin), db: As
     if await db.scalar(select(User).where(User.username == body.username)):
         raise HTTPException(409, "That username is taken")
     user = User(
-        username=body.username, password_hash=hash_password(body.password), role=body.role, must_change_password=True
+        username=body.username,
+        password_hash=hash_password(body.password),
+        role=body.role,
+        must_change_password=body.must_change_password,
     )
     db.add(user)
     await db.commit()
@@ -53,8 +56,9 @@ async def update_user(
     if body.password:
         user.password_hash = hash_password(body.password)
         if user.id != admin.id:  # resetting your own password here shouldn't sign you out
-            user.must_change_password = True
             user.token_version += 1
+    if body.must_change_password is not None and user.id != admin.id:
+        user.must_change_password = body.must_change_password
     await db.commit()
     if body.is_disabled is not None:
         await sync_asterisk(db)  # disabled users' profiles stop registering

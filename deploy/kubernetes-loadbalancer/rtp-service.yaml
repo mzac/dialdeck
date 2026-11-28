@@ -11,6 +11,8 @@ spec:
   externalTrafficPolicy: Local   # keep the client's source IP (needed for ICE/RTP)
   selector: { app: dialdeck }
   ports:
+    - { name: sip-udp, port: 5060, targetPort: 5060, protocol: UDP }
+    - { name: sip-tcp, port: 5060, targetPort: 5060, protocol: TCP }
     - { name: rtp-10000, port: 10000, targetPort: 10000, protocol: UDP }
     - { name: rtp-10001, port: 10001, targetPort: 10001, protocol: UDP }
     - { name: rtp-10002, port: 10002, targetPort: 10002, protocol: UDP }

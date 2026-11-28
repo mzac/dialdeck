@@ -6,6 +6,8 @@ services:
     ports:
       - "8080:8000"                  # web UI (put HTTPS in front, see README)
       - "10000-10099:10000-10099/udp" # call audio, must match RTP_START..RTP_END
+      - "5060:5060/udp"               # incoming calls from your PBX, must match SIP_PORT
+      - "5060:5060/tcp"
     env_file: .env
     volumes:
       - dialdeck-data:/data

@@ -171,6 +171,8 @@ def test_base_config_runtime_values():
     assert "bind = 0.0.0.0:5070" in files["pjsip.conf"]
     # PBX side also learns the external address, except for peers on the container network
     assert files["pjsip.conf"].count("external_media_address = 203.0.113.5") == 2
+    assert files["pjsip.conf"].count("external_signaling_address = 203.0.113.5") == 2
+    assert "external_signaling_port = 5070" in files["pjsip.conf"]
     assert "local_net = 172.18.0.0/16" in files["pjsip.conf"]
     no_nat = render_base(Runtime(run_dir=Path("/tmp/x"), sip_port=5060, rtp_start=1, rtp_end=2, ami_secret="s"))
     assert "external_media_address" not in no_nat["pjsip.conf"] and ";@NAT@" not in no_nat["pjsip.conf"]

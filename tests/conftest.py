@@ -46,7 +46,9 @@ def make_user(app, admin):
     clients = []
 
     async def make(username: str) -> AsyncClient:
-        r = await admin.post("/api/users", json={"username": username, "password": "first-pass-1"})
+        r = await admin.post(
+            "/api/users", json={"username": username, "password": "first-pass-1", "must_change_password": True}
+        )
         assert r.status_code == 201, r.text
         c = await _client(app)
         await c.post("/api/auth/login", json={"username": username, "password": "first-pass-1"})

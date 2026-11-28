@@ -5,9 +5,12 @@ DialDeck needs two things from the network:
 | Port | What | Notes |
 |---|---|---|
 | `8000/tcp` | Web UI, API and the phone's WebSocket (`/ws-sip`) | Put HTTPS in front of it |
-| `10000-10099/udp` | Call audio (RTP) between browsers and DialDeck | Must reach the host directly. It doesn't go through the reverse proxy |
+| `10000-10099/udp` | Call audio (RTP) between browsers, DialDeck and your PBX | Must reach the host directly. It doesn't go through the reverse proxy |
+| `5060/udp+tcp` | SIP from your PBX (incoming calls) | Publish 1:1 with `SIP_PORT`. Only your PBX needs to reach it; firewall it from everything else |
 
-Calls to your PBX go *outbound* from the container, so you don't need to open SIP ports.
+With Docker bridge networking, set `EXTERNAL_IP` to the host's IP. DialDeck then gives your PBX that address
+(not the container's internal one) for both incoming calls and audio. Symptom when it's missing: outgoing calls
+work, incoming calls never ring, or calls have no audio.
 
 ## HTTPS is required
 

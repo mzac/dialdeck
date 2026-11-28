@@ -53,6 +53,7 @@ app = FastAPI(title="DialDeck", version=config.VERSION, lifespan=lifespan, docs_
 app.include_router(auth.router)
 app.include_router(users.router)
 app.include_router(profiles.router)
+app.include_router(profiles.admin_router)
 app.include_router(profiles.status_router)
 app.include_router(phone.router)
 
