@@ -283,3 +283,99 @@ def validate_label(v: str, *, max_len: int = 64) -> str:
     if len(v) > max_len or any(ord(c) < 32 or ord(c) == 127 for c in v):
         raise ValueError(f"at most {max_len} characters, no control characters")
     return v
+
+
+# ---- call screening (batch C3): everything here reaches the dialplan, so it is strict ------------------------------
+
+_BLOCK_RE = re.compile(r"[0-9]{3,30}\*?")
+_HHMM_RE = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]")
+_TZ_RE = re.compile(r"[A-Za-z0-9_+\-]+(/[A-Za-z0-9_+\-]+){0,2}")
+
+
+def validate_block_entry(v: str) -> str:
+    """A number to block: digits (3 to 30), with an optional trailing * meaning "any number starting with this"."""
+    v = re.sub(r"[\s().\-]", "", v.strip())
+    if v.startswith("+"):
+        v = v[1:]
+    if not _BLOCK_RE.fullmatch(v):
+        raise ValueError("enter 3 to 30 digits, optionally ending in * for a prefix")
+    return v
+
+
+def validate_hhmm(v: str) -> str:
+    if not isinstance(v, str) or not _HHMM_RE.fullmatch(v):
+        raise ValueError("time must be HH:MM")
+    return v
+
+
+def validate_timezone(v: str) -> str:
+    """IANA name (empty = the server's own zone). Checked against the tz database when it is installed."""
+    import zoneinfo
+
+    if v == "":
+        return v
+    if not isinstance(v, str) or len(v) > 64 or not _TZ_RE.fullmatch(v):
+        raise ValueError("unknown time zone")
+    known = zoneinfo.available_timezones()
+    if known and v not in known:
+        raise ValueError("unknown time zone")
+    return v
+
+
+class QuietWindow(BaseModel):
+    """Days are 0 (Monday) to 6 (Sunday). An end before the start means the window runs past midnight."""
+
+    days: list[int] = Field(min_length=1, max_length=7)
+    start: str
+    end: str
+
+    @field_validator("days")
+    @classmethod
+    def _days(cls, v: list[int]) -> list[int]:
+        if any(isinstance(d, bool) or not 0 <= d <= 6 for d in v):
+            raise ValueError("days are 0 (Monday) to 6 (Sunday)")
+        return sorted(set(v))
+
+    @field_validator("start", "end")
+    @classmethod
+    def _t(cls, v: str) -> str:
+        return validate_hhmm(v)
+
+    @field_validator("end")
+    @classmethod
+    def _differs(cls, v: str, info) -> str:
+        if v == info.data.get("start"):
+            raise ValueError("start and end must differ")
+        return v
+
+
+class BlockIn(BaseModel):
+    number: str = Field(min_length=1, max_length=64)
+    label: str = Field(default="", max_length=64)
+
+    @field_validator("number")
+    @classmethod
+    def _n(cls, v: str) -> str:
+        return validate_block_entry(v)
+
+    @field_validator("label")
+    @classmethod
+    def _l(cls, v: str) -> str:
+        v = v.strip()
+        if any(ord(c) < 32 for c in v):
+            raise ValueError("label has control characters")
+        return v
+
+
+class ScreeningPrefsIn(BaseModel):
+    anonymous: Literal["allow", "silence", "reject"] = "allow"
+    quiet_enabled: bool = False
+    quiet: list[QuietWindow] = Field(default_factory=list, max_length=7)
+    timezone: str = Field(default="", max_length=64)
+    bypass_favorites: bool = True
+    bypass_contacts: list[int] = Field(default_factory=list, max_length=50)
+
+    @field_validator("timezone")
+    @classmethod
+    def _tz(cls, v: str) -> str:
+        return validate_timezone(v)

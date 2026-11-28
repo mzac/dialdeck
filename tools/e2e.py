@@ -388,6 +388,10 @@ def main() -> int:
 
         e2e_contacts.checks(browser, alice, bob, sys.modules[__name__])
 
+        import e2e_screening
+
+        e2e_screening.checks(browser, alice, bob, sys.modules[__name__])
+
         # ---- 6. alice calls bob: browser → DialDeck → PBX → DialDeck → browser ---------------------------
         alice.get_by_role("button", name="Phone").click()
         alice.get_by_label("Number").fill("1002")

@@ -63,6 +63,58 @@ def validate_rules(raw: object) -> DialRules:
     return DialRules(**vals)  # type: ignore[arg-type]
 
 
+_DOW = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+MAX_SCREEN_ENTRIES = 1000
+_NUM_RE = re.compile(r"[0-9]{1,32}\*?")
+_TIME_RE = re.compile(r"[0-2][0-9]:[0-5][0-9]")
+_TZ_OK = re.compile(r"[A-Za-z0-9_+\-]+(/[A-Za-z0-9_+\-]+){0,2}")
+
+
+@dataclass(frozen=True)
+class Screening:
+    """One user's call screening, rendered into each of their profiles' own `pN-in` context."""
+
+    blocked: tuple[str, ...] = ()  # digits, trailing "*" = prefix
+    anonymous: str = "allow"  # allow | silence (486) | reject (603)
+    quiet: tuple[tuple[int, str, str], ...] = ()  # (weekday 0=Mon, "HH:MM", "HH:MM"), overnight already split
+    timezone: str = ""
+    bypass: tuple[str, ...] = ()  # digits that ring through quiet hours
+
+    @property
+    def active(self) -> bool:
+        return bool(self.blocked or self.anonymous != "allow" or self.quiet)
+
+
+def validate_screening(raw: dict) -> Screening:
+    """Strict validation of untrusted screening data (schemas.py validators). Raises ValueError."""
+    from ..schemas import QuietWindow, validate_block_entry, validate_timezone
+
+    blocked = tuple(dict.fromkeys(validate_block_entry(str(b)) for b in raw.get("blocked", [])))
+    bypass = tuple(dict.fromkeys(str(b) for b in raw.get("bypass", [])))
+    if any(not re.fullmatch(r"[0-9]{3,32}", b) for b in bypass):
+        raise ValueError("invalid bypass number")
+    anonymous = raw.get("anonymous", "allow")
+    if anonymous not in ("allow", "silence", "reject"):
+        raise ValueError("invalid anonymous policy")
+    tz = validate_timezone(raw.get("timezone", "") or "")
+    windows: list[tuple[int, str, str]] = []
+    if raw.get("quiet_enabled"):
+        items = raw.get("quiet", [])
+        if len(items) > 7:
+            raise ValueError("too many quiet-hours windows")
+        for item in items:
+            w = QuietWindow(**item)
+            for d in w.days:
+                if w.start < w.end:
+                    windows.append((d, w.start, w.end))
+                else:  # overnight: the late part today, the early part on the next day
+                    windows.append((d, w.start, "23:59"))
+                    windows.append(((d + 1) % 7, "00:00", w.end))
+    if len(blocked) + len(bypass) > MAX_SCREEN_ENTRIES:
+        raise ValueError("too many screening entries")
+    return Screening(blocked, anonymous, tuple(windows), tz, bypass)
+
+
 @dataclass
 class ProfileConf:
     id: int
@@ -79,6 +131,7 @@ class ProfileConf:
     web_password: str  # current browser-leg credential
     dial_rules: DialRules = field(default_factory=DialRules)
     video: bool = False  # per-profile opt-in; passes VP8/H.264 through Asterisk (it cannot transcode video)
+    screening: Screening = field(default_factory=Screening)
 
 
 @dataclass
@@ -248,6 +301,66 @@ def _rules_block(r: DialRules) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _screen_event(pid: int, reason: str) -> str:
+    # URI-encoded like DD_NUM/DD_NAME: a "," in a caller name must not inject extra UserEvent headers.
+    return (
+        f" same => n,UserEvent(DialDeckScreen,Profile: {pid},Uniqueid: ${{UNIQUEID}},Direction: in,"
+        f"Number: ${{URIENCODE(${{CALLERID(num)}})}},Name: ${{URIENCODE(${{CALLERID(name)}})}},Reason: {reason})"
+    )
+
+
+def _digit_test(d: str) -> str:
+    """Condition on ${SCID}: prefix for "123*", suffix (country-code tolerant) from 7 digits, else exact."""
+    if d.endswith("*"):
+        d = d[:-1]
+        return f'"${{SCID:0:{len(d)}}}"="{d}"'
+    if len(d) >= 7:
+        return f'"${{SCID:-{len(d)}}}"="{d}"'
+    return f'"${{SCID}}"="{d}"'
+
+
+def _screening_block(p: ProfileConf) -> str:
+    """Screening lines for the top of `pN-in`. They run before DD_REC is set, so `h` never logs a screened call as
+    missed (the DialDeckScreen event writes its own history row). Empty when the user has no rules, so the output
+    is unchanged. Values were validated by validate_screening and are re-checked here; labels are local to this
+    context and there is no cross-context jump."""
+    s = p.screening
+    if not s.active:
+        return ""
+    if any(not _NUM_RE.fullmatch(d) for d in (*s.blocked, *s.bypass)):
+        raise ValueError("invalid screening number")
+    if s.anonymous not in ("allow", "silence", "reject") or len(s.blocked) + len(s.bypass) > MAX_SCREEN_ENTRIES:
+        raise ValueError("invalid screening rules")
+    tz = esc(s.timezone)
+    if tz and not _TZ_OK.fullmatch(tz):
+        raise ValueError("invalid time zone")
+    lines = [" same => n,Set(SCID=${FILTER(0-9,${CALLERID(num)})})"]
+    lines += [f" same => n,GotoIf($[{_digit_test(d)}]?scblk)" for d in s.blocked]
+    if s.anonymous != "allow":
+        # name reduced to a-z first: nothing from the caller reaches an expression unfiltered
+        lines.append(" same => n,Set(SCNAME=${FILTER(a-z,${TOLOWER(${CALLERID(name)})})})")
+        lines.append(' same => n,GotoIf($["${SCID}"=""]?scanon)')
+        lines += [
+            f' same => n,GotoIf($["${{SCNAME}}"="{w}"]?scanon)' for w in ("anonymous", "restricted", "unavailable")
+        ]
+    if s.quiet:
+        lines += [f" same => n,GotoIf($[{_digit_test(d)}]?scok)" for d in s.bypass]
+        for day, start, end in s.quiet:
+            if not (0 <= day <= 6 and _TIME_RE.fullmatch(start) and _TIME_RE.fullmatch(end)):
+                raise ValueError("invalid quiet hours")
+            lines.append(f" same => n,GotoIfTime({start}-{end},{_DOW[day]},*,*{',' + tz if tz else ''}?scquiet)")
+    lines.append(" same => n,Goto(scok)")
+    lines += [" same => n(scblk),NoOp(blocked)", _screen_event(p.id, "blocked"), " same => n,Hangup(21)"]  # 603
+    if s.anonymous != "allow":
+        lines += [" same => n(scanon),NoOp(anonymous)", _screen_event(p.id, "anonymous")]
+        lines.append(" same => n,Hangup(21)" if s.anonymous == "reject" else " same => n,Busy()")
+    if s.quiet:
+        # 486 Busy: the PBX's own voicemail can still answer
+        lines += [" same => n(scquiet),NoOp(quiet hours)", _screen_event(p.id, "quiet"), " same => n,Busy()"]
+    lines.append(" same => n(scok),NoOp()")
+    return "\n".join(lines) + "\n"
+
+
 def render_profile_dialplan(p: ProfileConf) -> str:
     n = endpoint_names(p.id)
     pattern = "_[0-9a-zA-Z+*#]!"
@@ -289,7 +402,7 @@ exten => {pattern},1,NoOp(DialDeck profile {p.id}: outbound to ${{EXTEN}})
 
 [{n['in']}]
 {specials}exten => {pattern},1,NoOp(DialDeck profile {p.id}: inbound from ${{CALLERID(all)}})
- same => n,Set(DD_REC=1)
+{_screening_block(p)} same => n,Set(DD_REC=1)
  same => n,Set(DD_DIR=in)
  same => n,Set(DD_NUM=${{URIENCODE(${{CALLERID(num)}})}})
  same => n,Set(DD_NAME=${{URIENCODE(${{CALLERID(name)}})}})

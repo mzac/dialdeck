@@ -16,7 +16,7 @@ from pathlib import Path
 
 from .. import config, settings
 from . import ami
-from .render import MAILBOX_CONTEXT, ProfileConf, Runtime, render_base, render_profiles, validate_rules
+from .render import MAILBOX_CONTEXT, ProfileConf, Runtime, Screening, render_base, render_profiles, validate_rules
 
 log = logging.getLogger("dialdeck.asterisk")
 
@@ -130,6 +130,7 @@ class AsteriskManager:
 
         from .. import database
         from ..models import ProfileSettings, SipProfile
+        from ..models_screening import load_screening
 
         async with database.SessionLocal() as db:
             # owner must match: SQLite can reuse a deleted profile's id, and stale rules must not follow it
@@ -138,6 +139,20 @@ class AsteriskManager:
                 (SipProfile.id == ProfileSettings.profile_id) & (SipProfile.owner_id == ProfileSettings.owner_id),
             )
             rows = {pid: js for pid, js in (await db.execute(q)).all()}
+            # call screening is per owner and rendered into each of that owner's profiles only
+            owners = {
+                pid: oid
+                for pid, oid in (
+                    await db.execute(
+                        select(SipProfile.id, SipProfile.owner_id).where(SipProfile.id.in_([p.id for p in profiles]))
+                    )
+                ).all()
+            }
+            try:
+                screening = await load_screening(db, set(owners.values()))
+            except Exception:  # noqa: BLE001  (never block a config reload on screening)
+                log.exception("could not load call screening rules")
+                screening = {}
         out = []
         for p in profiles:
             try:
@@ -145,7 +160,7 @@ class AsteriskManager:
             except ValueError:
                 log.warning("profile %s: ignoring invalid dial rules", p.id)
                 rules = validate_rules(None)
-            out.append(replace(p, dial_rules=rules))
+            out.append(replace(p, dial_rules=rules, screening=screening.get(owners.get(p.id), Screening())))
         return out
 
     async def start(self, profiles: list[ProfileConf]) -> None:
