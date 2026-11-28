@@ -8,7 +8,7 @@ import secrets
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import config, crypto, sipsrv
+from . import config, crypto, sipsrv, upstream
 from .asterisk.manager import asterisk
 from .asterisk.render import ProfileConf, endpoint_names
 from .models import ProfileSettings, SipProfile, User
@@ -153,7 +153,7 @@ async def active_confs(db: AsyncSession, retry: frozenset[int] = frozenset()) ->
         pols = {r.user_id: to_policy(r) for r in await db.scalars(select(PolicyRow))}
         confs = [replace(c, policy=pols[owners[c.id]]) if owners.get(c.id) in pols else c for c in confs]
     # DNS SRV for domain servers without a port (no database access while the lookups run)
-    return await sipsrv.attach(confs, retry)
+    return await upstream.attach(await sipsrv.attach(confs, retry))
 
 
 async def sync_asterisk(db: AsyncSession) -> str:
@@ -164,11 +164,14 @@ async def sync_asterisk(db: AsyncSession) -> str:
         confs = await active_confs(db)
         await asterisk.apply_profiles(confs)
         sipsrv.applied = {c.id: c.srv for c in confs}
+        applied_nets.clear()
+        applied_nets.update({c.id: c.upstream_nets for c in confs})
         return ""
     except Exception as exc:  # noqa: BLE001
         return str(exc)
 
 
+applied_nets: dict[int, tuple[str, ...] | None] = {}  # the inbound ACL last written, by profile id
 SRV_TICK = 30  # seconds between refresh checks (lookups themselves follow the record TTL)
 
 
@@ -185,7 +188,7 @@ async def sipsrv_refresh_once() -> bool:
     )
     async with database.SessionLocal() as db:
         confs = await active_confs(db, retry)
-        if {c.id: c.srv for c in confs} == sipsrv.applied:
+        if {c.id: c.srv for c in confs} == sipsrv.applied and {c.id: c.upstream_nets for c in confs} == applied_nets:
             return False
         error = await sync_asterisk(db)
         if error:
