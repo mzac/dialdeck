@@ -107,9 +107,11 @@ Everything is optional.
 | `AUTH_PROXY_HEADER` | — | Sign in users from a trusted reverse-proxy header, e.g. `Remote-User` (see [security](docs/security.md)) |
 | `AUTH_PROXY_AUTOCREATE` | `false` | Create a `user` account the first time the header names someone new |
 | `AUTH_PROXY_GROUPS_HEADER` / `AUTH_PROXY_ADMIN_GROUP` | — | Groups header (e.g. `Remote-Groups`) and the group that maps to admin |
-| `AUTH_PROXY_TRUSTED_IPS` | `FORWARDED_ALLOW_IPS` | Direct peers allowed to set the header |
+| `AUTH_PROXY_TRUSTED_IPS` | — (required with `AUTH_PROXY_HEADER`) | Proxy IPs/CIDRs allowed to set the header. `*` is refused and leaves header auth off |
 | `OIDC_ISSUER` / `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | — | Enable "Sign in with SSO" (authorization code + PKCE) |
-| `OIDC_REDIRECT_URL` | `<origin>/api/auth/oidc/callback` | Override if your proxy changes the host |
+| `OIDC_REDIRECT_URL` | `<origin>/api/auth/oidc/callback` | Recommended: set it explicitly (a startup warning appears when unset) |
+| `OIDC_LINK_BY_USERNAME` / `OIDC_SESSION_HOURS` | `false` / `24` | Opt-in linking of existing non-admin accounts by username (risky); lifetime of OIDC sessions |
+| `ADMIN_BACKUP_HTTP` | `false` | Enable the passphrase-encrypted `POST /api/admin/backup` download |
 | `OIDC_LABEL` / `OIDC_ADMIN_GROUP` / `OIDC_GROUPS_CLAIM` / `OIDC_AUTOCREATE` | `SSO` / — / `groups` / `false` | Button text, admin group mapping, create accounts on first sign-in |
 | `SESSION_HOURS` | `168` | How long a sign-in lasts |
 | `STUN_URL` | — | e.g. `stun:stun.l.google.com:19302`, handed to browsers |

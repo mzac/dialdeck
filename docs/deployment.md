@@ -120,7 +120,8 @@ docker exec dialdeck python -m backend.cli restore /path/to/backup.tar.gz   # wi
 ```
 
 The archive has a consistent copy of the database, `secret.key`, the push (VAPID) key and a manifest. Admins can
-also download it from `GET /api/admin/backup`. **It contains the encryption key, so it exposes every saved SIP
+also download an encrypted copy over HTTP if you set `ADMIN_BACKUP_HTTP=true` (off by default; see
+[security.md](security.md)). Add `--passphrase` (or `BACKUP_PASSPHRASE`) to the CLI to encrypt it too. **It contains the encryption key, so it exposes every saved SIP
 password: store it like a password vault.** If you set `SECRET_KEY` in the environment, it is not in the archive;
 back that value up separately, since without it saved SIP passwords can't be decrypted. Asterisk's generated config
 lives in `/tmp` inside the container and is rebuilt on every start, so there's nothing to back up there.
@@ -135,5 +136,5 @@ releases, or `:edge` to follow `main` (`:X.Y.Z` and `:sha-xxxxxxx` pin an exact 
 ## Single sign-on
 
 Forward-auth header sign-in (Authelia, Authentik, oauth2-proxy) and OIDC are configured with environment variables.
-See [security.md](security.md). For header auth, set `AUTH_PROXY_HEADER` and make sure only your proxy can reach
+See [security.md](security.md). For header auth, set `AUTH_PROXY_HEADER` and `AUTH_PROXY_TRUSTED_IPS` (your proxy's IPs, never `*`) and make sure only your proxy can reach
 port 8000 and that it strips client-supplied copies of the header.

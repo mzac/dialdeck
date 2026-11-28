@@ -57,10 +57,9 @@ AUTH_PROXY_HEADER = os.getenv("AUTH_PROXY_HEADER", "").strip()  # e.g. Remote-Us
 AUTH_PROXY_AUTOCREATE = _bool("AUTH_PROXY_AUTOCREATE", False)
 AUTH_PROXY_GROUPS_HEADER = os.getenv("AUTH_PROXY_GROUPS_HEADER", "").strip()  # e.g. Remote-Groups
 AUTH_PROXY_ADMIN_GROUP = os.getenv("AUTH_PROXY_ADMIN_GROUP", "").strip()
-# Direct peers allowed to set the header. Defaults to FORWARDED_ALLOW_IPS.
-AUTH_PROXY_TRUSTED_IPS = os.getenv("AUTH_PROXY_TRUSTED_IPS", "").strip() or os.getenv(
-    "FORWARDED_ALLOW_IPS", "127.0.0.1"
-)
+# Direct peers allowed to set the header: comma-separated IPs/CIDRs. Required when AUTH_PROXY_HEADER is set, never
+# inherited from FORWARDED_ALLOW_IPS, and "*" / 0.0.0.0/0 / ::/0 are refused (header auth stays off, see sso.py).
+AUTH_PROXY_TRUSTED_IPS = os.getenv("AUTH_PROXY_TRUSTED_IPS", "").strip()
 
 # OpenID Connect login (authorization code + PKCE)
 OIDC_ISSUER = os.getenv("OIDC_ISSUER", "").strip().rstrip("/")
@@ -71,7 +70,14 @@ OIDC_LABEL = os.getenv("OIDC_LABEL", "SSO").strip() or "SSO"
 OIDC_ADMIN_GROUP = os.getenv("OIDC_ADMIN_GROUP", "").strip()
 OIDC_GROUPS_CLAIM = os.getenv("OIDC_GROUPS_CLAIM", "groups").strip() or "groups"
 OIDC_AUTOCREATE = _bool("OIDC_AUTOCREATE", False)
+# Link a *pre-existing* local account to the first OIDC subject that claims its username. Off by default (account
+# takeover risk). Even when on: never admin accounts; an email fallback needs email_verified=true.
+OIDC_LINK_BY_USERNAME = _bool("OIDC_LINK_BY_USERNAME", False)
+OIDC_SESSION_HOURS = _int("OIDC_SESSION_HOURS", 24)  # lifetime of sessions created by an OIDC sign-in
 OIDC_ENABLED = bool(OIDC_ISSUER and OIDC_CLIENT_ID)
+
+# GET/POST /api/admin/backup hands out a copy of the master secret: off unless explicitly enabled (use the CLI)
+ADMIN_BACKUP_HTTP = _bool("ADMIN_BACKUP_HTTP", False)
 
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
 

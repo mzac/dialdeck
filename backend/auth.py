@@ -29,11 +29,12 @@ def cookie_secure(request) -> bool:
     return config.COOKIE_SECURE or request.url.scheme == "https"
 
 
-def set_session_cookie(resp, request, user) -> None:
+def set_session_cookie(resp, request, user, hours: int | None = None, via: str | None = None) -> None:
+    hours = hours or config.SESSION_HOURS
     resp.set_cookie(
         COOKIE_NAME,
-        make_token(user.id, user.token_version),
-        max_age=config.SESSION_HOURS * 3600,
+        make_token(user.id, user.token_version, hours, via),
+        max_age=hours * 3600,
         httponly=True,
         secure=cookie_secure(request),
         samesite="lax",
@@ -41,9 +42,20 @@ def set_session_cookie(resp, request, user) -> None:
     )
 
 
-def make_token(user_id: int, token_version: int) -> str:
-    exp = datetime.now(timezone.utc) + timedelta(hours=config.SESSION_HOURS)
-    return jwt.encode({"sub": str(user_id), "ver": token_version, "exp": exp}, derive("jwt"), algorithm="HS256")
+def make_token(user_id: int, token_version: int, hours: int | None = None, via: str | None = None) -> str:
+    """`via="proxy"` marks a session minted from the trusted proxy header (see deps.current_user_any)."""
+    exp = datetime.now(timezone.utc) + timedelta(hours=hours or config.SESSION_HOURS)
+    claims = {"sub": str(user_id), "ver": token_version, "exp": exp}
+    if via:
+        claims["via"] = via
+    return jwt.encode(claims, derive("jwt"), algorithm="HS256")
+
+
+def token_via(token: str | None) -> str | None:
+    try:
+        return jwt.decode(token or "", derive("jwt"), algorithms=["HS256"]).get("via")
+    except jwt.PyJWTError:
+        return None
 
 
 def read_token(token: str) -> tuple[int, int] | None:
@@ -92,3 +104,7 @@ class LoginThrottle:
 throttle = LoginThrottle()
 # Per-username, whatever the source IP (stops IP-rotating guessers).
 user_throttle = LoginThrottle(limit=30)
+# TOTP guessing budget: 5 wrong codes per 15 minutes per user (a code is 10^6 possibilities), keyed by user id.
+totp_throttle = LoginThrottle(limit=5, window=900)
+# Re-authentication (password re-entry for sensitive actions), keyed by user id.
+reauth_throttle = LoginThrottle(limit=10, window=300)

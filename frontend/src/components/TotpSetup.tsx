@@ -7,7 +7,8 @@ export default function TotpSetup() {
   const [pending, setPending] = useState<{ secret: string; uri: string } | null>(null);
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
-  const [asking, setAsking] = useState(false); // asking for the password to turn it off
+  const [asking, setAsking] = useState(false); // asking for password + code to turn it off
+  const [starting, setStarting] = useState(false); // asking for the password to begin setup
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -31,7 +32,14 @@ export default function TotpSetup() {
     }
   }
 
-  const start = () => run(async () => setPending(await api.post("/api/auth/totp/setup")));
+  const start = (e: FormEvent) => {
+    e.preventDefault();
+    return run(async () => {
+      setPending(await api.post("/api/auth/totp/setup", { password }));
+      setStarting(false);
+      setPassword("");
+    });
+  };
 
   const enable = (e: FormEvent) => {
     e.preventDefault();
@@ -46,10 +54,11 @@ export default function TotpSetup() {
   const disable = (e: FormEvent) => {
     e.preventDefault();
     return run(async () => {
-      await api.post("/api/auth/totp/disable", { password });
+      await api.post("/api/auth/totp/disable", { password, code });
       setEnabled(false);
       setAsking(false);
       setPassword("");
+      setCode("");
     });
   };
 
@@ -76,10 +85,44 @@ export default function TotpSetup() {
         </p>
       </div>
 
-      {!enabled && !pending && (
-        <button className="btn-ghost" onClick={start} disabled={busy}>
+      {!enabled && !pending && !starting && (
+        <button className="btn-ghost" onClick={() => setStarting(true)} disabled={busy}>
           Set up
         </button>
+      )}
+
+      {!enabled && !pending && starting && (
+        <form onSubmit={start} className="space-y-3">
+          <div>
+            <label className="label" htmlFor="totp-setup-pw">
+              Your password
+            </label>
+            <input
+              id="totp-setup-pw"
+              className="input"
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+            />
+          </div>
+          <div className="flex gap-2">
+            <button className="btn-primary" disabled={busy}>
+              Continue
+            </button>
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => {
+                setStarting(false);
+                setPassword("");
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
       )}
 
       {!enabled && pending && (
@@ -141,6 +184,21 @@ export default function TotpSetup() {
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
+              required
+            />
+          </div>
+          <div>
+            <label className="label" htmlFor="totp-off-code">
+              Current 6-digit code
+            </label>
+            <input
+              id="totp-off-code"
+              className="input"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={7}
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
               required
             />
           </div>

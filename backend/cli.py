@@ -39,33 +39,42 @@ def reset_password(username: str):
 
 
 @app.command("backup")
-def backup_cmd(out: Path = typer.Option(None, "--out", help="Archive path (default: ./dialdeck-backup-DATE.tar.gz)")):
+def backup_cmd(
+    out: Path = typer.Option(None, "--out", help="Archive path (default: ./dialdeck-backup-DATE.tar.gz)"),
+    passphrase: str = typer.Option(
+        None, "--passphrase", envvar="BACKUP_PASSPHRASE", help="Encrypt the archive (AES-256-GCM). Prefer the env var"
+    ),
+):
     """Write a .tar.gz with the database, secret.key, VAPID key and a manifest. It holds the encryption key!"""
-    dest = out or Path(backup.backup_filename())
+    dest = out or Path(backup.backup_filename(encrypted=bool(passphrase)))
     try:
-        manifest = backup.create_backup(dest)
+        manifest = backup.create_backup(dest, passphrase=passphrase or None)
     except FileNotFoundError as exc:
         typer.echo(f"Error: {exc}", err=True)
         raise typer.Exit(1)
     for w in manifest["warnings"]:
         typer.echo(f"WARNING: {w}", err=True)
     typer.echo(f"Wrote {dest} ({', '.join(manifest['files'])}).")
-    typer.echo("This archive contains the encryption key, so it exposes every saved SIP password. Store it securely.")
+    if passphrase:
+        typer.echo("The archive is encrypted with your passphrase; restore needs it (--passphrase).")
+    else:
+        typer.echo(
+            "This archive contains the encryption key, so it exposes every saved SIP password. Store it securely."
+        )
 
 
 @app.command("restore")
 def restore_cmd(
     path: Path,
-    force: bool = typer.Option(False, "--force", help="Restore even if the app seems to be running"),
+    passphrase: str = typer.Option(
+        None, "--passphrase", envvar="BACKUP_PASSPHRASE", help="Passphrase of an encrypted archive"
+    ),
 ):
-    """Replace the database and keys in DATA_DIR with a backup. Stop DialDeck first."""
+    """Replace the database and keys in DATA_DIR with a backup. Stop DialDeck first (it refuses while it runs)."""
     if not path.is_file():
         raise typer.BadParameter(f"{path} not found")
-    if not force and backup.app_running():
-        typer.echo("DialDeck seems to be running. Stop it first (or pass --force).", err=True)
-        raise typer.Exit(1)
     try:
-        manifest = backup.restore_backup(path)
+        manifest = backup.restore_backup(path, passphrase or None)
     except ValueError as exc:
         typer.echo(f"Error: {exc}", err=True)
         raise typer.Exit(1)

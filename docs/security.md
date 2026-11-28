@@ -3,7 +3,7 @@
 ## Browser protections
 
 Every response carries a strict Content-Security-Policy (`default-src 'self'`, scripts only from DialDeck itself,
-`frame-ancestors 'none'`, WebSockets allowed for the phone), `X-Frame-Options`, `nosniff` and a referrer policy.
+`frame-ancestors 'none'`, `connect-src` limited to DialDeck's own origin, including its own `ws(s)://host` for the phone), `X-Frame-Options`, `nosniff` and a referrer policy.
 `Strict-Transport-Security` (1 year) is added when the request is HTTPS. Behind a reverse proxy that means the
 proxy must send `X-Forwarded-Proto: https` and its IP must be in `FORWARDED_ALLOW_IPS`.
 
@@ -30,23 +30,38 @@ probe and `/health` for liveness (a stuck Asterisk takes the pod out of rotation
 > `SECRET_KEY` in the environment instead, it is *not* in the archive: back that value up separately.
 
 ```bash
-docker exec dialdeck python -m backend.cli backup --out /data/backup.tar.gz   # consistent even while running
-docker cp dialdeck:/data/backup.tar.gz . && docker exec dialdeck rm /data/backup.tar.gz
+docker exec -e BACKUP_PASSPHRASE='long passphrase' dialdeck python -m backend.cli backup --out /data/backup.tar.gz.enc
+docker cp dialdeck:/data/backup.tar.gz.enc . && docker exec dialdeck rm /data/backup.tar.gz.enc
 ```
 
-The archive holds the database (made with SQLite's online backup API, not a file copy), `secret.key`,
-`vapid_private.pem` (so push subscriptions keep working) and `manifest.json`. Admins can also download it from
-`GET /api/admin/backup` (`dialdeck-backup-YYYYmmdd-HHMM.tar.gz`).
+Without a passphrase the CLI writes a plain `.tar.gz`; with `--passphrase` (or `BACKUP_PASSPHRASE`) it writes an
+encrypted container. The archive holds the database (made with SQLite's online backup API, not a file copy),
+`secret.key`, `vapid_private.pem` (so push subscriptions keep working) and `manifest.json`.
 
-Restore with DialDeck **stopped** (it refuses if it seems to be running, unless `--force`):
+**Backup over HTTP is off by default** because the archive contains the master secret. Set `ADMIN_BACKUP_HTTP=true`
+to enable `POST /api/admin/backup` (admin only; `GET` always returns 404). The body is
+`{"password": "<your password>", "totp": "<code, if you use two-step>", "passphrase": "<12+ characters>"}`: the admin's
+password (and TOTP code) are re-checked and the download is always encrypted with the given passphrase
+(`dialdeck-backup-YYYYmmdd-HHMM.tar.gz.enc`).
+
+Encrypted container format (`DDBKENC1`): 8-byte magic `DDBKENC1`, 1 byte log2(N), 1 byte r, 1 byte p (scrypt, currently
+15/8/1), 16-byte salt, 12-byte AES-GCM nonce, then the AES-256-GCM ciphertext and tag of the whole `.tar.gz`. The key is
+`scrypt(passphrase, salt, N, r, p) -> 32 bytes`; the first 39 bytes (the header) are authenticated as associated data.
+
+Restore with DialDeck **stopped**. The app holds a lock on the data directory while it runs and `restore` refuses
+to run if it finds the lock held, the web port answering, or the database locked; there is no override, stop the
+container first:
 
 ```bash
 docker compose stop dialdeck
-docker compose run --rm --no-deps -v "$PWD:/backup" dialdeck python -m backend.cli restore /backup/dialdeck-backup-20260101-0300.tar.gz
+docker compose run --rm --no-deps -v "$PWD:/backup" -e BACKUP_PASSPHRASE='long passphrase' dialdeck \
+  python -m backend.cli restore /backup/dialdeck-backup-20260101-0300.tar.gz.enc
 docker compose start dialdeck
 ```
 
-The manifest and the database's integrity are checked first, then each file is replaced atomically.
+Restore only accepts the manifest and the known files as regular archive members (no links, no extra paths, 512 MB
+total cap), stages every file, checks the database's integrity, then swaps the files in with the database last and
+rolls back if a step fails.
 
 ## Single sign-on
 
@@ -59,18 +74,23 @@ Built-in username/password login always works as a fallback; SSO is additive.
 | `AUTH_PROXY_HEADER` | Header carrying the username, e.g. `Remote-User`. Unset = off |
 | `AUTH_PROXY_AUTOCREATE` | `true` creates a `user`-role account the first time a name is seen. Default `false`: the account must already exist |
 | `AUTH_PROXY_GROUPS_HEADER` | Header with the user's groups (comma-separated), e.g. `Remote-Groups` |
-| `AUTH_PROXY_ADMIN_GROUP` | Members of this group are made admins (promotion only; demote in Users) |
-| `AUTH_PROXY_TRUSTED_IPS` | Direct peers allowed to set the header (IPs/CIDRs). Defaults to `FORWARDED_ALLOW_IPS` |
+| `AUTH_PROXY_ADMIN_GROUP` | When set, the role follows the group on every request: members become admins, non-members are demoted (never the last active admin; that is logged) |
+| `AUTH_PROXY_TRUSTED_IPS` | **Required.** Comma-separated IPs/CIDRs of the proxy that may set the header. Not inherited from `FORWARDED_ALLOW_IPS`; `*`, `0.0.0.0/0` and `::/0` are rejected |
 
 How it is secured: the header is honoured **only if the TCP peer that connected to DialDeck is in
-`AUTH_PROXY_TRUSTED_IPS`** (default `FORWARDED_ALLOW_IPS`). uvicorn's `--proxy-headers` rewrites the client address to
+`AUTH_PROXY_TRUSTED_IPS`**. If `AUTH_PROXY_HEADER` is set but `AUTH_PROXY_TRUSTED_IPS` is missing, invalid or a
+wildcard, DialDeck logs an error at startup and keeps header sign-in **disabled** (a wildcard would let anyone
+impersonate any user). uvicorn's `--proxy-headers` rewrites the client address to
 the end user's, so DialDeck records the real peer before that happens. Requests from anyone else have the header
 ignored. You must still make sure your proxy **strips any client-supplied copy of the header** and sets it only
 after authenticating (all the forward-auth proxies above do), and that DialDeck's port 8000 isn't reachable except
 through the proxy.
 
 When it applies, `GET /api/auth/me` signs the user in and issues the normal session cookie, so the phone WebSocket
-works. While the header is present it decides the identity: an older cookie for someone else is ignored. Usernames
+works. While the header is present it decides the identity: an older cookie for someone else is ignored. A session
+cookie minted from the header is marked as such: if a request from the trusted proxy later arrives *without* the
+header (the user signed out at the proxy), that cookie is no longer accepted. Password sessions through the proxy
+are unaffected. Usernames
 must match the usual rules (2-32 chars of `a-z 0-9 . _ -`, lower-cased).
 
 ### OpenID Connect
@@ -83,32 +103,51 @@ Authorization code flow with PKCE, ID token validated against the provider's JWK
 |---|---|
 | `OIDC_ISSUER` | Issuer URL; `/.well-known/openid-configuration` must be under it |
 | `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | Client credentials (secret optional for public clients) |
-| `OIDC_REDIRECT_URL` | Default: the request's own origin + `/api/auth/oidc/callback`. Set it if your proxy changes the host |
+| `OIDC_REDIRECT_URL` | **Recommended.** Default is derived from the request's Host header; a startup warning is logged when unset |
 | `OIDC_LABEL` | Button text, e.g. `Authentik` -> "Sign in with Authentik" (default `SSO`) |
-| `OIDC_ADMIN_GROUP` / `OIDC_GROUPS_CLAIM` | Members of this group (in the claim, default `groups`) become admins |
-| `OIDC_AUTOCREATE` | `true` creates a `user` account on first sign-in; otherwise an admin must create it first |
+| `OIDC_ADMIN_GROUP` / `OIDC_GROUPS_CLAIM` | When set, the role follows the claim (default `groups`) on every sign-in: members become admins, non-members are demoted (never the last active admin; logged) |
+| `OIDC_AUTOCREATE` | `true` creates a brand-new `user` account on first sign-in (a name clash with an existing local user is refused, never linked) |
+| `OIDC_LINK_BY_USERNAME` | Default `false`. `true` lets a first sign-in link an existing local account with the same `preferred_username`. Never admin accounts, never an account that already has an identity, email only if `email_verified` |
+| `OIDC_SESSION_HOURS` | Lifetime of sessions created by OIDC sign-in (default `24`; `SESSION_HOURS` still applies to password logins) |
 
-The username is `preferred_username` (fallback: local part of `email`), lower-cased and validated. The first time a
-subject signs in it is linked to the local account with that username and from then on matched by the stable
-subject. **That makes the provider's usernames authoritative: only enable OIDC with a provider where users cannot pick
-or change their own `preferred_username`.** A local account already linked to a different subject is refused.
-OIDC sign-ins skip the built-in TOTP (the provider does MFA).
+**Linking rules.** An OIDC identity (issuer + stable `sub`) maps to exactly one local user. By default an identity
+is **never** linked to an existing local account by username or email: on a provider where users choose their own
+`preferred_username` that would let anyone claim `admin`. New links are made only
+
+1. when `OIDC_AUTOCREATE=true` creates a new user for the identity (the username comes from `preferred_username`, or
+   the local part of `email` only if `email_verified` is true; if a local user with that name exists, sign-in is
+   refused with an error), or
+2. by **Connect SSO**: while signed in with your password, open `GET /api/auth/oidc/connect`. The signed state cookie
+   is bound to your user id, and the callback links the provider identity to *you*. From then on that identity signs
+   in as your account whatever its username. An identity already linked elsewhere, or an account already connected to
+   another identity, is refused.
+
+`OIDC_LINK_BY_USERNAME=true` restores username linking; do not enable it unless users cannot pick or change their
+`preferred_username` at the provider. Even then admin accounts are never linked this way. A link that points at a
+deleted user is dropped and treated as a new identity; disabled users are refused.
+
+OIDC sign-ins skip the built-in TOTP: the provider is treated as the second factor. Accounts connected through
+Connect SSO did that by their own choice. The ID token must have a matching `aud`, and `azp` equal to the client id
+whenever it is present or the token has several audiences; a token without `kid` is tried against each signing key
+in the JWKS.
 
 ## Two-step sign-in (TOTP)
 
 Optional per user, for password logins (RFC 6238: SHA-1, 6 digits, 30 s, +-1 step tolerance, a code works once).
-Secrets are stored encrypted. Failed codes count toward the login throttle.
+Secrets are stored encrypted.
 
 | Endpoint | |
 |---|---|
 | `GET /api/auth/totp` | `{enabled}` |
-| `POST /api/auth/totp/setup` | `{secret, uri}`; not active yet |
-| `POST /api/auth/totp/enable` `{code}` | verifies a code and turns it on |
-| `POST /api/auth/totp/disable` `{password}` or `{code}` | turns it off |
+| `POST /api/auth/totp/setup` `{password}` | needs the current password; returns `{secret, uri}`, not active yet |
+| `POST /api/auth/totp/enable` `{code}` | verifies a code and turns it on; signs out your other sessions and re-issues yours |
+| `POST /api/auth/totp/disable` `{password, code}` | needs the password **and** a current code; signs out other sessions |
 | `POST /api/auth/login` `{username, password, totp?}` | `401 {"detail":"totp_required"}` until a valid `totp` is sent |
+| `POST /api/users/{id}/totp/reset` | admin only: removes the user's TOTP (lost authenticator) and signs them out |
 
-Lost authenticator: an admin can't reset it from the UI yet; delete the row (`DELETE FROM user_totp WHERE user_id=...`)
-in `dialdeck.db` with the app stopped.
+Guessing budget: wrong codes have their own bucket, **5 per 15 minutes per user**, then `429` (also for the right
+code) until the window passes. A correct password with *no* code does not count; a wrong code does; a success resets
+it. Password re-entry for sensitive actions (TOTP setup/disable, backup) is throttled separately (10 wrong per 5 minutes).
 
 ## Releases and scanning
 
@@ -117,6 +156,8 @@ in `dialdeck.db` with the app stopped.
 | `:latest`, `:X.Y.Z`, `:X.Y` | a `v*` release tag (`:latest` skips pre-releases) |
 | `:edge`, `:sha-xxxxxxx` | every push to `main` |
 
-Run `:latest` for releases, `:edge` to follow `main`. Images are multi-arch, published with an SBOM and max-level
-provenance attestation, then scanned with Trivy: a fixable CRITICAL finding fails the workflow, and HIGH/CRITICAL
-results are uploaded to the repository's code-scanning alerts.
+Run `:latest` for releases, `:edge` to follow `main`. Images are multi-arch with an SBOM and max-level
+BuildKit provenance. The workflow builds and pushes the image by digest only (no tag), scans that digest with Trivy
+(a fixable CRITICAL finding fails the run; HIGH/CRITICAL results go to code scanning), and only then a final job
+applies `:latest`, `:edge`, `:X.Y.Z` and `:sha-...` to the scanned digest. Every third-party action is pinned to a full
+commit SHA (version in a trailing comment) and the jobs have only the permissions they need.
