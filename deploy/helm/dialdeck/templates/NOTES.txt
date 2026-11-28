@@ -12,7 +12,7 @@ DialDeck {{ include "dialdeck.image" . }} installed as "{{ include "dialdeck.ful
 {{- end }}
    Browsers only allow the microphone on https:// (or localhost): put TLS in front of it.
    The /ws-sip WebSocket must pass through your proxy (raise its read/send timeouts for long calls).
-   Sign in as {{ "admin" }} / {{ if .Values.secret.adminPassword }}the ADMIN_PASSWORD you set{{ else }}admin (you must change it at first login){{ end }}.
+   Sign in as {{ with .Values.env.ADMIN_USERNAME }}{{ . }}{{ else }}your admin account{{ end }} / {{ if .Values.secret.adminPassword }}the ADMIN_PASSWORD you set{{ else }}admin (you must change it at first login){{ end }}.
 
 2. Call audio ({{ .Values.networking.mode }})
 {{- if eq .Values.networking.mode "hostNetwork" }}
@@ -31,13 +31,23 @@ DialDeck {{ include "dialdeck.image" . }} installed as "{{ include "dialdeck.ful
    EXTERNAL_IP is discovered at pod start from the Service's address (see the init container log).
 {{- end }}
    In the DialDeck account use the PBX's real address as SIP server.
+{{- if not .Values.networking.sipSourceRanges }}
+   SECURITY: SIP port {{ .Values.sip.port }} is open to everyone who can reach the address above. Restrict it to your
+   PBX / provider: set networking.sipSourceRanges (and networking.split=true for a load balancer) or a firewall.
+{{- else if and (not .Values.networking.split) (ne .Values.networking.mode "hostNetwork") (not .Values.networkPolicy.enabled) }}
+   WARNING: networking.sipSourceRanges only takes effect with networkPolicy.enabled=true or networking.split=true.
+   The combined Service also carries RTP and cannot limit SIP per port.
+{{- end }}
 
 {{- if and .Values.secret.create (not .Values.secret.existingSecret) }}
 
 3. Back up the generated SECRET_KEY (without it saved SIP passwords cannot be decrypted)
    kubectl -n {{ .Release.Namespace }} get secret {{ include "dialdeck.fullname" . }} -o jsonpath='{.data.SECRET_KEY}' | base64 -d; echo
-   It is kept across upgrades and even `helm uninstall`. Also back up the /data volume
-   (kubectl exec deploy/{{ include "dialdeck.fullname" . }} -- python -m backend.cli backup --out /data/backup.tar.gz).
+   It is kept across upgrades and even `helm uninstall`. Also back up the /data volume, with a passphrase so the
+   archive (which would otherwise contain the key) is encrypted, and delete the copy in the pod afterwards:
+     kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "dialdeck.fullname" . }} -- python -m backend.cli backup --out /data/backup.tar.gz.enc --passphrase 'CHOOSE-A-PASSPHRASE'
+     kubectl -n {{ .Release.Namespace }} cp {{ .Release.Namespace }}/$(kubectl -n {{ .Release.Namespace }} get pod -l app.kubernetes.io/instance={{ .Release.Name }} -o name | cut -d/ -f2):/data/backup.tar.gz.enc ./dialdeck-backup.tar.gz.enc
+     kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "dialdeck.fullname" . }} -- rm /data/backup.tar.gz.enc
 {{- end }}
 {{- if and (eq .Values.networking.mode "hostNetwork") (not .Values.nodeSelector) }}
 

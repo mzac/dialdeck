@@ -27,6 +27,47 @@ every other session and keeps the current one.
 The image's healthcheck has a 30 s start period so Asterisk can boot. Kubernetes uses `/ready` for the readiness
 probe and `/health` for liveness (a stuck Asterisk takes the pod out of rotation without restarting it).
 
+## Logs
+
+Everything DialDeck writes to stdout (the container log), the in-app log viewer and the SSE feed passes the same
+scrubber (`backend/logbuffer.py`, attached to every log handler): `Authorization`/`WWW-Authenticate` and cookie headers,
+digest `response`/`nonce`/`cnonce`/`opaque`, `password=`/`secret=`/`token=` values, bearer/basic credentials and JWTs
+become `[scrubbed]`, also in Asterisk's relayed output and in tracebacks. What is *not* removed: phone numbers, names,
+IP addresses. At `LOG_LEVEL=DEBUG` and with Asterisk SIP tracing on, full SIP messages (numbers, names, Call-IDs) are
+logged, so do not run verbose levels permanently and give the log driver a size/age limit (`max-size`, `max-file`).
+
+## Secrets at rest
+
+SIP and address-book passwords, two-step (TOTP) seeds and secret settings are AES-256-GCM encrypted with a key derived
+from `SECRET_KEY`. New values are written as `v2:` and bound (as GCM associated data) to their table, column and owner
+or setting key, so a ciphertext copied into another user's row or another column does not decrypt. Older `v1:` values
+still decrypt and are rewritten as `v2:` the next time they are saved.
+
+Rotate the key (stop DialDeck, take a backup first):
+
+```bash
+docker run --rm -v dialdeck-data:/data -e OLD_SECRET_KEY='old value' -e NEW_SECRET_KEY="$(openssl rand -base64 48)" \
+  ghcr.io/mzac/dialdeck:latest python -m backend.cli rekey
+# then set SECRET_KEY to the new value (and remove /data/secret.key if you used that); everyone is signed out
+```
+
+Without `--new-key` it keeps the key and only upgrades every value to the `v2:` format. Wrong old key: nothing is changed.
+
+## Database copies and deleted data
+
+- SQLite runs with `secure_delete=ON`, so rows removed by an admin (deleted users, history) are overwritten rather than
+  left readable in free pages.
+- Before a schema upgrade DialDeck copies the database to `/data/dialdeck.db.bak-v<N>` (mode 0600). Only the newest two
+  are kept; delete them yourself once the upgrade is confirmed good. They hold everything that was in the database then,
+  including users deleted later and the (encrypted) secrets, so treat them like backups.
+- Files DialDeck creates in `/data` and `/tmp` are private to its own user (`umask 077` in the entrypoint).
+
+## Network exposure
+
+Only the web port (behind HTTPS) should be reachable by users. SIP (`5060`) is for your PBX/provider only: restrict it
+by firewall, bind it to one interface, or in Kubernetes set `networking.sipSourceRanges` (see
+[deployment.md](deployment.md#restrict-sip-to-your-pbx)). The RTP range must stay open to browsers.
+
 ## Backup and restore
 
 > **The archive contains `secret.key`, the key that encrypts every saved SIP password.** Anyone holding the file

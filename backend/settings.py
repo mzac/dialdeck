@@ -352,7 +352,7 @@ async def load(db: AsyncSession) -> None:
             continue
         try:
             v = json.loads(row.value_json)
-            v = crypto.decrypt(v) if spec.type == "secret" else v
+            v = crypto.decrypt(v, crypto.ctx_setting(row.key)) if spec.type == "secret" else v
             if spec.validate and spec.type != "secret" and v is not None:
                 v = spec.validate(v)
             _cache[row.key] = v
@@ -499,7 +499,7 @@ async def put(db: AsyncSession, changes: dict[str, Any], actor: int | None) -> d
         spec = SPECS[key]
         if spec.type != "secret" and (_cache[key] == v if key in _cache else v == spec.default):
             continue
-        stored = crypto.encrypt(v) if spec.type == "secret" else v
+        stored = crypto.encrypt(v, crypto.ctx_setting(key)) if spec.type == "secret" else v
         row = await db.get(AppSetting, key)
         if row:
             row.value_json, row.updated_by, row.updated_at = json.dumps(stored), actor, now()

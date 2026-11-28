@@ -58,7 +58,7 @@ so the run takes about as long as its slowest shard. Image builds use the GitHub
 ### backend and backend-basepath
 
 ```
-pip install -r requirements-dev.txt
+pip install --require-hashes -r requirements-dev.txt
 black --check backend tests                          # shard 1 only
 pytest -q --durations=15 $(python tools/pytest_shard.py <1|2|3> 3)
 BASE_PATH=/dd pytest -q tests/test_base_path.py tests/test_screening.py tests/test_contacts.py tests/test_policy.py   # backend-basepath job
@@ -152,6 +152,19 @@ controller, so the job patches the media Service status with an address and chec
 Tags: pushes to `main` give `:edge` and `:sha-xxxxxxx`; a `v*` tag gives `:X.Y.Z`, `:X.Y` and, unless it is a
 pre-release (contains `-`), `:latest`. The chart is versioned `X.Y.Z` for a tag, and `<chart version>-edge.<run>`
 (appVersion `edge`) for `main`.
+
+Hardening of the pipeline itself:
+
+- Every job is guarded by `if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')`, so a manual
+  `workflow_dispatch` from another branch can never publish tags or charts.
+- Checkout in jobs that hold `packages: write` uses `persist-credentials: false`.
+- **Recommended tag ruleset (set in GitHub, Settings > Rules > Rulesets; it cannot be committed):** target tags `v*`,
+  enforcement Active, rules *Restrict creations*, *Restrict updates* and *Restrict deletions* (bypass: the maintainers
+  team only), plus *Require signed commits*. Also add a branch ruleset for `main` (require PR + the CI checks) and, under
+  Settings > Environments, consider a `release` environment with required reviewers. Without this, anyone with write
+  access can push a `v*` tag and publish `:latest`.
+- Python dependencies are locked with hashes (`requirements.txt`, `requirements-dev.txt`, compiled from the `.in` files
+  with `uv pip compile --generate-hashes`); installs use `--require-hashes`, so a tampered or substituted package fails the build.
 
 ## 3. The end-to-end suite
 

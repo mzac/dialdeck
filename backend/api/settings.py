@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import config, settings, totp
 from ..asterisk.manager import asterisk
 from ..auth import totp_throttle
-from ..crypto import decrypt
+from ..crypto import ctx_totp, decrypt
 from ..database import get_db
 from ..deps import current_user, require_admin
 from ..models import User
@@ -57,7 +57,7 @@ async def _reauth(admin: User, db: AsyncSession, password: str | None, code: str
             raise HTTPException(429, "Too many wrong codes. Try again in a few minutes.")
         if not code:
             raise HTTPException(401, "totp_required")
-        step = totp.verify(decrypt(row.secret_encrypted), code, row.last_step)
+        step = totp.verify(decrypt(row.secret_encrypted, ctx_totp(row.user_id)), code, row.last_step)
         if step is None:
             totp_throttle.fail(key)
             raise HTTPException(401, "Wrong code")

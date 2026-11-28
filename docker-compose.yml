@@ -4,13 +4,27 @@ services:
     container_name: dialdeck
     restart: unless-stopped
     ports:
-      - "8080:8000"                  # web UI (put HTTPS in front, see README)
+      # Web UI. Put HTTPS in front (see README). With a reverse proxy on the SAME host, publish it on loopback only
+      # ("127.0.0.1:8080:8000") so nobody can bypass the proxy, and set FORWARDED_ALLOW_IPS to the proxy's address.
+      - "8080:8000"
       - "10000-10099:10000-10099/udp" # call audio, must match RTP_START..RTP_END
-      - "5060:5060/udp"               # incoming calls from your PBX, must match SIP_PORT
+      # SIP: ONLY your PBX / provider needs to reach these. Do not leave 5060 open to the internet: restrict it with
+      # the host firewall (e.g. ufw allow from <PBX-IP> to any port 5060) or bind it to one interface
+      # ("192.0.2.10:5060:5060/udp"). Docker publishes ports around ufw/firewalld INPUT rules: filter in the
+      # DOCKER-USER chain (iptables -I DOCKER-USER ! -s <PBX-IP> -p udp --dport 5060 -j DROP, same for tcp).
+      - "5060:5060/udp"               # must match SIP_PORT
       - "5060:5060/tcp"
     env_file: .env
     volumes:
       - dialdeck-data:/data
+    # Hardening: the image writes only to /data (volume) and /tmp (Asterisk runtime config with decrypted SIP
+    # secrets: RAM only, never on disk). Everything else is read-only and no capabilities are needed.
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }

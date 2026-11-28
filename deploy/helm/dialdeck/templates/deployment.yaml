@@ -26,7 +26,9 @@ spec:
       {{- end }}
     spec:
       serviceAccountName: {{ include "dialdeck.serviceAccountName" . }}
-      automountServiceAccountToken: {{ $discover }}
+      # No pod-wide API token: the main container never talks to the API. With autodiscovery, a projected
+      # token is mounted into the discover-external-ip init container only (volume kube-api-access).
+      automountServiceAccountToken: false
       {{- if $hostNet }}
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
@@ -79,6 +81,7 @@ spec:
             limits: { memory: 128Mi }
           volumeMounts:
             - { name: run, mountPath: /run/dialdeck }
+            - { name: kube-api-access, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true }
       {{- end }}
       containers:
         - name: dialdeck
@@ -142,6 +145,17 @@ spec:
         {{- if $discover }}
         - name: run
           emptyDir: { medium: Memory, sizeLimit: 1Mi }
+        # Equivalent of the default service account mount, attached to the init container only.
+        - name: kube-api-access
+          projected:
+            defaultMode: 0444
+            sources:
+              - serviceAccountToken: { path: token, expirationSeconds: 3600 }
+              - configMap:
+                  name: kube-root-ca.crt
+                  items: [{ key: ca.crt, path: ca.crt }]
+              - downwardAPI:
+                  items: [{ path: namespace, fieldRef: { fieldPath: metadata.namespace } }]
         {{- end }}
         # Asterisk runtime config (holds decrypted SIP secrets): RAM only, never on disk.
         - name: tmp

@@ -28,15 +28,31 @@ spec:
       ports:
         - { port: 8000, protocol: TCP }
     {{- end }}
-    {{- with .Values.networkPolicy.mediaCIDRs }}
-    # SIP and call audio (browsers and the PBX)
+    {{- /*
+      SIP: only from networking.sipSourceRanges when set (the PBX/provider), otherwise from mediaCIDRs.
+      RTP: from mediaCIDRs plus the SIP sources (the PBX sends audio too).
+    */}}
+    {{- $media := .Values.networkPolicy.mediaCIDRs | default list }}
+    {{- $sipSrc := .Values.networking.sipSourceRanges | default list }}
+    {{- $sip := ternary $sipSrc $media (gt (len $sipSrc) 0) }}
+    {{- $rtp := concat $media $sipSrc | uniq }}
+    {{- if $sip }}
+    # SIP signalling
     - from:
-        {{- range . }}
+        {{- range $sip }}
         - ipBlock: { cidr: {{ . | quote }} }
         {{- end }}
       ports:
         - { port: {{ int $.Values.sip.port }}, protocol: UDP }
         - { port: {{ int $.Values.sip.port }}, protocol: TCP }
+    {{- end }}
+    {{- if $rtp }}
+    # call audio (browsers and the PBX)
+    - from:
+        {{- range $rtp }}
+        - ipBlock: { cidr: {{ . | quote }} }
+        {{- end }}
+      ports:
         - { port: {{ int $.Values.rtp.start }}, endPort: {{ int $.Values.rtp.end }}, protocol: UDP }
     {{- end }}
 {{- end }}
