@@ -58,9 +58,42 @@ def _channel_formats(h) -> str:
     return "; ".join(out)
 
 
+def _endpoints_allow_video(h, timeout: float = 20) -> str:
+    """Wait until Asterisk has reloaded every web/upstream endpoint with a video codec allowed; returns what it saw."""
+    eps = ("p1-web", "p1-up", "p2-web", "p2-up")
+    seen = ""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        allows = {}
+        for ep in eps:
+            m = re.search(r"(?m)^\s*allow\s*:\s*(.+)$", h.ast(f"pjsip show endpoint {ep}"))
+            allows[ep] = m[1].strip() if m else "?"
+        seen = " ".join(f"{k}={v}" for k, v in allows.items())
+        if all(re.search(r"vp8|h264", v) for v in allows.values()):
+            return seen
+        time.sleep(1)
+    return "NOT READY: " + seen
+
+
+def _frames_flowing(h, page, timeout: float = 15) -> dict:
+    """Poll until inbound video frames are being decoded (slow CI runners need a few seconds)."""
+    deadline = time.time() + timeout
+    v = _video(h, page)
+    while time.time() < deadline:
+        v = _video(h, page)
+        if v.get("framesDecoded", 0) > 40:
+            break
+        time.sleep(1)
+    return v
+
+
 def video_checks(browser, alice, bob, h) -> None:
     check = h.check
     check("video calls enabled on both accounts (Video calls toggle)", _set_video(h, alice) and _set_video(h, bob))
+    allow = _endpoints_allow_video(h)
+    check("Asterisk endpoints allow video after the toggle", not allow.startswith("NOT READY"), allow)
+    for p in (alice, bob):
+        h.wait_ready(p, 30)
     expect(alice.get_by_label("Number")).to_be_visible(timeout=5000)
 
     # ---- alice video-calls bob through the PBX; bob answers with video -------------------------------
@@ -71,8 +104,11 @@ def video_checks(browser, alice, bob, h) -> None:
         check("incoming call is marked as a video call", "Video call" in bob.get_by_role("dialog").inner_text())
         h.shot(bob, "19a-incoming-video")
         bob.get_by_role("button", name="Answer with video").click()
-        time.sleep(5)
+        _frames_flowing(h, alice)
+        _frames_flowing(h, bob)
         va, vb = _video(h, alice), _video(h, bob)
+        if not (va.get("framesDecoded") and vb.get("framesDecoded")):
+            print("  video diagnostics:", _channel_formats(h))
         time.sleep(2)
         va2, vb2 = _video(h, alice), _video(h, bob)
         for who, v, v2 in (("alice", va, va2), ("bob", vb, vb2)):
@@ -81,7 +117,10 @@ def video_checks(browser, alice, bob, h) -> None:
                 v.get("framesDecoded", 0) > 30 and v2.get("bytesReceived", 0) > v.get("bytesReceived", 0),
                 f"frames={v2.get('framesDecoded')} bytes {v.get('bytesReceived')}->{v2.get('bytesReceived')} {v2.get('frameWidth')}px codec={v2.get('codec')}",
             )
-        widths = [p.locator('video[aria-label="Remote video"]').evaluate("v => v.videoWidth") for p in (alice, bob)]
+        widths = [
+            (lambda el: el.evaluate("v => v.videoWidth") if el.count() else 0)(p.locator('video[aria-label="Remote video"]'))
+            for p in (alice, bob)
+        ]  # no element (audio-only) → 0, instead of a 30 s locator timeout that aborts the whole suite
         check("video: Remote video element shows pictures on both sides", all(w > 0 for w in widths), f"videoWidth={widths}")
         check("video: self view present", alice.locator('video[aria-label="Self view"]').count() == 1)
         formats = _channel_formats(h)

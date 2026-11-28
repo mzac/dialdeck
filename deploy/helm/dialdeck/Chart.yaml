@@ -2,8 +2,10 @@ apiVersion: v2
 name: dialdeck
 description: DialDeck, a self-hosted SIP phone in the browser (FastAPI + React + a hidden Asterisk gateway) in one container
 type: application
-version: 0.1.0
-appVersion: "latest"
+version: 0.2.0
+# "edge" for installs from this repository (the moving image built from main). The publish workflow sets the
+# real version for tagged releases (helm package --app-version).
+appVersion: "edge"
 kubeVersion: ">=1.27.0-0"
 home: https://github.com/mzac/dialdeck
 sources:

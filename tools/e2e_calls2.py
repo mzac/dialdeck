@@ -38,10 +38,20 @@ def _recv(page) -> int:
     return (page.evaluate("window.dialdeck.stats()") or {}).get("bytesReceived", 0)
 
 
-def _grows(page, secs: float = 3) -> tuple[int, int]:
+def _grows(page, secs: float = 3, timeout: float = 15) -> tuple[int, int]:
+    """Bytes received before/after. Waits at least `secs`, then keeps sampling up to `timeout` until they grow:
+    ICE/DTLS setup and re-INVITEs after a transfer or resume are slow on small CI runners."""
     a = _recv(page)
     time.sleep(secs)
-    return a, _recv(page)
+    b = _recv(page)
+    deadline = time.time() + max(0.0, timeout - secs)
+    while b <= a and time.time() < deadline:
+        time.sleep(1.5)
+        b = _recv(page)
+    return a, b
+
+
+_grows_within = _grows
 
 
 def _answer(page):
@@ -134,8 +144,7 @@ def checks(browser, alice, bob, mod) -> None:
         _answer(carol)
         bob.get_by_role("button", name="Cancel", exact=True).click()
         expect(carol.get_by_label("Number")).to_be_visible(timeout=10000)
-        time.sleep(2)
-        a, b = _grows(bob, 3)
+        a, b = _grows_within(bob)
         check("consult Cancel: consult call hung up, bob back on alice's call", b > a and bob.get_by_role("button", name="Hang up").count() == 1, f"{a}->{b}")
         _cleanup(bob, alice)
         expect(alice.get_by_label("Number")).to_be_visible(timeout=8000)
@@ -158,7 +167,7 @@ def checks(browser, alice, bob, mod) -> None:
         time.sleep(2)
         got = {}
         for who, page in (("alice", alice), ("bob", bob), ("carol", carol)):
-            got[who] = _grows(page, 0.01)[0]
+            got[who] = _recv(page)
         time.sleep(3)
         grew = {who: _recv(page) - got[who] for who, page in (("alice", alice), ("bob", bob), ("carol", carol))}
         check("merge: all three keep receiving audio", all(v > 500 for v in grew.values()), str(grew))

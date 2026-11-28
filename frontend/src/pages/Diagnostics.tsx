@@ -6,6 +6,7 @@ import { IOS_FACTS, IOS_TIPS, installSteps, isIOS } from "../lib/platform";
 import { phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
 import { apiUrl } from "../lib/base";
+import { useT } from "../lib/i18n";
 
 /** Built-in loopback extension (render.ECHO_TEST_EXTEN): answered and echoed by DialDeck itself, never sent to the PBX. */
 const ECHO_TEST_EXTEN = "*7979";
@@ -14,6 +15,7 @@ type Stats = Awaited<ReturnType<typeof phone.stats>>;
 
 /** Opened by dialling *3001#12345#*. Everything you'd want when a call has no audio. */
 export default function Diagnostics() {
+  const t = useT();
   const { user, setPage, status, activeProfileId, profiles, loadStatus } = useApp();
   const { reg, regError, call, log } = usePhone();
   const [stats, setStats] = useState<Stats>(null);
@@ -37,7 +39,13 @@ export default function Diagnostics() {
     ["Browser → DialDeck", `${reg}${regError ? ` · ${regError}` : ""}`],
     ["WebSocket", `${phone.uaConnected ? "open" : "closed"} · ${phone.wsUrl || "-"}`],
     ["DialDeck → PBX", upstream ? `${upstream.upstream} · ${upstream.browsers} device(s) on this account` : "-"],
-    ["Account", profile ? `${profile.username}@${profile.server_host}:${profile.server_port}/${profile.transport}` : "none"],
+    [
+      "Account",
+      profile
+        ? `${profile.username}@${profile.server_host}${profile.server_port_explicit === false ? "" : `:${profile.server_port}`}/${profile.transport}`
+        : "none",
+    ],
+    ...(upstream?.srv ? [["DNS SRV", t("diag.srv", { target: upstream.srv.target, port: upstream.srv.port })] as [string, string]] : []),
     ["PBX codecs", profile?.codecs.join(", ") ?? "-"],
     ["ICE servers", phone.iceServers.map((s) => String(s.urls)).join(", ") || "none (direct)"],
     ["Secure context", window.isSecureContext ? "yes" : "NO: microphone will be blocked (use HTTPS)"],

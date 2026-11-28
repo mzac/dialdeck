@@ -64,17 +64,30 @@ jobs:
         run: |
           curl -fsSL -o /tmp/kc.tgz "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
           tar -xzf /tmp/kc.tgz -C /usr/local/bin kubeconform
-      - name: Lint and validate (defaults + every example)
+      - name: Lint and validate (defaults + every example + digest)
+        env:
+          # HTTPRoute (examples/gateway-api.yaml): kubeconform ships no Gateway API schemas.
+          CRDS: 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
         run: |
           chart=deploy/helm/dialdeck
-          helm lint --strict "$chart"
-          helm template t "$chart" | kubeconform -strict -summary -kubernetes-version 1.27.0
+          # No cluster here: lookup can't see one, so the chart needs an explicit SECRET_KEY (or existingSecret).
+          common="--set secret.secretKey=ci-dummy"
+          kc() { kubeconform -strict -summary -kubernetes-version 1.27.0 -schema-location default -schema-location "$CRDS"; }
+          helm lint --strict "$chart" $common
+          helm template t "$chart" $common | kc
           for f in "$chart"/examples/*.yaml; do
             echo "::group::$f"
-            helm lint --strict "$chart" -f "$f"
-            helm template t "$chart" -f "$f" | kubeconform -strict -summary -kubernetes-version 1.27.0
+            helm lint --strict "$chart" -f "$f" $common
+            helm template t "$chart" -f "$f" $common | kc
             echo "::endgroup::"
           done
+          echo "::group::image digest + autoDiscoverExternalIP"
+          digest="sha256:$(printf 'a%.0s' $(seq 64))"
+          helm template t "$chart" $common --set image.tag="sha-3f37981" --set image.digest="$digest" --set networking.autoDiscoverExternalIP=true | kc
+          echo "::endgroup::"
+          echo "::group::no key and no cluster must fail"
+          if helm template t "$chart" >/dev/null 2>&1; then echo "expected a render failure without SECRET_KEY"; exit 1; fi
+          echo "::endgroup::"
       - name: Kustomize manifests render
         run: |
           for d in deploy/kubernetes deploy/kubernetes-loadbalancer; do
@@ -109,8 +122,8 @@ jobs:
 
   e2e:
     # Full stack: DialDeck + demo PBX + two headless Chromium phones placing real calls.
+    # Runs alongside backend/frontend instead of after them: it's the long pole, and it builds its own image.
     runs-on: ubuntu-latest
-    needs: [backend, frontend]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Same stack as a local full run: the fixtures overlay (CardDAV + LDAP service) so those E2E modules run, not skip.

@@ -171,6 +171,21 @@ shows details.
 - Browser dot red: HTTPS/WebSocket problem, or the session expired. Reload the page.
 - PBX dot red, *Rejected*: wrong username or password.
 - PBX dot yellow, stays *Unregistered*: wrong server/port, the PBX can't be reached, or the PBX doesn't allow this host's IP.
+- **DNS SRV (provider publishes only SRV records):** the Alpine image's Asterisk cannot read nameservers from
+  `/etc/resolv.conf` (musl has no glibc resolver state), so it logs *"no local system nameservers configured,
+  resorting to system resolution"* at start-up and cannot do SRV/NAPTR lookups itself. DialDeck does the SRV lookup
+  instead: when an account's server is a **domain name** and the **Port field is empty**, DialDeck queries
+  `_sip._udp.<domain>` (UDP accounts) or `_sip._tcp.<domain>` (TCP accounts) using the nameservers in
+  `/etc/resolv.conf` (Docker's `127.0.0.11` and Kubernetes cluster DNS work), picks a target by priority and weight
+  (RFC 2782) and sends the account's traffic there through an outbound proxy, while the domain stays in the
+  From/To/Request-URI. **Settings > Connection status** (Diagnostics) shows *"Server found via DNS SRV: target:port"*.
+  The result is cached for the record's TTL (5 minutes to 1 hour) and looked up again when registration fails; the
+  account's config is rewritten only when the answer changes. Without an SRV record the account behaves as before
+  (domain on port 5060 through an A/AAAA lookup). An **IP address, or any explicit port, never uses SRV**: type the
+  port to pin it. Accounts saved before this feature count as having an explicit port. NAPTR and TLS (`_sips._tcp`)
+  are not supported (DialDeck has no TLS SIP transport). SRV targets that resolve to loopback, link-local or
+  multicast addresses are ignored. This lookup goes to the system's own resolver, like Asterisk's, and is not an
+  outbound HTTP request, so it is not subject to `OUTBOUND_ALLOWED_HOSTS`.
 
 ## Kubernetes
 
@@ -221,7 +236,17 @@ Details worth knowing:
   `forwardedAllowIPs` to the ingress controller's pod CIDR.
 - **One replica only** (`Recreate` strategy): SQLite and the SIP registrations live in the pod. The chart has no
   `replicaCount`.
-- `SECRET_KEY` is generated on first install and kept across upgrades; back it up (see the chart README and below).
+- `SECRET_KEY` is generated on first `helm install` and kept across upgrades (via `lookup`); back it up (see the chart
+  README and below). **With Argo CD, Flux or any tool that only renders the chart (`helm template`), use
+  `secret.existingSecret`**: `lookup` sees nothing there, so every render would generate a new key, overwrite it on
+  every sync and break all saved SIP passwords (the chart now refuses to render in that case). Create it once:
+  `kubectl -n dialdeck create secret generic dialdeck-secret --from-literal=SECRET_KEY="$(openssl rand -base64 48)"`,
+  then `secret.existingSecret: dialdeck-secret`.
+- Gateway API instead of an Ingress: `httpRoute.enabled` + `httpRoute.parentRefs` (`examples/gateway-api.yaml`);
+  `/ws-sip` needs nothing special beyond idle/request timeouts for long calls. NetworkPolicy:
+  `networkPolicy.gatewayNamespace`.
+- Pin by digest with `image.digest: sha256:...` (optionally with `image.tag`). With an empty `image.pullPolicy`,
+  `latest`/`edge` are pulled `Always`, fixed tags and digests `IfNotPresent`.
 
 The older kustomize manifests are still available: `kubectl apply -k deploy/kubernetes` (hostNetwork) or
 `deploy/kubernetes-loadbalancer` (LoadBalancer with the RTP ports listed); create the `dialdeck` Secret yourself.

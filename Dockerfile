@@ -28,7 +28,7 @@ RUN pip install --no-cache-dir --root-user-action=ignore -r requirements.txt
 
 COPY backend/ ./backend/
 COPY --from=frontend /app/static ./static/
-COPY docker/ast /usr/local/bin/ast
+COPY docker/ast docker/entrypoint.sh /usr/local/bin/
 
 RUN adduser -D -u 1000 dialdeck \
     && mkdir -p /data \
@@ -49,6 +49,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=4)"
 
 # tini reaps Asterisk and forwards signals so calls hang up cleanly on stop.
-ENTRYPOINT ["/sbin/tini", "--"]
+# The entrypoint sources an optional /run/dialdeck/env (Helm autoDiscoverExternalIP), then execs the command.
+ENTRYPOINT ["/sbin/tini", "--", "/usr/local/bin/entrypoint.sh"]
 # X-Forwarded-* headers are trusted only from FORWARDED_ALLOW_IPS (set it to your reverse proxy's IP).
 CMD ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--ws-max-size", "65536"]

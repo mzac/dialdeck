@@ -27,8 +27,62 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- define "dialdeck.labels" -}}
 helm.sh/chart: {{ include "dialdeck.chart" . }}
 {{ include "dialdeck.selectorLabels" . }}
-app.kubernetes.io/version: {{ .Values.image.tag | default .Chart.AppVersion | quote }}
+app.kubernetes.io/version: {{ include "dialdeck.versionLabel" . | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
+{{- end -}}
+
+{{/*
+Image helpers: ONE place builds the image reference, for the app container and the init container.
+  image.digest set      repo:tag@digest, or repo@digest when image.tag is empty
+  otherwise             repo:tag (tag defaults to the chart appVersion)
+A tag that already carries "@sha256:..." is used as written (older workaround), digest = the part after "@".
+*/}}
+{{- define "dialdeck.imageDigest" -}}
+{{- if .Values.image.digest -}}
+{{- .Values.image.digest -}}
+{{- else if contains "@" (toString .Values.image.tag) -}}
+{{- (split "@" (toString .Values.image.tag))._1 -}}
+{{- end -}}
+{{- end -}}
+
+{{/* The tag without any digest: image.tag, else the appVersion; empty when pinned by digest alone. */}}
+{{- define "dialdeck.imageTag" -}}
+{{- if .Values.image.tag -}}
+{{- (split "@" (toString .Values.image.tag))._0 -}}
+{{- else if not .Values.image.digest -}}
+{{- .Chart.AppVersion -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "dialdeck.image" -}}
+{{- $tag := include "dialdeck.imageTag" . -}}
+{{- $digest := include "dialdeck.imageDigest" . -}}
+{{- if $tag -}}
+{{- printf "%s:%s" .Values.image.repository $tag -}}
+{{- else -}}
+{{- .Values.image.repository -}}
+{{- end -}}
+{{- if $digest -}}
+{{- printf "@%s" $digest -}}
+{{- end -}}
+{{- end -}}
+
+{{/* image.pullPolicy if set; otherwise Always for the moving latest/edge tags (no digest), else IfNotPresent. */}}
+{{- define "dialdeck.imagePullPolicy" -}}
+{{- if .Values.image.pullPolicy -}}
+{{- .Values.image.pullPolicy -}}
+{{- else if and (not (include "dialdeck.imageDigest" .)) (has (include "dialdeck.imageTag" .) (list "latest" "edge")) -}}
+Always
+{{- else -}}
+IfNotPresent
+{{- end -}}
+{{- end -}}
+
+{{/* app.kubernetes.io/version: the tag without "@digest" (or the appVersion), made a valid label value (<= 63 chars). */}}
+{{- define "dialdeck.versionLabel" -}}
+{{- $v := include "dialdeck.imageTag" . | default .Chart.AppVersion -}}
+{{- $v = regexReplaceAll "[^A-Za-z0-9_.-]" $v "_" | trunc 63 -}}
+{{- regexReplaceAll "^[^A-Za-z0-9]+|[^A-Za-z0-9]+$" $v "" -}}
 {{- end -}}
 
 {{- define "dialdeck.serviceAccountName" -}}

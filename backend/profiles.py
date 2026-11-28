@@ -1,5 +1,6 @@
 """Bridge between SipProfile rows and the Asterisk config."""
 
+import asyncio
 import logging
 from dataclasses import replace
 import secrets
@@ -7,7 +8,7 @@ import secrets
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import config, crypto
+from . import config, crypto, sipsrv
 from .asterisk.manager import asterisk
 from .asterisk.render import ProfileConf, endpoint_names
 from .models import ProfileSettings, SipProfile, User
@@ -64,6 +65,7 @@ def to_out(p: SipProfile, color: str = "") -> ProfileOut:
         is_enabled=p.is_enabled,
         server_host=p.server_host,
         server_port=p.server_port,
+        server_port_explicit=p.server_port_explicit,
         transport=p.transport,
         username=p.username,
         auth_username=p.auth_username,
@@ -86,6 +88,7 @@ def to_conf(p: SipProfile) -> ProfileConf | None:
         id=p.id,
         server_host=p.server_host,
         server_port=p.server_port,
+        port_explicit=p.server_port_explicit,
         transport=p.transport,
         username=p.username,
         auth_username=p.auth_username,
@@ -111,7 +114,7 @@ def _with_alert(c: ProfileConf, r: ProfileSettings) -> ProfileConf:
         return c
 
 
-async def active_confs(db: AsyncSession) -> list[ProfileConf]:
+async def active_confs(db: AsyncSession, retry: frozenset[int] = frozenset()) -> list[ProfileConf]:
     rows = await db.scalars(
         select(SipProfile)
         .join(User, User.id == SipProfile.owner_id)
@@ -149,7 +152,8 @@ async def active_confs(db: AsyncSession) -> list[ProfileConf]:
         owners = {pid: oid for pid, oid in (await db.execute(select(SipProfile.id, SipProfile.owner_id))).all()}
         pols = {r.user_id: to_policy(r) for r in await db.scalars(select(PolicyRow))}
         confs = [replace(c, policy=pols[owners[c.id]]) if owners.get(c.id) in pols else c for c in confs]
-    return confs
+    # DNS SRV for domain servers without a port (no database access while the lookups run)
+    return await sipsrv.attach(confs, retry)
 
 
 async def sync_asterisk(db: AsyncSession) -> str:
@@ -157,10 +161,47 @@ async def sync_asterisk(db: AsyncSession) -> str:
     if not config.ASTERISK_ENABLED:
         return ""
     try:
-        await asterisk.apply_profiles(await active_confs(db))
+        confs = await active_confs(db)
+        await asterisk.apply_profiles(confs)
+        sipsrv.applied = {c.id: c.srv for c in confs}
         return ""
     except Exception as exc:  # noqa: BLE001
         return str(exc)
+
+
+SRV_TICK = 30  # seconds between refresh checks (lookups themselves follow the record TTL)
+
+
+async def sipsrv_refresh_once() -> bool:
+    """Re-resolve SRV for profiles whose TTL ran out or whose registration is failing; re-render when a result
+    changed. Returns True when the config was re-applied."""
+    from . import database
+
+    st = await asterisk.status()
+    retry = frozenset(
+        pid
+        for pid in sipsrv.applied
+        if st["asterisk"] == "up" and st["upstream"].get(endpoint_names(pid)["up"], "Unknown") != "Registered"
+    )
+    async with database.SessionLocal() as db:
+        confs = await active_confs(db, retry)
+        if {c.id: c.srv for c in confs} == sipsrv.applied:
+            return False
+        error = await sync_asterisk(db)
+        if error:
+            log.warning("SRV change could not be applied: %s", error)
+        return not error
+
+
+async def sipsrv_refresh_loop() -> None:
+    while True:
+        await asyncio.sleep(SRV_TICK)
+        try:
+            await sipsrv_refresh_once()
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001  (never let discovery take the app down)
+            log.exception("SRV refresh failed")
 
 
 async def video_enabled(db: AsyncSession, profile: SipProfile) -> bool:

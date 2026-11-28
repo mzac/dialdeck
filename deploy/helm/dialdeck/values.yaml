@@ -9,9 +9,16 @@ fullnameOverride: ""
 
 image:
   repository: ghcr.io/mzac/dialdeck
-  # Defaults to the chart appVersion ("latest"). Pin an exact release (e.g. "1.4.0") for production.
+  # Defaults to the chart appVersion ("edge" in this repository, the release version in published
+  # release charts). Pin an exact release (e.g. "1.4.0") for production.
   tag: ""
-  pullPolicy: IfNotPresent   # use Always with the moving "latest"/"edge" tags
+  # Optional content digest ("sha256:<64 hex>"). With a tag the image is repo:tag@digest, without
+  # one repo@digest. The digest wins at pull time; the tag is then informational (and the
+  # app.kubernetes.io/version label). Do NOT put "@sha256:..." in tag.
+  digest: ""
+  # Empty = Always for the moving "latest"/"edge" tags (so a pod restart picks up the newest
+  # build), IfNotPresent for a fixed tag or a digest. Set it to force a policy.
+  pullPolicy: ""
 imagePullSecrets: []
 
 # --- Network ---------------------------------------------------------------------------------
@@ -115,15 +122,26 @@ envFrom: []
 #  - configMapRef: { name: dialdeck-config }
 
 # --- Secrets ---------------------------------------------------------------------------------
-# SECRET_KEY encrypts the saved SIP passwords. Lose it and they cannot be decrypted: back it up.
+# SECRET_KEY encrypts the saved SIP passwords. Lose it or change it and they cannot be decrypted: back it up.
+#
+# GITOPS (Argo CD, Flux, anything that renders with `helm template`): USE secret.existingSecret.
+# The generated key relies on `lookup`, which only works for a real `helm install/upgrade` against
+# a cluster. Template-based tools cannot see the cluster, so they would generate a NEW key on every
+# render, flip the Secret on every sync and break every saved SIP password. The chart refuses to
+# render in that situation. Create the Secret once, outside Git:
+#   kubectl -n dialdeck create secret generic dialdeck-secret \
+#     --from-literal=SECRET_KEY="$(openssl rand -base64 48)"
+# and set secret.existingSecret: dialdeck-secret (optionally add ADMIN_PASSWORD to the same Secret).
 secret:
   create: true
   # Use your own Secret instead (must contain SECRET_KEY, optionally ADMIN_PASSWORD).
   existingSecret: ""
-  # If empty, a 48-char key is generated on first install and PRESERVED on upgrade (via `lookup`).
-  # Note: `helm template` and `--dry-run` cannot see the cluster, so they show a throwaway key.
-  # The Secret is kept on `helm uninstall` (helm.sh/resource-policy: keep).
+  # Explicit key. Otherwise a 48-char key is generated on first `helm install` and PRESERVED on
+  # upgrade (via `lookup`). The Secret is kept on `helm uninstall` (helm.sh/resource-policy: keep).
   secretKey: ""
+  # Escape hatch for throwaway renders with no cluster (CI lint, previews): lets a render with no
+  # key and no cluster generate a random key instead of failing. Never use it with GitOps.
+  allowGeneratedKey: false
   adminPassword: ""   # first-start admin password (empty: "admin", must be changed at first login)
 
 # --- Storage ---------------------------------------------------------------------------------
@@ -160,12 +178,29 @@ ingress:
   #  - secretName: dialdeck-tls
   #    hosts: [phone.example.com]
 
+# Gateway API alternative to `ingress` (Traefik, Envoy Gateway, Cilium, Istio, NGINX Gateway Fabric...).
+# Renders a gateway.networking.k8s.io/v1 HTTPRoute to the http Service; the Gateway and its TLS
+# listener are yours. /ws-sip needs no special route (WebSocket upgrades pass through), but raise
+# idle/request timeouts where the implementation has them, or long calls drop (see the chart README).
+httpRoute:
+  enabled: false
+  annotations: {}
+  parentRefs: []        # e.g. [{name: my-gateway, namespace: gateway-system, sectionName: https}]
+  hostnames: []         # e.g. [phone.example.com]
+  path: /
+  # Optional HTTPRoute timeouts (Gateway API >= 1.2 standard channel), e.g. { request: 0s } to
+  # disable the per-request timeout so the WebSocket is not cut. Leave empty if unsupported.
+  timeouts: {}
+
 # Optional. Restricts who can reach the pod. Needs a CNI that enforces NetworkPolicy.
 # With hostNetwork most CNIs do NOT apply policies to the pod, so this mainly helps in
 # loadBalancer/nodePort mode.
 networkPolicy:
   enabled: false
-  ingressNamespace: ingress-nginx   # namespace of your ingress controller (HTTP to 8000)
+  # Who may reach the web UI / WebSocket (port 8000): any of these. Empty string = skip that entry.
+  ingressNamespace: ingress-nginx   # namespace of your ingress controller
+  gatewayNamespace: ""              # namespace of your Gateway API data plane (httpRoute), e.g. gateway-system
+  namespaceSelectors: []            # extra namespaceSelector objects, e.g. [{matchLabels: {team: edge}}]
   # CIDRs allowed to reach SIP and the RTP range (browsers, the PBX). Empty = no SIP/RTP rule.
   mediaCIDRs: []
   #  - 192.168.0.0/16
@@ -214,8 +249,9 @@ livenessProbe:
   periodSeconds: 30
   failureThreshold: 3
 
-# The image's normal command. Only used when autoDiscoverExternalIP wraps it (keep in sync with the image).
-command: [uvicorn, backend.main:app, --host, 0.0.0.0, --port, "8000", --proxy-headers]
+# Leave empty: the image's own CMD is used (it already has every uvicorn flag, e.g. --ws-max-size).
+# Setting it REPLACES the image CMD (passed as container args; the image entrypoint stays).
+command: []
 
 nodeSelector: {}
 tolerations: []

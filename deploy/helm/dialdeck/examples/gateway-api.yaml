@@ -1,0 +1,27 @@
+# Gateway API (Traefik, Envoy Gateway, Cilium, Istio, NGINX Gateway Fabric...) instead of an Ingress.
+# 1) You already run a Gateway with an HTTPS listener (and a certificate) for phone.example.com.
+# 2) Point parentRefs at it below. DialDeck only adds the HTTPRoute.
+# 3) Call audio still needs a LoadBalancer IP: change the networking block for your platform
+#    (see aks.yaml, eks.yaml, gke.yaml, talos-metallb.yaml, ...).
+# The /ws-sip WebSocket needs no special route; raise idle/request timeouts if your implementation has them.
+networking:
+  mode: loadBalancer
+  autoDiscoverExternalIP: true
+cookieSecure: true
+# Behind a Gateway set this to the gateway data plane's pod CIDR (X-Forwarded-* is trusted only from there).
+forwardedAllowIPs: "10.42.0.0/16"
+httpRoute:
+  enabled: true
+  parentRefs:
+    - name: my-gateway
+      namespace: gateway-system
+      sectionName: https
+  hostnames: [phone.example.com]
+  # Gateway API >= 1.2: no per-request timeout, so a long WebSocket is not cut.
+  timeouts:
+    request: 0s
+networkPolicy:
+  enabled: true
+  ingressNamespace: ""              # no ingress controller
+  gatewayNamespace: gateway-system  # the Gateway's namespace may reach port 8000
+  mediaCIDRs: [192.168.0.0/16]

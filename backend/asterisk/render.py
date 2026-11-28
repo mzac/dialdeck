@@ -11,6 +11,7 @@ endpoint `pN-web` lands in `pN-out`, which can only Dial through `pN-up`.
 Calls arriving on `pN-up` land in `pN-in`, which can only ring `pN-web`.
 """
 
+import ipaddress
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -198,6 +199,18 @@ def _policy_checks(pol: OutboundPolicy, var: str, final: bool) -> str:
     return ""
 
 
+@dataclass(frozen=True)
+class SrvTarget:
+    """Where DNS SRV says the account's server is (resolved by DialDeck: Asterisk on musl cannot do SRV).
+
+    `ip` and `port` become the outbound proxy; `target` (the SRV target name) is for display only.
+    """
+
+    ip: str
+    port: int
+    target: str = ""
+
+
 @dataclass
 class ProfileConf:
     id: int
@@ -219,6 +232,8 @@ class ProfileConf:
     alert_info: str = "off"  # off | ring | intercom: pass the caller's Alert-Info / Call-Info on to the browser leg
     cid_privacy: str = "none"  # none | header | prefix: how "hide my number" is done on outbound calls
     cid_prefix: str = ""  # e.g. "*67", dialled in front of the number in `prefix` mode
+    port_explicit: bool = True  # False: the user left the port empty (DNS SRV may decide it)
+    srv: SrvTarget | None = None  # set only when SRV was found for a domain server without an explicit port
 
 
 @dataclass
@@ -266,11 +281,27 @@ def _host_port(host: str, port: int) -> str:
     return f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
 
 
+def _srv_proxy(srv: SrvTarget, transport: str) -> str:
+    """`sip:<ip>:<port>;lr[;transport=tcp]`, re-validated: the values came from DNS."""
+    ip = ipaddress.ip_address(srv.ip)  # ValueError for anything but a literal address
+    if not 1 <= int(srv.port) <= 65535 or transport not in ("udp", "tcp"):
+        raise ValueError("invalid SRV target")
+    # added after escaping: these ';' are real URI parameters
+    return "sip:" + esc(_host_port(str(ip), int(srv.port))) + (";transport=tcp" if transport == "tcp" else "") + ";lr"
+
+
 def render_profile_pjsip(p: ProfileConf) -> str:
     n = endpoint_names(p.id)
     domain = p.domain or p.server_host
     auth_user = p.auth_username or p.username
-    server = esc(_host_port(p.server_host, p.server_port))
+    if p.srv:
+        # SRV found: the URIs keep the bare domain (no port, so a proxy that does SRV itself stays happy) and every
+        # request is sent to the SRV target through the outbound proxy.
+        server = esc(p.server_host)
+        proxy = f"outbound_proxy={_srv_proxy(p.srv, p.transport)}\n"
+    else:
+        server = esc(_host_port(p.server_host, p.server_port))
+        proxy = ""
     if p.transport == "tcp":
         server += ";transport=tcp"  # added after escaping: this ';' is a real URI parameter
     transport = f"transport-{p.transport}"
@@ -309,7 +340,7 @@ allow={codecs}
 aors={n['up']}
 from_user={esc(p.username)}
 from_domain={esc(domain)}
-direct_media=no
+{proxy}direct_media=no
 rtp_symmetric=yes
 force_rport=yes
 rewrite_contact=yes
@@ -325,7 +356,7 @@ incoming_mwi_mailbox={mailbox_name(p.id)}
 type=registration
 transport={transport}
 outbound_auth={n['up']}
-server_uri=sip:{server}
+{proxy}server_uri=sip:{server}
 client_uri=sip:{esc(p.username)}@{esc(domain)}
 contact_user={n['up']}
 expiration={p.expiry}

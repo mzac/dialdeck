@@ -36,12 +36,13 @@ helm install dialdeck oci://ghcr.io/mzac/charts/dialdeck --devel \
 helm install dialdeck ./deploy/helm/dialdeck -n dialdeck --create-namespace -f deploy/helm/dialdeck/examples/talos-metallb.yaml
 ```
 
-Edge charts are versioned `0.1.0-edge.<build>` and run the moving `:edge` tag, so add `--set image.pullPolicy=Always`
-to get the newest image whenever the pod restarts. `helm upgrade dialdeck oci://ghcr.io/mzac/charts/dialdeck --devel
+Edge charts are versioned `<chart version>-edge.<build>` and run the moving `:edge` tag. The chart's `appVersion` in this
+repository is `edge` (the publish workflow sets the real version for release tags), and with `image.pullPolicy` empty
+the moving `latest`/`edge` tags use `Always`, so a pod restart pulls the newest image. `helm upgrade dialdeck oci://ghcr.io/mzac/charts/dialdeck --devel
 --reuse-values` moves to the newest edge chart.
 
 Examples (copy one, edit the IP/host): `aks.yaml`, `eks.yaml`, `gke.yaml`, `talos-metallb.yaml`, `k3s.yaml`,
-`nodeport.yaml`, `hostnetwork.yaml`. Each header explains how to reserve the IP.
+`nodeport.yaml`, `hostnetwork.yaml`, and `gateway-api.yaml` (HTTPRoute instead of an Ingress). Each header explains how to reserve the IP.
 
 | Mode (`networking.mode`) | Pod Security | Use when |
 |---|---|---|
@@ -56,7 +57,8 @@ privilege escalation, all capabilities dropped, read-only root filesystem, no ho
 
 | Value | Default | Notes |
 |---|---|---|
-| `image.repository` / `tag` | `ghcr.io/mzac/dialdeck` / chart appVersion (`latest`) | pin a release tag in production |
+| `image.repository` / `tag` / `digest` | `ghcr.io/mzac/dialdeck` / chart appVersion (`edge` in the repo) / empty | pin a release tag, or add `digest: sha256:...` (renders `repo:tag@digest`, or `repo@digest` without a tag) |
+| `image.pullPolicy` | empty | empty = `Always` for the moving `latest`/`edge` tags (without a digest), else `IfNotPresent` |
 | `networking.mode` | `loadBalancer` | `nodePort`, `hostNetwork` |
 | `networking.service.annotations` / `loadBalancerIP` / `loadBalancerClass` | empty | the static IP goes here |
 | `networking.split` | `false` | separate `-sip` and `-rtp` Services (`sipService`, `rtpService`); both must share one IP |
@@ -66,11 +68,12 @@ privilege escalation, all capabilities dropped, read-only root filesystem, no ho
 | `sip.port` | `5060` | SIP_PORT (UDP+TCP) |
 | `rtp.start` / `rtp.end` | `10000` / `10039` | 40 ports is about 20 calls; fits AWS NLB's 50-listener quota |
 | `externalIP` | empty | must equal the load balancer / node IP |
-| `secret.*` | generated `SECRET_KEY` | `existingSecret`, `adminPassword` |
+| `secret.*` | generated `SECRET_KEY` | `existingSecret` (required for GitOps), `secretKey`, `allowGeneratedKey`, `adminPassword` |
 | `persistence.*` | 1Gi RWO PVC | `existingClaim`, `storageClass` |
-| `ingress.*` | disabled | see below |
+| `ingress.*` / `httpRoute.*` | disabled | Ingress or Gateway API HTTPRoute, see below |
 | `cookieSecure`, `forwardedAllowIPs`, `env`, `envFrom` | `true`, empty, `LOG_LEVEL` | env vars lock the matching GUI setting |
-| `networkPolicy.*` | disabled | HTTP from the ingress namespace; SIP/RTP from `mediaCIDRs` |
+| `networkPolicy.*` | disabled | HTTP from `ingressNamespace`, `gatewayNamespace`, `namespaceSelectors`; SIP/RTP from `mediaCIDRs` |
+| `command` | empty | empty = the image's own CMD (has every uvicorn flag); setting it replaces it |
 
 Replicas are fixed at **1** (SQLite and SIP registrations live in the pod; `Recreate` strategy). There is no
 `replicaCount`.
@@ -96,17 +99,43 @@ Browsers allow the microphone only on `https://` (or localhost). Enable `ingress
 `cert-manager.io/cluster-issuer`). `/ws-sip` is a WebSocket: raise proxy timeouts (ingress-nginx
 `proxy-read-timeout`/`proxy-send-timeout: "3600"`). Set `forwardedAllowIPs` to the ingress controller's pod CIDR.
 
+### Gateway API (HTTPRoute)
+
+Instead of an Ingress, set `httpRoute.enabled: true`, point `httpRoute.parentRefs` at your Gateway (it provides the HTTPS
+listener and certificate) and list `httpRoute.hostnames`; see `examples/gateway-api.yaml`. The chart renders a
+`gateway.networking.k8s.io/v1` HTTPRoute to the `http` Service. `/ws-sip` needs no special rule: WebSocket upgrades
+pass through Gateway API implementations (reported working with Traefik v3.7, Gateway API v1.6). What can matter is
+**idle and request timeouts** for long calls: use `httpRoute.timeouts` (`request: 0s`, Gateway API >= 1.2) or the
+implementation's own policy (Envoy Gateway `BackendTrafficPolicy`, Traefik `respondingTimeouts`, ...) so the socket is
+not cut. With `networkPolicy.enabled`, add the Gateway's data plane namespace via `networkPolicy.gatewayNamespace`
+(or any `namespaceSelectors`). `kubeconform` does not know HTTPRoute: pass a CRD schema location (see below).
+
 ## Secrets and backup
 
-`SECRET_KEY` (encrypts saved SIP passwords) is generated on first install and kept across upgrades (`lookup`), and the
-Secret survives `helm uninstall`. Back it up:
+`SECRET_KEY` (encrypts saved SIP passwords) is generated on first `helm install` and kept across upgrades (`lookup`),
+and the Secret survives `helm uninstall`.
+
+> **GitOps (Argo CD, Flux) and `helm template`: use `secret.existingSecret`.** `lookup` returns nothing when a tool
+> only renders the chart, so every render would generate a *new* key: the Secret would be permanently out of sync and
+> the next sync would overwrite `SECRET_KEY`, making every saved SIP password undecryptable. The chart therefore
+> **refuses to render** with `secret.create=true`, no `secretKey` and no cluster visible. Create the Secret once:
+>
+> ```bash
+> kubectl -n dialdeck create secret generic dialdeck-secret \
+>   --from-literal=SECRET_KEY="$(openssl rand -base64 48)"
+> # values: secret: { existingSecret: dialdeck-secret }
+> ```
+>
+> A normal `helm install`/`upgrade` against a cluster is unaffected. For throwaway renders (CI lint, previews) set
+> `secret.secretKey` to any string, or `secret.allowGeneratedKey=true`.
+
+Back it up:
 
 ```bash
 kubectl -n dialdeck get secret dialdeck -o jsonpath='{.data.SECRET_KEY}' | base64 -d
 kubectl -n dialdeck exec deploy/dialdeck -- python -m backend.cli backup --out /data/backup.tar.gz
 ```
 
-`helm template` / `--dry-run` cannot see the cluster and show a throwaway key; use `secret.existingSecret` with GitOps.
 
 ## Upgrades
 
@@ -117,6 +146,26 @@ so delete the pod after a load balancer IP change.
 ## Validate without a cluster
 
 ```bash
-helm lint deploy/helm/dialdeck -f deploy/helm/dialdeck/examples/aks.yaml
-helm template dialdeck deploy/helm/dialdeck -f deploy/helm/dialdeck/examples/aks.yaml | kubeconform -strict -kubernetes-version 1.30.0 -
+# --set secret.secretKey=...: without a cluster the chart cannot generate/keep a SECRET_KEY (see "Secrets and backup")
+helm lint deploy/helm/dialdeck -f deploy/helm/dialdeck/examples/aks.yaml --set secret.secretKey=ci-dummy
+helm template dialdeck deploy/helm/dialdeck -f deploy/helm/dialdeck/examples/aks.yaml --set secret.secretKey=ci-dummy \
+  | kubeconform -strict -kubernetes-version 1.30.0 -
+# HTTPRoute (examples/gateway-api.yaml): add the Gateway API CRD schemas
+#   kubeconform -strict -schema-location default \
+#     -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' ...
 ```
+
+## Chart changes
+
+**0.2.0**
+- `image.digest` (`repo:tag@digest` / `repo@digest`); one image helper for the app and init containers;
+  `app.kubernetes.io/version` is the tag without `@digest`, sanitised to a valid label (it used to break every object
+  when the digest was put into `image.tag`).
+- `secret.create` with no key now **fails to render** when the cluster is not visible (GitOps/`helm template`) instead
+  of generating a throwaway key; new `secret.allowGeneratedKey`; documented `secret.existingSecret` for Argo CD/Flux.
+- The container no longer overrides the image command in `autoDiscoverExternalIP` mode: the image entrypoint sources
+  `/run/dialdeck/env` itself, so `--ws-max-size 65536` and every other CMD flag apply in all modes. `command` is now
+  empty by default (set it only to replace the image CMD). Needs an image built from this change (current `edge`).
+- `httpRoute.*` (Gateway API), `examples/gateway-api.yaml`, `networkPolicy.gatewayNamespace` / `namespaceSelectors`.
+- `appVersion` is `edge` in the repo; `image.pullPolicy` is empty and means `Always` for `latest`/`edge`
+  (without a digest), `IfNotPresent` otherwise.

@@ -1,5 +1,6 @@
 {
   "nav.phone": "Phone",
+  "diag.srv": "Server found via DNS SRV: {target}:{port}",
   "nav.recents": "Recents",
   "nav.contacts": "Contacts",
   "nav.accounts": "Accounts",

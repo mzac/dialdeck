@@ -173,7 +173,7 @@ published images).
 ## What's tested
 
 `tools/e2e.sh` runs two headless Chromium "phones" (fake microphone, iPhone-sized) against DialDeck and the demo
-PBX. It runs in CI on every push. Last local run:
+PBX. It runs in CI on every pull request and every push to `main` (233/233 on GitHub at the last run); see [Testing & CI](docs/testing.md) for every check. An older local run:
 
 ```
 PASS  first-run login + forced password change
@@ -201,7 +201,7 @@ Only tested against an Asterisk "PBX" so far. Real providers and FreePBX/3CX are
 
 ## Docs
 
-[Architecture](docs/architecture.md) · [Deployment, HTTPS & no-audio troubleshooting](docs/deployment.md) · [Privacy](PRIVACY.md) · [Speed dial, ringing & paging](docs/calls.md) · [Security, SSO & backups](docs/security.md) · [Roadmap](docs/roadmap.md) · [Development](CLAUDE.md)
+[Architecture](docs/architecture.md) · [Deployment, HTTPS & no-audio troubleshooting](docs/deployment.md) · [Privacy](PRIVACY.md) · [Speed dial, ringing & paging](docs/calls.md) · [Security, SSO & backups](docs/security.md) · [Roadmap](https://github.com/mzac/dialdeck/milestone/1) · [Testing & CI](docs/testing.md) · [Development](CLAUDE.md)
 
 ## License
 
