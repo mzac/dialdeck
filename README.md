@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="#quick-start"><img src="https://img.shields.io/badge/self--hosted-yes-2ea44f?logo=homeassistantcommunitystore&logoColor=white" alt="Self-hosted"></a>
-  <a href="docs/security.md"><img src="https://img.shields.io/badge/privacy-no%20cloud%20%C2%B7%20no%20telemetry-2ea44f?logo=letsencrypt&logoColor=white" alt="Privacy: no cloud, no telemetry"></a>
+  <a href="PRIVACY.md"><img src="https://img.shields.io/badge/privacy-no%20cloud%20%C2%B7%20no%20telemetry-2ea44f?logo=letsencrypt&logoColor=white" alt="Privacy: no cloud, no telemetry"></a>
   <a href="#why"><img src="https://img.shields.io/badge/works%20with-any%20SIP%20PBX-0ea5e9?logo=asterisk&logoColor=white" alt="Works with any SIP PBX"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license"></a>
   <br>
@@ -49,7 +49,7 @@
 **Self-hosted and private by design**
 
 - **Runs on your hardware:** a Raspberry Pi, a NAS, a homelab box or a Kubernetes cluster. One container, or `helm install`.
-- **Nothing phones home:** no cloud service, account, analytics or telemetry. Push notifications go through your browser's standard Web Push service, encrypted end to end with your server's own keys.
+- **Nothing phones home:** no cloud service, account, analytics, telemetry or update check, and we collect nothing. See [PRIVACY.md](PRIVACY.md). Push notifications go through your browser's standard Web Push service, encrypted end to end with your server's own keys.
 - **Your data stays with you:** users, contacts, call history and ringtones live in a SQLite file on your volume. SIP passwords are encrypted at rest and never sent to browsers.
 - **Connects to what you already run:** FreePBX, Asterisk, 3CX, FRITZ!Box, Grandstream/Yeastar, or a SIP provider like voip.ms. Any account you'd put in a desk phone works.
 
@@ -194,7 +194,7 @@ Only tested against an Asterisk "PBX" so far. Real providers and FreePBX/3CX are
 
 ## Docs
 
-[Architecture](docs/architecture.md) · [Deployment, HTTPS & no-audio troubleshooting](docs/deployment.md) · [Security, SSO & backups](docs/security.md) · [Roadmap](docs/roadmap.md) · [Development](CLAUDE.md)
+[Architecture](docs/architecture.md) · [Deployment, HTTPS & no-audio troubleshooting](docs/deployment.md) · [Privacy](PRIVACY.md) · [Security, SSO & backups](docs/security.md) · [Roadmap](docs/roadmap.md) · [Development](CLAUDE.md)
 
 ## License
 

@@ -1,0 +1,51 @@
+# Privacy
+
+**DialDeck collects nothing. There is no telemetry, no analytics, no usage tracking, no crash reporting, no "call
+home", no update check against our servers, and no account with us. We don't run a cloud service and we never see
+your calls, contacts or data. It's your server and your data.**
+
+DialDeck is software you run yourself. Everything it stores stays on the machine or cluster you run it on.
+
+## What DialDeck stores (on your server only)
+
+| Data | Where | Notes |
+|---|---|---|
+| Users, roles, password hashes (bcrypt), TOTP/passkey secrets | SQLite in your `/data` volume | Secrets encrypted with your `SECRET_KEY` |
+| SIP account settings and SIP passwords | SQLite | SIP passwords encrypted at rest (AES-256-GCM); never sent to browsers |
+| Contacts, favorites, block lists, quiet hours | SQLite | Per user; other users can't see them |
+| Call history (number, name, time, duration, result) | SQLite | No call audio or video is ever recorded or stored |
+| Custom ringtones you upload | `/data/ringtones/` | Served only to their owner |
+| Logs | Container stdout/stderr | Kept by Docker/Kubernetes on your host; secrets are never logged |
+
+Call audio and video flow between your browser, your DialDeck server and your PBX/provider. DialDeck relays them in
+real time and never records them.
+
+## Network connections DialDeck makes
+
+DialDeck itself makes **no** outbound connections except the ones below, and each one exists only because you or
+your admin configured or used a feature:
+
+| Connection | When | What is sent |
+|---|---|---|
+| Your PBX / SIP provider | Always, for the SIP accounts you add | SIP registration and calls, exactly like a desk phone |
+| Browser push service (Google FCM, Mozilla, Apple, depending on the user's browser) | Only after a user turns on notifications on a device | An incoming-call alert, **end-to-end encrypted** with that device's keys (RFC 8291). The push service sees only that a message was sent to a device, not the caller or contents |
+| STUN / TURN server | Only if an admin sets one (none by default) | Standard ICE connectivity checks |
+| Your single sign-on provider (OIDC) | Only if an admin configures SSO | Standard OpenID Connect login and token exchange |
+| Directory / contact sync servers (CardDAV, LDAP, IMAP voicemail; planned) | Only if an admin adds them to the allowlist | Requests to the server you configured |
+
+The web app loads **no** third-party resources: no external fonts, scripts, CDNs, trackers or ads. Everything is
+served by your own DialDeck server, and the Content-Security-Policy enforces that (`default-src 'self'`).
+
+## Things outside DialDeck
+
+- **Your PBX or SIP provider** handles your calls under its own privacy policy.
+- **Your browser** may sync or report things according to its own settings.
+- **Pulling the Docker image** from GitHub Container Registry is a normal download from GitHub; DialDeck adds nothing to it.
+
+## Your control
+
+- Users can delete their call history, contacts and ringtones in the app. Admins can delete users, which removes their
+  data.
+- Back up or delete everything by managing the `/data` volume. See [docs/deployment.md](docs/deployment.md#backup).
+- Found something that contradicts this page? Please open an issue. Privacy bugs are treated as security bugs
+  ([SECURITY.md](SECURITY.md) if present, otherwise a private advisory on GitHub).
