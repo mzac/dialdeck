@@ -7,7 +7,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
 
 from . import config, database
-from .api import auth, favorites, phone, profiles, push, users
+from .api import auth, favorites, history, phone, profiles, push, users
 from .asterisk.manager import asterisk
 from .auth import hash_password
 from .models import User
@@ -45,6 +45,7 @@ async def lifespan(app: FastAPI):
         from .push import notify_incoming
 
         asterisk.on_incoming_offline = notify_incoming
+        asterisk.on_event = history.handle_event
         async with database.SessionLocal() as db:
             await asterisk.start(await active_confs(db))
     yield
@@ -61,6 +62,7 @@ app.include_router(profiles.status_router)
 app.include_router(phone.router)
 app.include_router(push.router)
 app.include_router(favorites.router)
+app.include_router(history.router)
 
 
 @app.middleware("http")
