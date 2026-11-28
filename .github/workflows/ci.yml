@@ -109,8 +109,8 @@ jobs:
 
   e2e:
     # Full stack: DialDeck + demo PBX + two headless Chromium phones placing real calls.
+    # Runs alongside backend/frontend instead of after them: it's the long pole, and it builds its own image.
     runs-on: ubuntu-latest
-    needs: [backend, frontend]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: docker compose -f docker-compose.demo.yml up -d --build --wait
