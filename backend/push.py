@@ -10,8 +10,6 @@ import logging
 import os
 import struct
 import time
-import urllib.error
-import urllib.request
 from dataclasses import dataclass, field
 from functools import lru_cache
 from urllib.parse import unquote, urlparse
@@ -25,7 +23,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import delete, select, update
 
-from . import config, database
+from . import config, database, netguard, settings
 from .models import PushSubscription, SipProfile
 from .models_sessions import PushHealth, UserSession, ua_summary
 
@@ -105,11 +103,33 @@ def encrypt(payload: bytes, p256dh: str, auth: str, salt: bytes | None = None) -
 # ---- delivery -----------------------------------------------------------------------------------
 
 
-def _post(sub: PushSubscription, body: bytes, ttl: int) -> int:
-    req = urllib.request.Request(
+def allowed_hosts() -> str:
+    return (
+        str(settings.get("PUSH_ALLOWED_HOSTS"))
+        if "PUSH_ALLOWED_HOSTS" in settings.SPECS
+        else netguard.PUSH_ALLOWED_DEFAULT
+    )
+
+
+def endpoint_allowed(endpoint: str) -> bool:
+    """True for an https URL on a known push service (host list only; DNS is vetted again at delivery)."""
+    u = urlparse(endpoint)
+    try:
+        port = u.port or 443
+    except ValueError:
+        return False
+    return (
+        u.scheme == "https" and bool(u.hostname) and not (u.username or u.password)
+        and netguard.host_allowed(u.hostname, port, "https", allowed_hosts())
+    )  # fmt: skip
+
+
+async def _post(sub: PushSubscription, body: bytes, ttl: int) -> int:
+    """POST to the push service through netguard: allowlisted host, vetted pinned IP, no redirects, no proxies."""
+    r = await netguard.fetch(
         sub.endpoint,
-        data=encrypt(body, sub.p256dh, sub.auth),
         method="POST",
+        body=encrypt(body, sub.p256dh, sub.auth),
         headers={
             "Authorization": vapid_header(sub.endpoint),
             "Content-Encoding": "aes128gcm",
@@ -117,12 +137,14 @@ def _post(sub: PushSubscription, body: bytes, ttl: int) -> int:
             "TTL": str(ttl),
             "Urgency": "high",
         },
+        max_bytes=65536,
+        timeout=10,
+        purpose="push",
+        allowed=allowed_hosts(),
+        allow_private=False,
+        follow_redirects=False,
     )
-    try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            return resp.status
-    except urllib.error.HTTPError as e:
-        return e.code
+    return r.status
 
 
 async def _deliver(db, sub: PushSubscription, body: bytes, ttl: int) -> tuple[bool, int | None]:
@@ -131,7 +153,7 @@ async def _deliver(db, sub: PushSubscription, body: bytes, ttl: int) -> tuple[bo
     status: int | None = None
     error = ""
     try:
-        status = await asyncio.to_thread(_post, sub, body, ttl)
+        status = await _post(sub, body, ttl)
     except Exception as exc:  # noqa: BLE001  (network error, bad keys...)
         log.warning("push to %s failed: %s", urlparse(sub.endpoint).netloc, exc)
         error = type(exc).__name__

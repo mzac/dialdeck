@@ -24,15 +24,21 @@ def _set_video(h, page, on: bool = True) -> bool:
     page.get_by_role("button", name="Edit").click()
     box = page.get_by_label("Video calls")
     expect(box).to_be_visible(timeout=5000)
+    expect(box).to_be_enabled(timeout=15000)  # settings loaded
     box.set_checked(on)
-    time.sleep(3)  # PUT settings re-renders pjsip; the browser re-reads /webrtc
-    ok = box.is_checked() == on
+    # PUT settings re-renders pjsip and the form reloads; wait for the saved state instead of a fixed sleep.
+    try:
+        expect(box).to_be_checked(checked=on, timeout=20000)
+        ok = True
+    except AssertionError:
+        ok = False
+    time.sleep(2)  # let the browser re-read /webrtc before going back to the phone
     page.get_by_role("button", name="Phone", exact=True).click()
     # Re-registration after a pjsip reload can take a while on small CI runners.
     ready = h.wait_ready(page, 45)
     if not (ok and ready):
         page.screenshot(path=str(h.OUT / f"set-video-{'on' if on else 'off'}-failed.png"))
-        print(f"  _set_video: checked={box.is_checked() if box.count() else '?'} wanted={on} ready={ready}")
+        print(f"  _set_video: saved={ok} wanted={on} ready={ready}")
     return ok and ready
 
 

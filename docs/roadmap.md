@@ -27,6 +27,12 @@ The current list of planned UX, ops and platform improvements is tracked in the 
 "round 2" plan: back button/URLs (done), push notification hygiene, built-in echo test, setup checks,
 schema migrations, provider presets, dialing rules, accessibility, translations, and more.
 
+## After 1.0: contact-center use
+
+[roadmap-callcenter.md](roadmap-callcenter.md) collects 47 ideas for running DialDeck in a call or contact center
+(agent states and queue login via the customer's PBX, wrap-up and dispositions, supervisor role and wallboard,
+ghost-agent guard, org webhooks and API, agent reports). Queues, recording and routing stay in the PBX.
+
 ## Trunk mode (considered, not planned yet)
 
 Idea: one SIP trunk to a provider or PBX, with DialDeck users as local extensions (DID → user routing, internal

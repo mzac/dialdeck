@@ -129,7 +129,7 @@ export function registerContactSource(id: string, loader: () => Promise<Contact[
 
 type Directory = {
   shared: { id: number; name: string; company: string; notes: string; numbers: ContactNumber[] }[];
-  users: { user_id: number; name: string; extension: string }[];
+  users: { name: string; extension: string }[];
 };
 let dirCache: { at: number; etag: string; data: Directory } | null = null;
 let dirInflight: Promise<Directory> | null = null;
@@ -178,8 +178,8 @@ registerContactSource(
 registerContactSource(
   "users",
   async () =>
-    (await fetchDirectory()).users.map((u) => ({
-      id: -(1_000_000 + u.user_id),
+    (await fetchDirectory()).users.map((u, i) => ({
+      id: -(1_000_000 + i),
       name: u.name,
       company: "",
       notes: "",

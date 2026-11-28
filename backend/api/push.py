@@ -37,6 +37,8 @@ async def key(_: User = Depends(current_user)):
 async def subscribe(
     body: SubscriptionIn, request: Request, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)
 ):
+    if not push.endpoint_allowed(body.endpoint):
+        raise HTTPException(400, "That push service is not on the allowed list (see Allowed push services in Settings)")
     try:  # reject garbage keys now rather than at the first incoming call
         push.encrypt(b"x", body.keys.p256dh, body.keys.auth)
     except Exception:  # noqa: BLE001

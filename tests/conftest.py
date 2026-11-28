@@ -3,6 +3,7 @@ import tempfile
 
 os.environ.setdefault("DATA_DIR", tempfile.mkdtemp(prefix="dialdeck-test-"))
 os.environ["ASTERISK_ENABLED"] = "false"
+os.environ["PUSH_ALLOWED_HOSTS"] = "fcm.googleapis.com, push.example, push.example.com"  # fake endpoints in tests
 os.environ["SECRET_KEY"] = "test-secret-key-not-for-production"
 
 import pytest  # noqa: E402

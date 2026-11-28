@@ -231,6 +231,13 @@ async def test_password_change_keeps_this_session_only(app, make_user):
 # ---- push health ----------------------------------------------------------------------------------
 
 
+def _const(box):
+    async def post(sub, body, ttl):
+        return box["v"]
+
+    return post
+
+
 async def _subscribe(c, endpoint):
     key = push.b64u(push._raw_public(push.vapid_key()))
     sub = {"endpoint": endpoint, "keys": {"p256dh": key, "auth": push.b64u(b"0123456789abcdef")}}
@@ -243,7 +250,7 @@ async def test_push_health_recording(app, make_user, monkeypatch):
     await _subscribe(a, "https://push.example/a")
     sid = (await devices(a))["current"]
     status = {"v": 201}
-    monkeypatch.setattr(push, "_post", lambda sub, body, ttl: status["v"])
+    monkeypatch.setattr(push, "_post", _const(status))
     r = await a.post(f"/api/devices/{sid}/test")
     assert r.json() == {"delivered": True, "status": 201}
     p = (await devices(a))["devices"][0]["push"]
@@ -262,7 +269,7 @@ async def test_push_health_recording(app, make_user, monkeypatch):
     p = (await devices(a))["devices"][0]["push"]
     assert p["status"] == "ok" and p["fail_count"] == 0 and p["failing_since"] is None
 
-    def boom(sub, body, ttl):
+    async def boom(sub, body, ttl):
         raise OSError("unreachable")
 
     monkeypatch.setattr(push, "_post", boom)
@@ -277,7 +284,7 @@ async def test_push_gone_deletes_subscription_and_flags_device(app, make_user, m
     a = await login(app)
     await _subscribe(a, "https://push.example/a")
     sid = (await devices(a))["current"]
-    monkeypatch.setattr(push, "_post", lambda sub, body, ttl: 410)
+    monkeypatch.setattr(push, "_post", _const({"v": 410}))
     r = await a.post(f"/api/devices/{sid}/test")
     assert r.json()["delivered"] is False
     assert (await devices(a))["devices"][0]["push"]["status"] == "expired"
@@ -295,7 +302,7 @@ async def test_signin_banner_and_push_alert(app, make_user, monkeypatch):
     await mk(make_user, "alice")
     sent = []
 
-    def fake_post(sub, body, ttl):
+    async def fake_post(sub, body, ttl):
         sent.append((sub.endpoint, body))
         return 201
 

@@ -30,13 +30,18 @@ MAX_REDIRECTS = 3
 CONNECT_TIMEOUT = 5.0
 MAX_HEADERS = 64
 MAX_HEADER_BYTES = 32 * 1024
+# Web Push services (browser vendors' endpoints). Used for api/push.py and push.py, never the admin's outbound list.
+PUSH_ALLOWED_DEFAULT = (
+    "fcm.googleapis.com, *.push.services.mozilla.com, updates.push.services.mozilla.com, "
+    "*.notify.windows.com, web.push.apple.com, *.push.apple.com"
+)
 
 
 class NetguardError(Exception):
     """A request refused or failed. The message is safe to show to the user."""
 
 
-def _validate_hosts(v: str) -> str:
+def validate_hosts(v: str) -> str:
     out = []
     for raw in v.replace("\n", ",").split(","):
         e = raw.strip()
@@ -59,7 +64,7 @@ def settings_specs() -> dict:
                  "Servers DialDeck may contact for address books and directories (CardDAV, LDAP, ...). Comma "
                  "separated: names, *.suffix, name:port. HTTPS is required unless written http://name. Empty means "
                  "these features are off.",
-                 validate=_validate_hosts, placeholder="cloud.example.com, *.contacts.example.net"),
+                 validate=validate_hosts, placeholder="cloud.example.com, *.contacts.example.net"),
             Spec("OUTBOUND_ALLOW_PRIVATE", "bool", False, "directories", "Allow private networks",
                  "Let the allowed hosts resolve to private addresses (192.168/16, 10/8, 172.16/12, fc00::/7, CGNAT). "
                  "Needed for a Nextcloud on your LAN. Loopback and link-local are always refused.",
@@ -91,9 +96,11 @@ class _Entry:
     plain_http: bool
 
 
-def _entries() -> list[_Entry]:
+def _entries(allowed: str | None = None) -> list[_Entry]:
+    """Parsed allowlist: the admin's OUTBOUND_ALLOWED_HOSTS, or the explicit list a caller (Web Push) passes."""
     out = []
-    for raw in str(_cfg("OUTBOUND_ALLOWED_HOSTS") or "").replace("\n", ",").split(","):
+    raw_all = str(_cfg("OUTBOUND_ALLOWED_HOSTS") or "") if allowed is None else allowed
+    for raw in raw_all.replace("\n", ",").split(","):
         e = raw.strip().lower()
         if not e:
             continue
@@ -109,9 +116,9 @@ def _entries() -> list[_Entry]:
     return out
 
 
-def _match(host: str, port: int, scheme: str) -> bool:
+def _match(host: str, port: int, scheme: str, allowed: str | None = None) -> bool:
     host = host.lower().rstrip(".")
-    for e in _entries():
+    for e in _entries(allowed):
         ok = host.endswith("." + e.host) if e.wildcard else host == e.host
         if ok and (e.port is None or e.port == port) and (scheme == "https" or e.plain_http):
             return True
@@ -144,14 +151,21 @@ def _unwrap(ip):
     return ip
 
 
-def vet_ip(addr: str) -> str | None:
+def vet_ip(addr: str, allow_private: bool | None = None) -> str | None:
     """None when the address may be contacted, else a reason."""
     ip = _unwrap(ipaddress.ip_address(addr.split("%")[0]))
     if ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast or ip.is_reserved:
         return "loopback, link-local, multicast and reserved addresses are never allowed"
-    if not ip.is_global and not _cfg("OUTBOUND_ALLOW_PRIVATE"):
+    if allow_private is None:
+        allow_private = bool(_cfg("OUTBOUND_ALLOW_PRIVATE"))
+    if not ip.is_global and not allow_private:
         return "it resolves to a private network address (an admin can allow private networks)"
     return None
+
+
+def host_allowed(host: str, port: int, scheme: str, allowed: str) -> bool:
+    """Pure allowlist check (no DNS) against an explicit list, e.g. at subscribe time."""
+    return _literal(host) is None and _match(host, port, scheme, allowed)
 
 
 Resolver = Callable[[str, int], list[str]]
@@ -165,14 +179,19 @@ def _system_resolver(host: str, port: int) -> list[str]:
 resolver: Resolver = _system_resolver  # tests replace this
 
 
-async def check_host(host: str, port: int, purpose: str, *, scheme: str = "https") -> list[str]:
-    """Allowlist + DNS + range checks for any protocol. Returns the vetted IPs (connect to one of these)."""
+async def check_host(
+    host: str, port: int, purpose: str, *, scheme: str = "https", allowed: str | None = None,
+    allow_private: bool | None = None,
+) -> list[str]:  # fmt: skip
+    """Allowlist + DNS + range checks for any protocol. Returns the vetted IPs (connect to one of these).
+
+    `allowed` replaces the admin list for this call and `allow_private=False` pins private ranges off (Web Push)."""
     host = host.strip("[]")
-    if not _entries():
+    if not _entries(allowed):
         raise NetguardError(
             "No outbound hosts are allowed yet: an admin must add this server to 'Allowed outbound hosts'"
         )
-    if not _match(host, port, scheme):
+    if not _match(host, port, scheme, allowed):
         raise NetguardError(f"'{host}:{port}' is not on the admin's allowed outbound hosts list")
     lit = _literal(host)
     try:
@@ -182,7 +201,7 @@ async def check_host(host: str, port: int, purpose: str, *, scheme: str = "https
     if not addrs:
         raise NetguardError(f"could not resolve '{host}'")
     for a in addrs:
-        why = vet_ip(a)
+        why = vet_ip(a, allow_private)
         if why:
             audit.warning("netguard refused purpose=%s host=%s reason=%s", purpose, host, why)
             raise NetguardError(f"'{host}' refused: {why}")
@@ -224,6 +243,8 @@ async def _read_response(reader: asyncio.StreamReader, max_bytes: int, head_only
     if not m:
         raise NetguardError("the server did not answer with HTTP")
     status = int(m.group(1))
+    if status < 200:
+        raise NetguardError("the server sent an interim (1xx) response, which is not supported")
     hl = [x for x in lines[1:] if x]
     if len(hl) > MAX_HEADERS:
         raise NetguardError("too many response headers")
@@ -231,13 +252,16 @@ async def _read_response(reader: asyncio.StreamReader, max_bytes: int, head_only
     for x in hl:
         k, _, v = x.partition(":")
         headers.setdefault(k.strip().lower(), v.strip())
-    if head_only or status in (204, 304) or status < 200:
+    if head_only or status in (204, 304):
         return status, headers, b""
     too_big = NetguardError(f"response larger than {max_bytes} bytes")
     body = bytearray()
     if "chunked" in headers.get("transfer-encoding", "").lower():
         while True:
-            size_line = (await reader.readline()).split(b";")[0].strip()
+            try:
+                size_line = (await reader.readline()).split(b";")[0].strip()
+            except (ValueError, asyncio.LimitOverrunError):
+                raise NetguardError("malformed chunked response") from None
             try:
                 size = int(size_line, 16)
             except ValueError:
@@ -264,7 +288,7 @@ async def _read_response(reader: asyncio.StreamReader, max_bytes: int, head_only
     return status, headers, bytes(body)
 
 
-async def _once(method, url, headers, body, max_bytes, purpose, ca_pem) -> Response:
+async def _once(method, url, headers, body, max_bytes, purpose, ca_pem, allowed=None, allow_private=None) -> Response:
     u = urlsplit(url)
     scheme = u.scheme.lower()
     if scheme not in ("https", "http") or not u.hostname:
@@ -273,7 +297,7 @@ async def _once(method, url, headers, body, max_bytes, purpose, ca_pem) -> Respo
         raise NetguardError("credentials in the URL are not allowed")
     host = u.hostname
     port = u.port or (443 if scheme == "https" else 80)
-    ips = await check_host(host, port, purpose, scheme=scheme)
+    ips = await check_host(host, port, purpose, scheme=scheme, allowed=allowed, allow_private=allow_private)
     path = (u.path or "/") + (f"?{u.query}" if u.query else "")
     h = {"Host": host + (f":{u.port}" if u.port else ""), "User-Agent": "DialDeck", "Connection": "close"}
     for k, v in (headers or {}).items():
@@ -324,16 +348,24 @@ async def fetch(
     timeout: float = 15,
     purpose: str,
     ca_pem: str | None = None,
+    allowed: str | None = None,
+    allow_private: bool | None = None,
+    follow_redirects: bool = True,
 ) -> Response:
-    """The only way the app talks to user/admin-configured HTTP servers. Raises NetguardError."""
+    """The only way the app talks to user/admin-configured HTTP servers. Raises NetguardError.
+
+    `allowed`/`allow_private` override the admin policy for one call (Web Push uses a fixed push-service list and never
+    private ranges). `follow_redirects=False` hands any 3xx back to the caller untouched."""
 
     async def run() -> Response:
         cur = url
         for hop in range(MAX_REDIRECTS + 1):
-            r = await _once(method, cur, headers, body, max_bytes, purpose, ca_pem)
+            r = await _once(method, cur, headers, body, max_bytes, purpose, ca_pem, allowed, allow_private)
             loc = r.headers.get("location")
-            if r.status not in (301, 302, 303, 307, 308) or not loc:
+            if not follow_redirects or r.status not in (301, 302, 303, 307, 308) or not loc:
                 return r
+            if r.status == 303 and method.upper() not in ("GET", "HEAD"):
+                raise NetguardError("refused a 303 redirect for a request with a body")
             if hop == MAX_REDIRECTS:
                 break
             nxt = urljoin(cur, loc)

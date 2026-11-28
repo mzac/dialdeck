@@ -36,6 +36,7 @@ export async function ldapLookup(number: string): Promise<string> {
   try {
     const r = await api.get<{ enabled: boolean; name: string | null }>(`/api/directory/ldap/lookup?number=${encodeURIComponent(number)}`);
     known = r.enabled;
+    if (lookups.size > 500) lookups.clear();
     lookups.set(d, r.name);
     return r.name ?? "";
   } catch {

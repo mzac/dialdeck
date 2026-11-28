@@ -183,7 +183,7 @@ async def test_discovery_from_root(make_user, dav):
     a = await add_and_sync(c, url="https://dav.example.com")
     assert a["last_error"] == "" and a["card_count"] == 2
     assert dav.log[0] == ("PROPFIND", "/.well-known/carddav")
-    assert sum(1 for m, _ in dav.log if m == "PROPFIND") <= carddav.MAX_DISCOVERY_REQUESTS
+    assert sum(1 for m, _ in dav.log if m == "PROPFIND") <= 4
 
 
 async def test_doctype_refused(make_user, dav):
@@ -278,3 +278,59 @@ async def test_demo_fixture_server_roundtrip(make_user, monkeypatch):
     assert r.json()["last_error"] == "" and r.json()["card_count"] == 2
     names = {x["name"]: x for x in (await c.get("/api/carddav/cards")).json()}
     assert names["Dora CardDAV"]["numbers"][0]["digits"] == "1001"
+
+
+def test_element_bomb_is_refused():
+    body = b'<d:multistatus xmlns:d="DAV:">' + b"<a/>" * 250_000 + b"</d:multistatus>"
+    assert len(body) < carddav.MAX_PROPFIND
+    with pytest.raises(carddav.DavError, match="oversized"):
+        carddav.parse_xml(body)
+    assert carddav.parse_xml(b'<d:multistatus xmlns:d="DAV:"><d:response/></d:multistatus>').tag == "{DAV:}multistatus"
+
+
+def test_origin_normalises_default_ports():
+    from urllib.parse import urlsplit
+
+    o = lambda u: carddav._origin(urlsplit(u))  # noqa: E731
+    assert o("https://h.example") == o("https://H.example:443/x")
+    assert o("http://h.example") == o("http://h.example:80")
+    assert o("https://h.example") != o("https://h.example:8443")
+
+
+async def test_multiget_ignores_unrequested_hrefs(make_user, dav, monkeypatch):
+    extra = BOOK + "evil.vcf"
+    orig = dav.__call__.__func__
+
+    async def padded(url, **kw):
+        r = await orig(dav, url, **kw)
+        if "addressbook-multiget" in kw["body"].decode():
+            vc = vcard("Injected", "5559990000")
+            more = (
+                f'<d:response><d:href>{extra}</d:href><d:propstat><d:prop><d:getetag>"x"</d:getetag>'
+                f"<c:address-data>{vc}</c:address-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"
+            )
+            r = Response(r.status, {}, r.body.replace(b"</d:multistatus>", more.encode() + b"</d:multistatus>"), "")
+        return r
+
+    monkeypatch.setattr(netguard, "fetch", padded)
+    c = await make_user("cdu_extra")
+    a = await add_and_sync(c)
+    assert a["card_count"] == 2
+    assert "Injected" not in (await c.get("/api/carddav/cards")).text
+
+
+async def test_card_cap_enforced_on_stored_total(make_user, dav, monkeypatch):
+    monkeypatch.setattr(carddav, "MAX_CARDS", 1)
+    c = await make_user("cdu_cap")
+    a = await add_and_sync(c)
+    assert "more than" in a["last_error"] and a["card_count"] == 0
+
+
+async def test_changing_host_requires_password(make_user, dav):
+    c = await make_user("cdu_host")
+    a = (await c.post("/api/carddav/accounts", json=acct())).json()
+    body = acct(url="https://evil.example.com" + BOOK)
+    body.pop("password")
+    assert (await c.put(f"/api/carddav/accounts/{a['id']}", json=body)).status_code == 400
+    body["url"] = "https://dav.example.com:443" + BOOK  # same host: fine without a password
+    assert (await c.put(f"/api/carddav/accounts/{a['id']}", json=body)).status_code == 200

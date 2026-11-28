@@ -416,3 +416,32 @@ def test_slow_drip_is_cut_off_by_the_deadline():
             c.bind("", "")
     assert time.monotonic() - t0 < 2.5
     r.sock.close()
+
+
+def test_starttls_trailing_bytes_are_refused():
+    """Bytes smuggled after the StartTLS reply must never be read as if they came over TLS (CVE-2011-0411)."""
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    port = srv.getsockname()[1]
+
+    def serve():
+        c, _ = srv.accept()
+        c.recv(4096)
+        ok = L.enc_seq(L.enc_int(0, L.T_ENUM), L.enc_octets(""), L.enc_octets(""), tag=L.APP_EXT_RES)
+        forged = L.message(2, L.enc_seq(L.enc_int(0, L.T_ENUM), L.enc_octets(""), L.enc_octets(""), tag=L.APP_BIND_RES))
+        c.sendall(L.message(1, ok) + forged)
+        time.sleep(2)
+        c.close()
+
+    threading.Thread(target=serve, daemon=True).start()
+    conn = L.Connection("localhost", port, tls="starttls", timeout=2, deadline=4)
+    with pytest.raises(LdapError, match="after StartTLS"):
+        conn.open()
+    srv.close()
+
+
+def test_range_operators_only_in_attribute_part():
+    assert L._item("cn=a>=b")[0] == 0xA3  # a value containing ">=" stays an equality match
+    assert L._item("age>=5")[0] == 0xA5
+    assert L._item("age<=5")[0] == 0xA6

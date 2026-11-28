@@ -15,7 +15,7 @@ import random
 import re
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
-from urllib.parse import quote, urljoin, urlsplit
+from urllib.parse import quote, unquote, urljoin, urlsplit
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,7 +30,10 @@ MAX_ACCOUNTS = 3
 MAX_CARDS = 5000
 MAX_CARD_BYTES = 256 * 1024
 MAX_RESPONSE = 10 * 1024 * 1024
-MAX_DISCOVERY_REQUESTS = 4
+MAX_LISTING = 4 * 1024 * 1024  # sync-collection / etag listings
+MAX_PROPFIND = 2 * 1024 * 1024
+MAX_ELEMENTS = 200_000
+SYNC_DEADLINE = 300.0  # seconds for one account
 MULTIGET_BATCH = 50
 GROUP = ("directories", "Address books & directories")
 
@@ -93,14 +96,28 @@ def _ca() -> str | None:
 
 
 def parse_xml(body: bytes) -> ET.Element:
-    """Refuse DTDs/entities outright (billion laughs, XXE), then parse. Callers have already capped the size."""
+    """Refuse DTDs/entities outright (billion laughs, XXE), then parse with an element-count cap (tiny-element bombs
+    cost ~30 bytes of RSS per byte of input otherwise). Callers have already capped the size."""
     probe = body.replace(b"\x00", b"").lower()
     if b"<!doctype" in probe or b"<!entity" in probe:
         raise DavError("the server sent XML with a DTD, which is refused")
+    parser = ET.XMLPullParser(events=("start",))
+    root: ET.Element | None = None
+    count = 0
     try:
-        return ET.fromstring(body)
+        for i in range(0, len(body), 16384):
+            parser.feed(body[i : i + 16384])
+            for _, el in parser.read_events():
+                root = el if root is None else root
+                count += 1
+            if count > MAX_ELEMENTS:
+                raise DavError("the server sent an oversized XML document, which is refused")
+        parser.close()
     except ET.ParseError:
         raise DavError("the server sent invalid XML") from None
+    if root is None:
+        raise DavError("the server sent invalid XML")
+    return root
 
 
 def _multistatus(body: bytes) -> tuple[list[dict], str]:
@@ -144,6 +161,16 @@ PROPFIND = (
 # ---- protocol ----------------------------------------------------------------------------------------------------
 
 
+def _origin(u) -> tuple:
+    """(scheme, host, port) with default ports filled in, so https://h and https://h:443 are one origin."""
+    sch = u.scheme.lower()
+    try:
+        port = u.port or (443 if sch == "https" else 80)
+    except ValueError:
+        port = -1
+    return sch, (u.hostname or "").lower(), port
+
+
 class _Session:
     def __init__(self, acc: CarddavAccount, password: str):
         self.acc = acc
@@ -151,20 +178,19 @@ class _Session:
         tok = base64.b64encode(f"{acc.username}:{password}".encode()).decode()
         self.auth = f"Basic {tok}"
         self.base = acc.url
-        self.requests = 0
 
     def abs(self, href: str, base: str | None = None) -> str:
         """Absolute URL for an href, which must stay on the account's origin (credentials never leave it)."""
         u = urljoin(base or self.base, href)
-        a, b = urlsplit(self.acc.url), urlsplit(u)
-        if (a.scheme, a.netloc.lower()) != (b.scheme, b.netloc.lower()):
+        if _origin(urlsplit(self.acc.url)) != _origin(urlsplit(u)):
             raise DavError("the server pointed to a different host, which is refused")
         return u
 
-    async def dav(self, method: str, url: str, body: str, depth: str = "0") -> netguard.Response:
-        self.requests += 1
+    async def dav(
+        self, method: str, url: str, body: str, depth: str = "0", max_bytes: int = MAX_RESPONSE
+    ) -> netguard.Response:
         r = await netguard.fetch(
-            url, method=method, body=body.encode(), max_bytes=MAX_RESPONSE, purpose="carddav", ca_pem=self.ca,
+            url, method=method, body=body.encode(), max_bytes=max_bytes, purpose="carddav", ca_pem=self.ca,
             headers={"Authorization": self.auth, "Content-Type": "application/xml; charset=utf-8", "Depth": depth},
         )  # fmt: skip
         if r.status == 401:
@@ -178,7 +204,7 @@ class _Session:
         return r
 
     async def propfind(self, url: str, depth: str) -> list[dict]:
-        r = await self.dav("PROPFIND", url, PROPFIND, depth)
+        r = await self.dav("PROPFIND", url, PROPFIND, depth, MAX_PROPFIND)
         return _multistatus(r.body)[0]
 
     async def discover(self) -> str:
@@ -221,7 +247,7 @@ class _Session:
             f'<?xml version="1.0"?><d:sync-collection xmlns:d="DAV:"><d:sync-token>{_xml_text(token)}</d:sync-token>'
             "<d:sync-level>1</d:sync-level><d:prop><d:getetag/></d:prop></d:sync-collection>"
         )
-        r = await self.dav("REPORT", self.acc.book_url, body, "1")
+        r = await self.dav("REPORT", self.acc.book_url, body, "1", MAX_LISTING)
         resp, new_token = _multistatus(r.body)
         if not new_token:
             raise DavError("no sync token")
@@ -245,7 +271,7 @@ class _Session:
 
     async def list_etags(self) -> dict[str, str]:
         body = f'<?xml version="1.0"?><c:addressbook-query {_NS}><d:prop><d:getetag/></d:prop></c:addressbook-query>'
-        r = await self.dav("REPORT", self.acc.book_url, body, "1")
+        r = await self.dav("REPORT", self.acc.book_url, body, "1", MAX_LISTING)
         out = {}
         for e in _multistatus(r.body)[0]:
             h = self._href(e["href"])
@@ -261,12 +287,14 @@ class _Session:
             f"{hs}</c:addressbook-multiget>"
         )
         r = await self.dav("REPORT", self.acc.book_url, body, "1")
+        asked = {unquote(h): h for h in hrefs}
         out = {}
         for e in _multistatus(r.body)[0]:
             h = self._href(e["href"])
             data = e["props"].get(f"{C}address-data")
-            if h is None or data is None:
+            if h is None or data is None or unquote(h) not in asked:  # only what this batch asked for
                 continue
+            h = asked[unquote(h)]
             et = e["props"].get(f"{D}getetag")
             out[h] = ((et.text or "").strip() if et is not None else "", data.text or "")
         return out
@@ -316,6 +344,11 @@ def _digits_idx(nums: list[dict]) -> str:
 _locks: dict[int, asyncio.Lock] = {}
 
 
+def forget_account(account_id: int) -> None:
+    """Drop the per-account lock once the account is deleted."""
+    _locks.pop(account_id, None)
+
+
 async def sync_account(db: AsyncSession, account_id: int) -> CarddavAccount | None:
     """Sync one account. Errors are recorded on the account (last_error) rather than raised."""
     lock = _locks.setdefault(account_id, asyncio.Lock())
@@ -326,7 +359,11 @@ async def sync_account(db: AsyncSession, account_id: int) -> CarddavAccount | No
         try:
             if not enabled():
                 raise DavError("CardDAV is turned off by the admin")
-            await _sync(db, acc)
+            try:
+                async with asyncio.timeout(SYNC_DEADLINE):
+                    await _sync(db, acc)
+            except TimeoutError:
+                raise DavError("the sync took too long and was stopped") from None
             acc.last_error = ""
         except (DavError, netguard.NetguardError) as e:
             await db.rollback()
@@ -377,6 +414,8 @@ async def _sync(db: AsyncSession, acc: CarddavAccount) -> None:
     for i in range(0, len(want), MULTIGET_BATCH):
         fetched.update(await s.multiget(want[i : i + MULTIGET_BATCH]))
 
+    if len(existing) - len(gone & set(existing)) + len([h for h in fetched if h not in existing]) > MAX_CARDS:
+        raise DavError(f"this address book has more than {MAX_CARDS} contacts")
     changed = bool(gone & set(existing))
     for h in gone & set(existing):
         await db.delete(existing[h])

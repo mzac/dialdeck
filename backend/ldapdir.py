@@ -304,7 +304,7 @@ def _fetch(filt: str, limit: int) -> list[dict]:
 # ---- cache + rate limit ----------------------------------------------------------------------------------------------
 
 _cache: OrderedDict[tuple, tuple[float, list[dict]]] = OrderedDict()
-_hits: dict[int, deque[float]] = defaultdict(deque)
+_hits: dict[tuple[str, int], deque[float]] = defaultdict(deque)
 _sem = asyncio.Semaphore(4)
 
 
@@ -312,9 +312,9 @@ class RateLimited(Exception):
     pass
 
 
-def rate_check(user_id: int) -> None:
+def rate_check(user_id: int, bucket: str = "search") -> None:
     now = time.monotonic()
-    q = _hits[user_id]
+    q = _hits[(bucket, user_id)]
     while q and q[0] < now - 60:
         q.popleft()
     if len(q) >= RATE_LIMIT:
@@ -359,18 +359,29 @@ async def search(q: str) -> list[dict]:
     return await _cached("s", q.lower(), lambda: _fetch(filt, limit))
 
 
+def _same_number(stored: str, digits: str) -> bool:
+    """Exact digit match; suffix match (country code / trunk prefix) only when both sides have 7+ digits."""
+    if not stored:
+        return False
+    if len(stored) >= 7 and len(digits) >= 7:
+        return stored.endswith(digits) or digits.endswith(stored)
+    return stored == digits
+
+
 async def lookup(number: str) -> dict | None:
     """Reverse lookup: the person owning `number` (matched on its last 10 digits), or None."""
     digits = re.sub(r"\D", "", number)
     if not enabled() or len(digits) < 4:
         return None
     tail = digits[-10:]
-    last4 = ldapmin.escape_filter_value(digits[-4:])
+    # Short numbers (extensions) filter on every digit so a 4-digit tail cannot match a crowd; long numbers use the last
+    # 4 (directories store them formatted, "555-0142", which a longer contiguous run would miss) and are matched below.
+    last4 = ldapmin.escape_filter_value(tail if len(tail) < 7 else tail[-4:])
     filt = "(|" + "".join(f"({a}=*{last4}*)" for a in _number_attrs()) + ")"
 
     def make() -> list[dict]:
         people = _fetch(filt, HARD_MAX_RESULTS)
-        return [p for p in people if any(re.sub(r"\D", "", n).endswith(tail) for n in p["numbers"])]
+        return [p for p in people if any(_same_number(re.sub(r"\D", "", n), tail) for n in p["numbers"])]
 
     found = await _cached("l", tail, make)
     return found[0] if found else None

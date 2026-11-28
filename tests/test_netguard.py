@@ -199,3 +199,26 @@ async def test_url_credentials_and_timeout(server, monkeypatch):
 
     monkeypatch.setattr(netguard, "_open_connection", slow)
     await refused("https://dav.example.com/", "too long", timeout=0.1)
+
+
+async def test_303_for_a_request_with_a_body_and_1xx_are_refused(server):
+    routes, _, _ = server
+    routes["/see"] = lambda: (303, {"Location": "/other"}, b"")
+    routes["/other"] = lambda: (200, {}, b"ok")
+    await refused("https://dav.example.com/see", "303", method="POST", body=b"x")
+    assert (await netguard.fetch("https://dav.example.com/see", purpose="t")).body == b"ok"  # GET still follows
+    routes["/cont"] = lambda: (100, {}, b"")
+    await refused("https://dav.example.com/cont", "interim")
+
+
+async def test_per_call_allowlist_and_no_redirects(server, monkeypatch):
+    routes, _, _ = server
+    routes["/r"] = lambda: (302, {"Location": "/b"}, b"")
+    r = await netguard.fetch("https://dav.example.com/r", purpose="t", follow_redirects=False)
+    assert r.status == 302
+    with pytest.raises(netguard.NetguardError, match="not on the admin"):
+        await netguard.fetch("https://dav.example.com/r", purpose="t", allowed="push.example.org")
+    monkeypatch.setattr(netguard, "resolver", lambda h, p: ["10.0.0.1"])
+    monkeypatch.setenv("OUTBOUND_ALLOW_PRIVATE", "1")
+    with pytest.raises(netguard.NetguardError, match="private"):
+        await netguard.fetch("https://dav.example.com/r", purpose="t", allow_private=False)

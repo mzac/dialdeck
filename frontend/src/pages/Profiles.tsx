@@ -500,12 +500,14 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
 function VideoCallsToggle({ profileId, userId }: { profileId: number; userId?: number }) {
   const base = userId !== undefined ? `/api/users/${userId}/profiles/${profileId}/settings` : `/api/profiles/${profileId}/settings`;
   const [on, setOn] = useState(false);
+  const [loaded, setLoaded] = useState(false); // until then a click would be overwritten by the late GET
   const [msg, setMsg] = useState("");
   useEffect(() => {
     api
       .get<{ video?: boolean }>(base)
       .then((s) => setOn(!!s.video))
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setLoaded(true));
   }, [base]);
   async function change(v: boolean) {
     setMsg("");
@@ -530,7 +532,7 @@ function VideoCallsToggle({ profileId, userId }: { profileId: number; userId?: n
             {canVideo() ? "Adds a video call button and lets callers ring you with video. Needs a PBX that supports video." : "This browser can't use the camera here (needs HTTPS)."}
           </span>
         </span>
-        <input aria-label="Video calls" type="checkbox" className="h-5 w-5 shrink-0 accent-[var(--accent)]" checked={on} onChange={(e) => void change(e.target.checked)} />
+        <input aria-label="Video calls" type="checkbox" className="h-5 w-5 shrink-0 accent-[var(--accent)]" checked={on} disabled={!loaded} onChange={(e) => void change(e.target.checked)} />
       </label>
       {msg && <p className="px-4 pb-3 text-sm text-danger">{msg}</p>}
     </section>
