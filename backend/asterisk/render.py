@@ -151,6 +151,10 @@ dtmf_mode=rfc4733
 ; Asterisk would otherwise use its hostname (a container ID like "200b1afb66f9"), which
 ; isn't a valid SIP host when it starts with a digit, and SIP.js drops the INVITE.
 from_domain={BROWSER_DOMAIN}
+; Blind transfer (REFER from the browser): the target is looked up in this profile's own
+; outbound context, which can only Dial through {n['up']}. Pinned so it can never be another context.
+allow_transfer=yes
+set_var=TRANSFER_CONTEXT={n['out']}
 """
 
 
@@ -158,18 +162,36 @@ def render_profile_dialplan(p: ProfileConf) -> str:
     n = endpoint_names(p.id)
     pattern = "_[0-9a-zA-Z+*#]!"
     # Exact matches beat the pattern, so the special h/i/t extensions never fall into Dial().
-    specials = "exten => h,1,NoOp()\nexten => i,1,Hangup()\nexten => t,1,Hangup()\n"
+    # `h` reports the finished call to the app (history); it only fires for channels that sent DialDeckCallStart.
+    specials = (
+        'exten => h,1,GotoIf($["${DD_REC}"!="1"]?skip)\n'
+        f" same => n,UserEvent(DialDeckCallEnd,Profile: {p.id},Uniqueid: ${{UNIQUEID}},Direction: ${{DD_DIR}},"
+        "Number: ${DD_NUM},Name: ${DD_NAME},Status: ${DIALSTATUS},Answered: ${ANSWEREDTIME},Cause: ${HANGUPCAUSE})\n"
+        " same => n(skip),NoOp()\n"
+        "exten => i,1,Hangup()\nexten => t,1,Hangup()\n"
+    )
     return f"""
 [{n['out']}]
 {specials}exten => {pattern},1,NoOp(DialDeck profile {p.id}: outbound to ${{EXTEN}})
  same => n,Set(NUMBER=${{FILTER(0-9A-Za-z+*#,${{EXTEN}})}})
  same => n,GotoIf($["${{NUMBER}}"!="${{EXTEN}}"]?bad)
- same => n,Dial(PJSIP/${{NUMBER}}@{n['up']},120)
+ ; Record only calls that start on the browser leg; a party transferred away re-enters this context.
+ same => n,GotoIf($[${{REGEX("^PJSIP/{n['web']}-" ${{CHANNEL(name)}})}}]?rec:dial)
+ same => n(rec),Set(DD_REC=1)
+ same => n,Set(DD_DIR=out)
+ same => n,Set(DD_NUM=${{NUMBER}})
+ same => n,UserEvent(DialDeckCallStart,Profile: {p.id},Uniqueid: ${{UNIQUEID}},Direction: out,Number: ${{NUMBER}})
+ same => n(dial),Dial(PJSIP/${{NUMBER}}@{n['up']},120)
  same => n,Hangup()
  same => n(bad),Hangup(21)
 
 [{n['in']}]
 {specials}exten => {pattern},1,NoOp(DialDeck profile {p.id}: inbound from ${{CALLERID(all)}})
+ same => n,Set(DD_REC=1)
+ same => n,Set(DD_DIR=in)
+ same => n,Set(DD_NUM=${{URIENCODE(${{CALLERID(num)}})}})
+ same => n,Set(DD_NAME=${{URIENCODE(${{CALLERID(name)}})}})
+ same => n,UserEvent(DialDeckCallStart,Profile: {p.id},Uniqueid: ${{UNIQUEID}},Direction: in,Number: ${{DD_NUM}},Name: ${{DD_NAME}})
  same => n,Set(TARGETS=${{PJSIP_DIAL_CONTACTS({n['web']})}})
  same => n,GotoIf($["${{TARGETS}}"!=""]?dial)
  ; No browser online: tell the app (it pushes a notification), keep the caller ringing

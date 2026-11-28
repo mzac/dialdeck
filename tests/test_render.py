@@ -103,7 +103,9 @@ def test_hangup_extension_never_dials():
     """`h` would match the catch-all pattern and re-run Dial() on hang-up without an exact match."""
     ctx = contexts(render_profiles([conf(1)])["extensions_profiles.conf"])
     for name in ("p1-out", "p1-in"):
-        assert "exten => h,1,NoOp()" in ctx[name]
+        assert "exten => h,1,GotoIf" in ctx[name]
+        assert "exten => i,1,Hangup()" in ctx[name] and "exten => t,1,Hangup()" in ctx[name]
+        assert "Dial(" not in ctx[name].split("exten => i,1")[0]  # nothing in `h` can dial
 
 
 def test_browser_endpoint_is_webrtc_with_opus_and_g711():
@@ -187,3 +189,29 @@ def test_inbound_waits_for_a_device_and_announces_it():
     assert "UserEvent(DialDeckIncomingOffline,Profile: 4," in ctx
     assert "Ringing()" in ctx and "Wait(1)" in ctx
     assert "PJSIP_DIAL_CONTACTS(p4-web)" in ctx and "p1-" not in ctx
+
+
+def test_call_history_events_are_per_profile():
+    ctx = contexts(render_profiles([conf(1), conf(2)])["extensions_profiles.conf"])
+    out, inn = ctx["p2-out"], ctx["p2-in"]
+    assert "UserEvent(DialDeckCallStart,Profile: 2,Uniqueid: ${UNIQUEID},Direction: out," in out
+    assert "UserEvent(DialDeckCallStart,Profile: 2,Uniqueid: ${UNIQUEID},Direction: in," in inn
+    for body in (out, inn):
+        assert "UserEvent(DialDeckCallEnd,Profile: 2," in body and "Profile: 1" not in body
+        assert "Status: ${DIALSTATUS}" in body and "Answered: ${ANSWEREDTIME}" in body
+    # outbound only records calls that began on this profile's own browser leg
+    assert 'REGEX("^PJSIP/p2-web-"' in out
+    # free text from the caller is URI-encoded so a comma can't inject extra UserEvent fields
+    assert "URIENCODE(${CALLERID(name)})" in inn
+    # the offline-push event still fires
+    assert "UserEvent(DialDeckIncomingOffline,Profile: 2," in inn
+
+
+def test_blind_transfer_is_pinned_to_own_context():
+    files = render_profiles([conf(1), conf(2)])
+    eps = {name: kv for name, kv in sections(files["pjsip_profiles.conf"]) if kv.get("type") == "endpoint"}
+    for pid in (1, 2):
+        assert eps[f"p{pid}-web"]["allow_transfer"] == "yes"
+        assert eps[f"p{pid}-web"]["set_var"] == f"TRANSFER_CONTEXT=p{pid}-out"
+    mods = render_base(Runtime(run_dir=Path("/tmp/x"), sip_port=1, rtp_start=1, rtp_end=2, ami_secret="s"))
+    assert "load => res_pjsip_refer.so" in mods["modules.conf"]

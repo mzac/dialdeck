@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
@@ -74,3 +74,24 @@ class Favorite(Base):
     number: Mapped[str] = mapped_column(String(64))
     position: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class CallRecord(Base):
+    """One call on one profile, written from dialplan UserEvents (so calls made while no tab is open count too)."""
+
+    __tablename__ = "call_records"
+    __table_args__ = (Index("ix_call_records_owner_started", "owner_id", "started_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    profile_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    uniqueid: Mapped[str] = mapped_column(String(64), default="", index=True)  # Asterisk channel id
+    direction: Mapped[str] = mapped_column(String(3))  # in | out
+    remote_number: Mapped[str] = mapped_column(String(128), default="")
+    remote_name: Mapped[str] = mapped_column(String(128), default="")
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # answered | missed | busy | failed | cancelled | answered_elsewhere (null while the call is in progress)
+    disposition: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    hangup_cause: Mapped[int | None] = mapped_column(Integer, nullable=True)

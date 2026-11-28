@@ -72,6 +72,8 @@ class AsteriskManager:
         self._stopping = False
         self.last_error: str = ""
         self.on_incoming_offline = None  # async (profile_id, caller_num, caller_name) -> None
+        self.on_event = None  # async (event dict) -> None, for every user event
+        self._bg: set[asyncio.Task] = set()
         self._events_task: asyncio.Task | None = None
 
     # ---- files ---------------------------------------------------------------------
@@ -117,6 +119,10 @@ class AsteriskManager:
         while not self._stopping:
             try:
                 async for ev in ami.events(self.ami_secret):
+                    if self.on_event and ev.get("UserEvent"):
+                        t = asyncio.create_task(self.on_event(ev))
+                        self._bg.add(t)
+                        t.add_done_callback(self._bg.discard)
                     if ev.get("UserEvent") == "DialDeckIncomingOffline" and self.on_incoming_offline:
                         try:
                             pid = int(ev.get("Profile", "0"))

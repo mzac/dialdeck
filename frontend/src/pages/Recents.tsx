@@ -1,5 +1,6 @@
-import { Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { Copy, MoreVertical, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Plus, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { api } from "../api";
 import { FavoriteStar, initials } from "../components/FavoritesStrip";
 import { phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
@@ -85,52 +86,165 @@ function Favorites() {
   );
 }
 
+type Call = {
+  id: number;
+  profile_id: number | null;
+  profile_label: string;
+  direction: "in" | "out";
+  remote_number: string;
+  remote_name: string;
+  started_at: number;
+  seconds: number;
+  disposition: "answered" | "missed" | "busy" | "failed" | "cancelled" | "answered_elsewhere" | null;
+};
+
+type Group = { calls: Call[]; first: Call };
+
+/** Merge consecutive calls from the same number, direction and account into one row. */
+function group(calls: Call[]): Group[] {
+  const out: Group[] = [];
+  for (const c of calls) {
+    const last = out[out.length - 1];
+    if (last && last.first.remote_number === c.remote_number && last.first.direction === c.direction && last.first.profile_id === c.profile_id) last.calls.push(c);
+    else out.push({ calls: [c], first: c });
+  }
+  return out;
+}
+
+function status(c: Call): { text: string; bad: boolean } {
+  switch (c.disposition) {
+    case "answered":
+      return { text: dur(c.seconds), bad: false };
+    case "missed":
+      return { text: "Missed", bad: true };
+    case "answered_elsewhere":
+      return { text: "Answered on another device", bad: false };
+    case "busy":
+      return { text: "Busy", bad: false };
+    case "failed":
+      return { text: "Failed", bad: false };
+    case "cancelled":
+      return { text: "Cancelled", bad: false };
+    default:
+      return { text: "In progress", bad: false };
+  }
+}
+
 function RecentList() {
-  const recents = usePhone((s) => s.recents);
+  const [calls, setCalls] = useState<Call[] | null>(null);
+  const [menu, setMenu] = useState<number | null>(null);
+  const [copied, setCopied] = useState<number | null>(null);
   const setPage = useApp((s) => s.setPage);
+  const profiles = useApp((s) => s.profiles);
+  const showAccount = profiles.length > 1;
+
+  const load = useCallback(async () => {
+    try {
+      setCalls(await api.get<Call[]>("/api/history?limit=100"));
+    } catch {
+      /* keep what we have */
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+    const t = setInterval(() => document.visibilityState === "visible" && void load(), 15000);
+    const onVis = () => document.visibilityState === "visible" && void load();
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [load]);
+
+  const remove = async (ids: number[]) => {
+    setMenu(null);
+    setCalls((cs) => cs && cs.filter((c) => !ids.includes(c.id)));
+    await Promise.all(ids.map((id) => api.del(`/api/history/${id}`).catch(() => {})));
+    void load();
+  };
+
+  const groups = group(calls ?? []);
 
   return (
     <>
       <div className="mb-3 flex items-center justify-between">
         <h1 className="text-xl font-semibold">Recents</h1>
-        {recents.length > 0 && (
-          <button className="text-sm text-muted" onClick={() => phone.clearRecents()}>
+        {groups.length > 0 && (
+          <button
+            className="text-sm text-muted"
+            onClick={async () => {
+              if (!confirm("Clear all recent calls? This can't be undone.")) return;
+              setCalls([]);
+              await api.del("/api/history").catch(() => {});
+              void load();
+            }}
+          >
             Clear
           </button>
         )}
       </div>
-      {recents.length === 0 ? (
-        <p className="py-16 text-center text-muted">No calls yet.</p>
+      {groups.length === 0 ? (
+        <p className="py-16 text-center text-muted">{calls === null ? "" : "No calls yet."}</p>
       ) : (
         <ul className="card divide-y divide-border overflow-hidden">
-          {recents.map((r, i) => {
-            const missed = r.direction === "in" && !r.answered;
+          {groups.map((g) => {
+            const r = g.first;
+            const st = status(r);
+            const missed = r.disposition === "missed";
             const Icon = missed ? PhoneMissed : r.direction === "in" ? PhoneIncoming : PhoneOutgoing;
+            const open = menu === r.id;
             return (
-              <li key={i} className="flex items-center pr-2">
-                <button
-                  className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 text-left active:bg-surface-2"
-                  onClick={() => {
-                    sessionStorage.setItem("dialdeck.dial", r.remote);
-                    setPage("phone");
-                  }}
-                >
-                  <Icon size={18} className={missed ? "text-danger" : "text-muted"} />
-                  <div className="min-w-0 flex-1">
-                    <div className={`truncate font-medium ${missed ? "text-danger" : ""}`}>{r.remoteName || r.remote}</div>
-                    <div className="text-xs text-muted">
-                      {missed ? "Missed" : r.answered ? dur(r.seconds) : r.direction === "out" ? "Not answered" : "Declined"}
+              <li key={r.id}>
+                <div className="flex items-center pr-1">
+                  <button
+                    className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 text-left active:bg-surface-2"
+                    onClick={() => {
+                      if (r.profile_id != null && profiles.some((p) => p.id === r.profile_id)) useApp.getState().setActiveProfile(r.profile_id);
+                      sessionStorage.setItem("dialdeck.dial", r.remote_number);
+                      setPage("phone");
+                    }}
+                  >
+                    <Icon size={18} className={missed ? "shrink-0 text-danger" : "shrink-0 text-muted"} />
+                    <div className="min-w-0 flex-1">
+                      <div className={`truncate font-medium ${missed ? "text-danger" : ""}`}>
+                        {r.remote_name || r.remote_number || "Unknown"}
+                        {g.calls.length > 1 && <span className="font-normal text-muted"> ({g.calls.length})</span>}
+                      </div>
+                      <div className="truncate text-xs text-muted">
+                        <span className={st.bad ? "text-danger" : ""}>{st.text}</span>
+                        {showAccount && <> · {r.profile_label}</>}
+                      </div>
                     </div>
+                    <span className="shrink-0 text-sm text-muted">{when(r.started_at)}</span>
+                  </button>
+                  <FavoriteStar number={r.remote_number} name={r.remote_name} />
+                  <button aria-label="More" aria-expanded={open} className="p-2 text-muted" onClick={() => setMenu(open ? null : r.id)}>
+                    <MoreVertical size={18} />
+                  </button>
+                </div>
+                {open && (
+                  <div className="flex gap-2 bg-surface-2 px-4 py-2 text-sm">
+                    <button
+                      className="btn-ghost"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(r.remote_number).catch(() => {});
+                        setCopied(r.id);
+                        setTimeout(() => setCopied(null), 1500);
+                      }}
+                    >
+                      <Copy size={16} /> {copied === r.id ? "Copied" : "Copy number"}
+                    </button>
+                    <button className="btn-ghost text-danger" onClick={() => void remove(g.calls.map((c) => c.id))}>
+                      <Trash2 size={16} /> Delete{g.calls.length > 1 ? ` (${g.calls.length})` : ""}
+                    </button>
                   </div>
-                  <span className="text-sm text-muted">{when(r.at)}</span>
-                </button>
-                <FavoriteStar number={r.remote} name={r.remoteName} />
+                )}
               </li>
             );
           })}
         </ul>
       )}
-      <p className="mt-4 text-center text-xs text-muted">Recents are kept on this device only.</p>
     </>
   );
 }
