@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Dialpad from "../components/Dialpad";
 import DesktopPane from "../components/DesktopPane";
 import { displayName } from "../lib/contacts";
+import FirstRunChecklist from "../components/FirstRunChecklist";
 import FavoritesStrip, { FavoriteStar } from "../components/FavoritesStrip";
 import { canCallNow, DIAG_CODE, lastDialled, pressCall, upstreamState, useDialer } from "../lib/dialer";
 import { useMicCheck } from "../lib/mic";
@@ -132,6 +133,7 @@ function Dialer() {
       )}
       {reg === "registered" && upstream === "down" && <Banner tone="warn">Not connected to your PBX</Banner>}
 
+      <FirstRunChecklist />
       <FavoritesStrip />
 
       <div className="relative flex min-h-[4.5rem] flex-1 items-center justify-center">

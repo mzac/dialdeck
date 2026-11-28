@@ -1,6 +1,7 @@
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronLeft, Eye, EyeOff, Link2, Loader2, Plus, Star } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api, type Codec, type Profile } from "../api";
+import { findPreset, PRESETS } from "../lib/presets";
 import { useApp } from "../store";
 
 const CODECS: { id: Codec; label: string }[] = [
@@ -169,6 +170,8 @@ export function ProfileForm({
   const [savedId, setSavedId] = useState<number | null>(profile?.id ?? null);
   const [hasPassword, setHasPassword] = useState(!!profile?.has_password && !profile?.needs_password);
   const [showPw, setShowPw] = useState(false);
+  const [presetId, setPresetId] = useState("generic");
+  const preset = findPreset(presetId);
   const pwRef = useRef<HTMLInputElement>(null);
   const alive = useRef(true);
   useEffect(() => {
@@ -179,6 +182,20 @@ export function ProfileForm({
     };
   }, [focusPassword]);
   const up = <K extends keyof FormState>(k: K, v: FormState[K]) => setF((s) => ({ ...s, [k]: v }));
+
+  /** Choosing a provider fills the technical fields. "Generic SIP" leaves everything as it is. */
+  function pickPreset(id: string) {
+    setPresetId(id);
+    if (id === "generic") return;
+    const p = findPreset(id);
+    setF((s) => ({
+      ...s,
+      server_host: p.server_host ?? s.server_host,
+      server_port: p.server_port,
+      transport: p.transport,
+      codecs: p.codecs,
+    }));
+  }
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -297,6 +314,16 @@ export function ProfileForm({
       </div>
 
       <section className="card space-y-4 p-4">
+        <Field label="Provider">
+          <select className="input" aria-label="Provider" value={presetId} onChange={(e) => pickPreset(e.target.value)}>
+            {PRESETS.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+          {presetId !== "generic" && <p className="mt-1 text-xs text-muted">{preset.notes}</p>}
+        </Field>
         <Field label="Name (for you)" hint="e.g. Office, Home line">
           <input className="input" value={f.label} onChange={(e) => up("label", e.target.value)} placeholder={f.username || "Office"} />
         </Field>
@@ -309,10 +336,10 @@ export function ProfileForm({
             inputMode="url"
             value={f.server_host}
             onChange={(e) => up("server_host", e.target.value.trim())}
-            placeholder="pbx.example.com"
+            placeholder={preset.host_placeholder ?? "pbx.example.com"}
           />
         </Field>
-        <Field label="Username / extension">
+        <Field label="Username / extension" hint={presetId !== "generic" ? preset.auth_hint : undefined}>
           <input
             className="input"
             required

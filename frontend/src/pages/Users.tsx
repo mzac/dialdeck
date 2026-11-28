@@ -5,7 +5,7 @@ import { useApp } from "../store";
 import { ProfileForm, type ProfileEx } from "./Profiles";
 
 /** GET /api/users also returns these; api.ts doesn't declare them yet. */
-type UserRow = User & { last_login_at?: string | null; lines_total?: number | null; lines_registered?: number | null };
+type UserRow = User & { last_login_at?: string | null; lines_total?: number | null; lines_registered?: number | null; totp_enabled?: boolean };
 
 const WORDS = [
   "amber", "birch", "cedar", "delta", "ember", "fjord", "grove", "harbor", "iris", "jade", "kite", "lunar", "maple", "north",
@@ -105,7 +105,7 @@ export default function Users() {
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState("");
   const [managing, setManaging] = useState<User | null>(null);
-  const [panel, setPanel] = useState<{ id: number; kind: "reset" | "delete" } | null>(null);
+  const [panel, setPanel] = useState<{ id: number; kind: "reset" | "delete" | "totp" } | null>(null);
 
   const load = () => api.get<UserRow[]>("/api/users").then(setUsers).catch((e) => setError(e.message));
   useEffect(() => {
@@ -152,6 +152,7 @@ export default function Users() {
             <div className="flex items-center gap-2">
               <span className="font-semibold">{u.username}</span>
               <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs text-muted">{u.role}</span>
+              {u.totp_enabled && <span className="rounded-full bg-ok/15 px-2 py-0.5 text-xs text-ok">2FA</span>}
               {u.is_disabled && <span className="rounded-full bg-danger/15 px-2 py-0.5 text-xs text-danger">disabled</span>}
               {u.id === me?.id && <span className="text-xs text-muted">(you)</span>}
             </div>
@@ -187,6 +188,14 @@ export default function Users() {
                 >
                   Reset password
                 </button>
+                {u.totp_enabled && (
+                  <button
+                    className="btn-ghost min-h-9 px-3 text-sm"
+                    onClick={() => setPanel(panel?.id === u.id && panel.kind === "totp" ? null : { id: u.id, kind: "totp" })}
+                  >
+                    Reset 2FA
+                  </button>
+                )}
                 <button
                   className="btn-ghost min-h-9 px-3 text-sm text-danger"
                   onClick={() => setPanel(panel?.id === u.id && panel.kind === "delete" ? null : { id: u.id, kind: "delete" })}
@@ -205,6 +214,28 @@ export default function Users() {
                   void load();
                 }}
               />
+            )}
+            {panel?.id === u.id && panel.kind === "totp" && (
+              <div className="mt-3 space-y-3 rounded-lg border border-danger/40 bg-danger/10 p-3">
+                <p className="text-sm">
+                  Turn off two-factor sign-in for <b>{u.username}</b>? They will be signed out everywhere and can sign in with just their password until they set it
+                  up again.
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    className="btn-ghost min-h-9 px-3 text-sm text-danger"
+                    onClick={() => {
+                      setPanel(null);
+                      void act(() => api.post(`/api/users/${u.id}/totp/reset`));
+                    }}
+                  >
+                    Reset 2FA for {u.username}
+                  </button>
+                  <button className="btn-ghost min-h-9 px-3 text-sm" onClick={() => setPanel(null)}>
+                    Cancel
+                  </button>
+                </div>
+              </div>
             )}
             {panel?.id === u.id && panel.kind === "delete" && (
               <DeletePanel

@@ -35,8 +35,9 @@ def init_engine(url: str | None = None) -> None:
 async def create_all() -> None:
     from . import models  # noqa: F401  (register tables)
 
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+    from .migrations import migrate
+
+    await migrate(engine, Base.metadata.create_all)  # create_all + schema upgrades + version stamp
 
 
 async def get_db() -> AsyncIterator[AsyncSession]:

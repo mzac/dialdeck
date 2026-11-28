@@ -58,6 +58,7 @@ class UserOut(BaseModel):
     last_login_at: datetime | None = None
     lines_total: int | None = None  # only set by GET /api/users
     lines_registered: int | None = None
+    totp_enabled: bool = False  # only set by GET /api/users
 
     model_config = {"from_attributes": True}
 
