@@ -1,3 +1,4 @@
+import { apiUrl } from "./lib/base";
 import { emitAuthLost } from "./lib/events";
 
 /** 401s on these are normal (wrong password, not signed in yet). */
@@ -15,7 +16,7 @@ export class ApiError extends Error {
 export type ReqOpts = { keepalive?: boolean };
 
 async function request<T>(method: string, path: string, body?: unknown, opts?: ReqOpts): Promise<T> {
-  const res = await fetch(path, {
+  const res = await fetch(apiUrl(path), {
     method,
     credentials: "same-origin",
     keepalive: opts?.keepalive,

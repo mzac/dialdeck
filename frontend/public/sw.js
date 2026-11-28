@@ -1,5 +1,9 @@
 // DialDeck service worker: call notifications (also when the app is closed) and an offline app shell.
 const CACHE = "dialdeck-shell-v1";
+// Everything is relative to the SW's scope, so the app works at "/" and under a BASE_PATH sub-path alike.
+const SCOPE = self.registration.scope; // absolute URL, always ends with "/"
+const ROOT = new URL(SCOPE).pathname; // "/" or "/dialdeck/"
+const rel = (p) => new URL(p, SCOPE).href;
 const TAG = "dialdeck-call";
 const OFFLINE_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DialDeck</title>
 <style>body{font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;padding:24px;text-align:center;background:#0f1115;color:#e6e8ee}p{max-width:22rem;line-height:1.5}</style></head>
@@ -9,7 +13,7 @@ self.addEventListener("install", (e) => {
   e.waitUntil(
     caches
       .open(CACHE)
-      .then((c) => c.add("/"))
+      .then((c) => c.add(ROOT))
       .catch(() => {}),
   );
   self.skipWaiting();
@@ -29,11 +33,12 @@ self.addEventListener("activate", (e) =>
 async function pruneAssets(html) {
   try {
     const cache = await caches.open(CACHE);
-    if (html === undefined) html = await (await cache.match("/"))?.text();
+    if (html === undefined) html = await (await cache.match(ROOT))?.text();
     if (!html) return;
     for (const req of await cache.keys()) {
       const p = new URL(req.url).pathname;
-      if (p.startsWith("/assets/") && !html.includes(p)) await cache.delete(req);
+      // index.html references bundles relatively ("./assets/x.js"), so compare the scope-relative path
+      if (p.startsWith(ROOT + "assets/") && !html.includes(p.slice(ROOT.length))) await cache.delete(req);
     }
   } catch {
     /* best effort */
@@ -46,7 +51,7 @@ self.addEventListener("fetch", (e) => {
   const req = e.request;
   if (req.method !== "GET") return;
   const url = new URL(req.url);
-  if (url.origin !== self.location.origin || url.pathname.startsWith("/api/") || url.pathname.startsWith("/ws-sip")) return;
+  if (url.origin !== self.location.origin || url.pathname.startsWith(ROOT + "api/") || url.pathname.startsWith(ROOT + "ws-sip")) return;
 
   if (req.mode === "navigate") {
     e.respondWith(
@@ -57,18 +62,18 @@ self.addEventListener("fetch", (e) => {
             const copy = res.clone();
             e.waitUntil(
               (async () => {
-                await (await caches.open(CACHE)).put("/", copy.clone());
+                await (await caches.open(CACHE)).put(ROOT, copy.clone());
                 await pruneAssets(await copy.text());
               })(),
             );
           }
           return res;
         } catch {
-          return (await caches.match("/")) || new Response(OFFLINE_HTML, { headers: { "Content-Type": "text/html; charset=utf-8" } });
+          return (await caches.match(ROOT)) || new Response(OFFLINE_HTML, { headers: { "Content-Type": "text/html; charset=utf-8" } });
         }
       })(),
     );
-  } else if (url.pathname.startsWith("/assets/")) {
+  } else if (url.pathname.startsWith(ROOT + "assets/")) {
     // stale-while-revalidate: serve the cached copy at once, refresh it in the background
     e.respondWith(
       (async () => {
@@ -110,14 +115,14 @@ self.addEventListener("push", (e) => {
         tag: TAG,
         renotify: true,
         requireInteraction: true,
-        icon: "/icon-192.png",
-        badge: "/icon-192.png",
+        icon: rel("icon-192.png"),
+        badge: rel("icon-192.png"),
         vibrate: [400, 200, 400, 200, 400],
         actions: [
           { action: "answer", title: "Answer" },
           { action: "decline", title: "Decline" },
         ],
-        data: { url: `/?call=${d.profile}`, profile: d.profile, uid: d.uid || "" },
+        data: { url: rel(`?call=${d.profile}`), profile: d.profile, uid: d.uid || "" },
       }),
     );
   } else if (d.type === "missed") {
@@ -131,9 +136,9 @@ self.addEventListener("push", (e) => {
         tag: TAG,
         renotify: false,
         requireInteraction: false,
-        icon: "/icon-192.png",
-        badge: "/icon-192.png",
-        data: { url: "/" },
+        icon: rel("icon-192.png"),
+        badge: rel("icon-192.png"),
+        data: { url: SCOPE },
       }),
     );
   } else if (d.type === "signin") {
@@ -144,9 +149,9 @@ self.addEventListener("push", (e) => {
         tag: "dialdeck-signin",
         renotify: true,
         requireInteraction: false,
-        icon: "/icon-192.png",
-        badge: "/icon-192.png",
-        data: { url: "/#settings" },
+        icon: rel("icon-192.png"),
+        badge: rel("icon-192.png"),
+        data: { url: rel("#settings") },
       }),
     );
   } else if (d.type === "call-ended") {
@@ -158,15 +163,15 @@ self.addEventListener("push", (e) => {
           tag: TAG,
           silent: true,
           requireInteraction: false,
-          icon: "/icon-192.png",
-          badge: "/icon-192.png",
+          icon: rel("icon-192.png"),
+          badge: rel("icon-192.png"),
         });
         await new Promise((r) => setTimeout(r, 4000));
         await closeCallNotifications();
       })(),
     );
   } else {
-    e.waitUntil(self.registration.showNotification("DialDeck", { body: "Notifications are working on this device.", icon: "/icon-192.png", tag: "dialdeck-test" }));
+    e.waitUntil(self.registration.showNotification("DialDeck", { body: "Notifications are working on this device.", icon: rel("icon-192.png"), tag: "dialdeck-test" }));
   }
 });
 
@@ -176,7 +181,7 @@ self.addEventListener("notificationclick", (e) => {
   if (e.action === "decline") {
     // Tell the server to hang up the caller that is waiting for this phone. The session cookie rides along.
     e.waitUntil(
-      fetch("/api/push/decline", {
+      fetch(rel("api/push/decline"), {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
@@ -186,7 +191,7 @@ self.addEventListener("notificationclick", (e) => {
     return;
   }
   const answer = e.action === "answer";
-  const url = data.url || "/";
+  const url = data.url || SCOPE;
   e.waitUntil(
     (async () => {
       const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });

@@ -2,6 +2,7 @@ import { LineColorPicker } from "../components/LineChip";
 import DialRulesEditor from "../components/DialRulesEditor";
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronLeft, Eye, EyeOff, Link2, Loader2, Plus, SlidersHorizontal, Star } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
+import { absUrl } from "../lib/base";
 import { api, type Codec, type Profile } from "../api";
 import { humanSipError, humanTransportError } from "../lib/sipErrors";
 import { findPreset, PRESETS } from "../lib/presets";
@@ -110,10 +111,10 @@ export default function Profiles() {
 function ClickToCall() {
   const [done, setDone] = useState("");
   const canRegister = typeof navigator.registerProtocolHandler === "function";
-  const link = `${window.location.origin}/?dial=NUMBER`;
+  const link = absUrl("/?dial=NUMBER");
   function register() {
     try {
-      navigator.registerProtocolHandler("tel", `${window.location.origin}/?dial=%s`);
+      navigator.registerProtocolHandler("tel", absUrl("/?dial=%s"));
       setDone("Requested. Your browser may ask you to allow it.");
     } catch (e) {
       setDone(`Your browser refused: ${(e as Error).message}`);

@@ -10,6 +10,7 @@ Apply classes: "live" (next read), "rtp_reload" (Asterisk reloads RTP config, ne
 import json
 import logging
 import os
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -96,6 +97,23 @@ def _oidc_issuer(v: str) -> str:
     return schemas.validate_http_url(v).rstrip("/")
 
 
+def _public_url(v: str) -> str:
+    """PUBLIC_URL: https://host[:port][/base], no query, fragment or credentials."""
+    from urllib.parse import urlparse
+
+    v = schemas.validate_http_url(v).rstrip("/")
+    if not v:
+        return ""
+    u = urlparse(v)
+    if u.query or u.fragment or u.params or u.username or u.password or "?" in v or "#" in v:
+        raise ValueError("must not contain a query, fragment or credentials")
+    if u.path and (
+        not re.fullmatch(r"(/[A-Za-z0-9._-]+)+", u.path) or ".." in u.path.split("/") or "." in u.path.split("/")
+    ):
+        raise ValueError("the path may only contain letters, digits, . _ - (e.g. /dialdeck)")
+    return v
+
+
 def _ringtone(v: str) -> str:
     """DEFAULT_RINGTONE: empty, or builtin:<id> with a known built-in id."""
     from .api.ringtones import builtin_ids
@@ -128,6 +146,11 @@ SPECS: dict[str, Spec] = {
            "The IP address browsers and your PBX use to reach this server's audio. Set it when calls connect but "
            "there is no sound, or when running behind NAT. Leave empty to detect automatically.",
            apply="asterisk_restart", validate=schemas.validate_external_ip, placeholder="203.0.113.10"),
+        _S("PUBLIC_URL", "str", "", "network", "Public URL",
+           "The address users type to reach DialDeck, including any sub-path (https://phone.example.com or "
+           "https://example.com/dialdeck). Used for passkeys, QR / bookmarklet links and webhook payloads. "
+           "Leave empty to derive links from each request.",
+           validate=_public_url, placeholder="https://phone.example.com/dialdeck"),
         _S("SIP_PORT", "int", 5060, "network", "SIP port (to the PBX)",
            "Local UDP/TCP port the phone server uses toward your PBX or provider. Restarts the phone server.",
            apply="asterisk_restart", validate=schemas.validate_port, min=1024, max=65535),
@@ -227,11 +250,28 @@ ENV_ONLY: list[tuple[str, str, bool]] = [
     ("FORWARDED_ALLOW_IPS", "Proxies whose X-Forwarded-* headers are believed.", False),
     ("ADMIN_USERNAME", "Bootstrap admin name (first start only).", False),
     ("ADMIN_PASSWORD", "Bootstrap admin password (first start only).", True),
+    ("BASE_PATH", "Serve the app under a sub-path such as /dialdeck (reverse proxy at https://host/dialdeck).", False),
     ("DIALDECK_SETTINGS_LOCKED", "true freezes this page (settings only from the environment).", False),
 ]
 
 _cache: dict[str, Any] = {}  # key -> decoded DB value (secrets decrypted)
 _pending: set[str] = set()
+
+
+def register(group: tuple[str, str], specs: dict[str, Spec]) -> None:
+    """Add a settings group (id, label) and its specs. Feature modules call this once at import/startup; a duplicate
+    key raises, so two features can never silently share a setting."""
+    dup = [k for k in specs if k in SPECS]
+    if dup:
+        raise ValueError(f"duplicate settings key(s): {', '.join(sorted(dup))}")
+    for k, s in specs.items():
+        if s.key != k:
+            raise ValueError(f"settings key mismatch: {k!r} vs {s.key!r}")
+        if s.group != group[0]:
+            raise ValueError(f"setting {k} belongs to group {s.group!r}, not {group[0]!r}")
+    if group[0] not in dict(GROUPS):
+        GROUPS.append(group)
+    SPECS.update(specs)
 
 
 # ---- reading -----------------------------------------------------------------------------------------------------

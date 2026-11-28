@@ -4,7 +4,7 @@ import re
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select, text
 
@@ -232,16 +232,80 @@ async def version():
 
 
 # ---- SPA ------------------------------------------------------------------------------
+_index_cache: dict[str, tuple[float, str]] = {}
+
+
+def index_html(base_path: str | None = None) -> str:
+    """index.html with <base href> injected, so the relative asset/API/manifest URLs resolve under BASE_PATH."""
+    base_path = base_path or config.BASE_PATH
+    f = config.STATIC_DIR / "index.html"
+    mtime = f.stat().st_mtime
+    key = f"{f}|{base_path}"
+    hit = _index_cache.get(key)
+    if hit and hit[0] == mtime:
+        return hit[1]
+    href = base_path.rstrip("/") + "/"
+    html = f.read_text(encoding="utf-8").replace("<head>", f'<head>\n    <base href="{href}" />', 1)
+    _index_cache[key] = (mtime, html)
+    return html
+
+
+def _index_response() -> HTMLResponse:
+    return HTMLResponse(index_html(), headers={"Cache-Control": "no-cache"})
+
+
+async def spa(path: str):
+    if path.startswith("api/"):
+        return JSONResponse({"detail": "Not found"}, status_code=404)
+    f = (config.STATIC_DIR / path).resolve()
+    if path and path != "index.html" and f.is_file() and config.STATIC_DIR.resolve() in f.parents:
+        # the service worker must never be cached, or updates never reach phones
+        headers = {"Cache-Control": "no-cache"} if path in ("sw.js", "manifest.webmanifest") else None
+        return FileResponse(f, headers=headers)
+    return _index_response()
+
+
 if (config.STATIC_DIR / "index.html").exists():
     app.mount("/assets", StaticFiles(directory=config.STATIC_DIR / "assets"), name="assets")
+    app.get("/{path:path}", include_in_schema=False)(spa)
 
-    @app.get("/{path:path}", include_in_schema=False)
-    async def spa(path: str):
-        if path.startswith("api/"):
-            return JSONResponse({"detail": "Not found"}, status_code=404)
-        f = (config.STATIC_DIR / path).resolve()
-        if path and f.is_file() and config.STATIC_DIR.resolve() in f.parents:
-            # the service worker must never be cached, or updates never reach phones
-            headers = {"Cache-Control": "no-cache"} if path in ("sw.js", "manifest.webmanifest") else None
-            return FileResponse(f, headers=headers)
-        return FileResponse(config.STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
+
+# ---- BASE_PATH ------------------------------------------------------------------------------
+def build_root(inner: FastAPI, base_path: str):
+    """Serve `inner` under `base_path` (HTTP and WebSocket). "/" returns it unchanged. Outside the prefix only
+    /health and /ready (container health checks) answer, and `/` redirects to the app."""
+    if base_path == "/":
+        return inner
+    from starlette.applications import Starlette
+    from starlette.responses import RedirectResponse
+    from starlette.routing import Mount, Route
+
+    @asynccontextmanager
+    async def root_lifespan(_app):
+        async with lifespan(inner):
+            yield
+
+    async def to_app(_request):
+        return RedirectResponse(base_path + "/", status_code=307)
+
+    return Starlette(
+        routes=[
+            Route("/", to_app),
+            Route("/health", health_route),
+            Route("/ready", ready_route),
+            Mount(base_path, app=inner),
+        ],
+        lifespan=root_lifespan,
+    )
+
+
+async def health_route(_request):
+    return JSONResponse(await health())
+
+
+async def ready_route(_request):
+    return await ready()
+
+
+inner_app = app
+app = build_root(inner_app, config.BASE_PATH)

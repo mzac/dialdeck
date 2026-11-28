@@ -1,3 +1,4 @@
+import { apiUrl } from "./base";
 // Notifications: web push (wakes a phone when DialDeck is closed) and local ones (tab in background).
 import { api } from "../api";
 
@@ -20,7 +21,7 @@ export let serviceWorkerError = "";
 export async function registerServiceWorker(): Promise<ServiceWorkerRegistration | null> {
   if (!("serviceWorker" in navigator) || !window.isSecureContext) return null;
   try {
-    const reg = await navigator.serviceWorker.register("/sw.js");
+    const reg = await navigator.serviceWorker.register(apiUrl("/sw.js"), { scope: apiUrl("/") });
     serviceWorkerError = "";
     return reg;
   } catch (e) {
@@ -87,8 +88,8 @@ export async function disablePush() {
 export async function showCallNotification(title: string, body: string) {
   if (!("Notification" in window) || Notification.permission !== "granted") return;
   const reg = await registration();
-  if (reg) await reg.showNotification(title, { body, tag: "dialdeck-call", requireInteraction: true, icon: "/icon-192.png", data: { url: "/" } });
-  else new Notification(title, { body, tag: "dialdeck-call", icon: "/icon-192.png" });
+  if (reg) await reg.showNotification(title, { body, tag: "dialdeck-call", requireInteraction: true, icon: apiUrl("/icon-192.png"), data: { url: apiUrl("/") } });
+  else new Notification(title, { body, tag: "dialdeck-call", icon: apiUrl("/icon-192.png") });
 }
 
 export async function closeCallNotifications() {

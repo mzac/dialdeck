@@ -2,6 +2,7 @@
 
 import logging
 import os
+import re
 import secrets
 from pathlib import Path
 
@@ -23,6 +24,25 @@ def _int(name: str, default: int) -> int:
 VERSION = os.getenv("DIALDECK_VERSION", "dev")
 DATA_DIR = Path(os.getenv("DATA_DIR", "/data"))
 STATIC_DIR = Path(os.getenv("STATIC_DIR", Path(__file__).resolve().parent.parent / "static"))
+
+
+def _base_path() -> str:
+    """BASE_PATH: serve the whole app under a sub-path (reverse proxy at https://host/dialdeck). "/" = the root."""
+    v = os.getenv("BASE_PATH", "").strip().rstrip("/")
+    if not v:
+        return "/"
+    if not re.fullmatch(r"(/[A-Za-z0-9._-]+)+", v) or any(seg in (".", "..") for seg in v.split("/")):
+        raise SystemExit(f"BASE_PATH={v!r} is not valid: use a path like /dialdeck (letters, digits, . _ - only)")
+    return v
+
+
+BASE_PATH = _base_path()
+
+
+def under_base(path: str = "/") -> str:
+    """Prefix an absolute app path ("/api/x", "/?a=1") with BASE_PATH ("/" leaves it unchanged)."""
+    return path if BASE_PATH == "/" else BASE_PATH + path
+
 
 ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "admin").strip().lower() or "admin"
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")  # empty → "admin", shown on login page until changed

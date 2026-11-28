@@ -28,7 +28,12 @@ async def app(tmp_path):
 
 
 async def _client(app) -> AsyncClient:
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    from backend import config
+
+    # BASE_PATH=/dd pytest: the whole suite runs through the sub-path mount (CI variant)
+    return AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test" + ("" if config.BASE_PATH == "/" else config.BASE_PATH)
+    )
 
 
 @pytest.fixture

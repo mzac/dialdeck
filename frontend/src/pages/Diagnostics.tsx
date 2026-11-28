@@ -5,6 +5,7 @@ import RingCheck, { takeRingCheckRequest } from "../components/RingCheck";
 import { IOS_FACTS, IOS_TIPS, installSteps, isIOS } from "../lib/platform";
 import { phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
+import { apiUrl } from "../lib/base";
 
 /** Built-in loopback extension (render.ECHO_TEST_EXTEN): answered and echoed by DialDeck itself, never sent to the PBX. */
 const ECHO_TEST_EXTEN = "*7979";
@@ -277,7 +278,7 @@ function NetworkTest() {
     let healthMs: number | null = null;
     try {
       const h0 = performance.now();
-      const r = await fetch("/health", { cache: "no-store" });
+      const r = await fetch(apiUrl("/health"), { cache: "no-store" });
       if (r.ok) healthMs = Math.round(performance.now() - h0);
     } catch {
       /* leave null */

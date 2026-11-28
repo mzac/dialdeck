@@ -2,6 +2,7 @@ import { ChevronLeft, Download, Pause, Play } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { useApp } from "../store";
+import { apiUrl } from "../lib/base";
 
 type Line = { id: number; ts: number; source: "asterisk" | "app"; level: string; text: string };
 type Verbose = { active: boolean; remaining_seconds: number; sip: boolean };
@@ -133,7 +134,7 @@ export default function Logs() {
       if (typeof EventSource === "undefined") return startPolling();
       const p = new URLSearchParams(params);
       p.set("after_id", String(lastId.current));
-      es = new EventSource(`/api/admin/logs/stream?${p}`);
+      es = new EventSource(apiUrl(`/api/admin/logs/stream?${p}`));
       es.onopen = () => {
         fails = 0;
         setMode("live");
@@ -244,7 +245,7 @@ export default function Logs() {
         <label className="flex items-center gap-2">
           <input type="checkbox" checked={wrap} onChange={(e) => setWrap(e.target.checked)} /> Wrap lines
         </label>
-        <a className="btn-ghost ml-auto px-3" href="/api/admin/logs/download" download>
+        <a className="btn-ghost ml-auto px-3" href={apiUrl("/api/admin/logs/download")} download>
           <Download size={16} /> Download
         </a>
       </div>

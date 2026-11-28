@@ -131,7 +131,7 @@ async def webrtc_session(profile_id: int, user: User = Depends(current_user), db
         ice.append({"urls": config.TURN_URL, "username": config.TURN_USERNAME, "credential": config.TURN_PASSWORD})
     names = endpoint_names(p.id)
     return {
-        "ws_path": "/ws-sip",
+        "ws_path": config.under_base("/ws-sip"),
         "username": names["web"],
         "password": web_password(p.id),
         "domain": BROWSER_DOMAIN,

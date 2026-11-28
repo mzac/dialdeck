@@ -11,11 +11,11 @@ function dot(color: string) {
 
 export function applyTabState(s: TabState) {
   const link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
-  if (link && original === null) original = link.getAttribute("href") || "/icon.svg";
+  if (link && original === null) original = link.getAttribute("href") || "icon.svg";
   let title = "DialDeck";
   if (s.kind === "ringing") title = `● Ringing: ${s.name || "Unknown"}`;
   else if (s.kind === "incall") title = `● In call: ${s.name || "Unknown"}`;
   else if (s.kind === "missed") title = `(${s.missed}) DialDeck`;
   document.title = title;
-  if (link) link.setAttribute("href", s.kind === "idle" ? (original ?? "/icon.svg") : dot(COLORS[s.kind]));
+  if (link) link.setAttribute("href", s.kind === "idle" ? (original ?? "icon.svg") : dot(COLORS[s.kind]));
 }

@@ -2,6 +2,7 @@
 // a client parser and keeps one set of limits; this file wraps the endpoints and the Android Contact Picker.
 import { emitAuthLost } from "./events";
 import type { NumberLabel } from "./contactsStore";
+import { apiUrl } from "./base";
 
 export type ImportNumber = { label: NumberLabel | string; number: string };
 export type ImportRow = { name: string; company: string; notes: string; numbers: ImportNumber[]; duplicate?: boolean };
@@ -35,14 +36,14 @@ export async function parseContactsFile(file: Blob, map?: Partial<Record<"name" 
   if (map?.name != null) q.set("name_col", String(map.name));
   if (map?.number != null) q.set("number_col", String(map.number));
   if (map?.label != null) q.set("label_col", String(map.label));
-  const res = await fetch(`/api/contacts/parse?${q}`, { method: "POST", credentials: "same-origin", body: file });
+  const res = await fetch(apiUrl(`/api/contacts/parse?${q}`), { method: "POST", credentials: "same-origin", body: file });
   if (!res.ok) return fail(res);
   return res.json();
 }
 
 /** Same duplicate check for rows that were not parsed server-side (Contact Picker). */
 export async function previewRows(rows: ImportRow[]): Promise<ImportRow[]> {
-  const res = await fetch("/api/contacts/import", {
+  const res = await fetch(apiUrl("/api/contacts/import"), {
     method: "POST",
     credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
@@ -56,7 +57,7 @@ export async function previewRows(rows: ImportRow[]): Promise<ImportRow[]> {
 export async function importRows(rows: ImportRow[]): Promise<number> {
   let created = 0;
   for (let i = 0; i < rows.length; i += IMPORT_BATCH) {
-    const res = await fetch("/api/contacts/import", {
+    const res = await fetch(apiUrl("/api/contacts/import"), {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
@@ -70,7 +71,7 @@ export async function importRows(rows: ImportRow[]): Promise<number> {
 
 /** Download an export (the endpoint sets Content-Disposition; fetching first lets us surface errors). */
 export async function downloadExport(kind: "vcf" | "csv"): Promise<void> {
-  const res = await fetch(`/api/contacts/export.${kind}`, { credentials: "same-origin" });
+  const res = await fetch(apiUrl(`/api/contacts/export.${kind}`), { credentials: "same-origin" });
   if (!res.ok) return fail(res);
   const url = URL.createObjectURL(await res.blob());
   const a = document.createElement("a");

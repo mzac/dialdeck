@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import totp
+from .. import config, totp
 from ..auth import hash_password, issue_session as core_issue_session, throttle, totp_throttle
 from ..crypto import decrypt
 from ..database import get_db
@@ -61,7 +61,7 @@ def _out(row: ProvisionToken, username: str, token: str | None = None) -> dict:
     }
     if token:
         out["token"] = token
-        out["path"] = f"/#/provision/{token}"
+        out["path"] = config.under_base(f"/#/provision/{token}")
     return out
 
 

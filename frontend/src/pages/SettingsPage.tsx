@@ -16,6 +16,7 @@ import ChangePassword from "./ChangePassword";
 import Devices from "./Devices";
 import PolicyNotice from "../components/PolicyNotice";
 import { SignInAnotherDevice } from "./Provision";
+import { apiUrl } from "../lib/base";
 
 const Screening = lazy(() => import("./Screening"));
 
@@ -156,7 +157,7 @@ function AccountSecurity() {
           </div>
         )}
         {oidc && (
-          <a href="/api/auth/oidc/connect" className="btn-ghost block w-full text-center">
+          <a href={apiUrl("/api/auth/oidc/connect")} className="btn-ghost block w-full text-center">
             Connect single sign-on ({oidc.label})
           </a>
         )}
@@ -185,7 +186,7 @@ function Backup() {
     if (f.passphrase !== f.confirm) return setMsg({ ok: false, text: "The passphrases don't match." });
     setBusy(true);
     try {
-      const res = await fetch("/api/admin/backup", {
+      const res = await fetch(apiUrl("/api/admin/backup"), {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },

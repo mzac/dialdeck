@@ -42,7 +42,7 @@ export default function App() {
       // Answering only ever comes from the service worker (the notification's Answer button), never from the URL.
       if (intent && answer) phone.autoAnswerNext(intent.profile);
       useApp.getState().setPage("phone");
-      history.replaceState(null, "", "/#phone");
+      history.replaceState(null, "", "#phone");
     };
     if (location.search.includes("call=")) openFrom(location.href);
     // Click-to-call: /?dial=NUMBER (also tel:/sip: protocol handler)

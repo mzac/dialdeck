@@ -128,7 +128,7 @@ async def logout(request: Request, response: Response, db: AsyncSession = Depend
         await db.execute(update(UserSession).where(UserSession.id == sid).values(revoked=True))
         await db.commit()
         forget_session(sid)
-    response.delete_cookie(COOKIE_NAME, path="/")
+    response.delete_cookie(COOKIE_NAME, path=config.BASE_PATH)
     return {"ok": True}
 
 
@@ -305,8 +305,8 @@ def _oidc_redirect_uri(request: Request) -> str:
 
 
 def _oidc_fail(message: str) -> RedirectResponse:
-    resp = RedirectResponse("/?" + urllib.parse.urlencode({"sso_error": message}), status_code=303)
-    resp.delete_cookie(OIDC_COOKIE, path="/api/auth/oidc")
+    resp = RedirectResponse(config.under_base("/?") + urllib.parse.urlencode({"sso_error": message}), status_code=303)
+    resp.delete_cookie(OIDC_COOKIE, path=config.under_base("/api/auth/oidc"))
     return resp
 
 
@@ -337,7 +337,7 @@ async def _oidc_redirect(request: Request, connect_user: int | None):
         httponly=True,
         secure=cookie_secure(request),
         samesite="lax",
-        path="/api/auth/oidc",
+        path=config.under_base("/api/auth/oidc"),
     )
     return resp
 
@@ -403,8 +403,8 @@ async def oidc_callback(
             except IntegrityError:
                 await db.rollback()
                 return _oidc_fail("That identity is already connected")
-        resp = RedirectResponse("/?sso_connected=1", status_code=303)
-        resp.delete_cookie(OIDC_COOKIE, path="/api/auth/oidc")
+        resp = RedirectResponse(config.under_base("/?sso_connected=1"), status_code=303)
+        resp.delete_cookie(OIDC_COOKIE, path=config.under_base("/api/auth/oidc"))
         return resp
 
     user = await db.get(User, link.user_id) if link else None
@@ -459,7 +459,7 @@ async def oidc_callback(
     except IntegrityError:
         await db.rollback()
         return _oidc_fail("Sign-in conflicted with another request. Please try again")
-    resp = RedirectResponse("/", status_code=303)
+    resp = RedirectResponse(config.under_base("/"), status_code=303)
     await issue_session(db, request, resp, user, hours=config.OIDC_SESSION_HOURS)
-    resp.delete_cookie(OIDC_COOKIE, path="/api/auth/oidc")
+    resp.delete_cookie(OIDC_COOKIE, path=config.under_base("/api/auth/oidc"))
     return resp
