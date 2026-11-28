@@ -10,8 +10,27 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/mzac/dialdeck/actions/workflows/ci.yml"><img src="https://github.com/mzac/dialdeck/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="#quick-start"><img src="https://img.shields.io/badge/self--hosted-yes-2ea44f?logo=homeassistantcommunitystore&logoColor=white" alt="Self-hosted"></a>
+  <a href="docs/security.md"><img src="https://img.shields.io/badge/privacy-no%20cloud%20%C2%B7%20no%20telemetry-2ea44f?logo=letsencrypt&logoColor=white" alt="Privacy: no cloud, no telemetry"></a>
+  <a href="#why"><img src="https://img.shields.io/badge/works%20with-any%20SIP%20PBX-0ea5e9?logo=asterisk&logoColor=white" alt="Works with any SIP PBX"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license"></a>
+  <br>
+  <a href="#quick-start"><img src="https://img.shields.io/badge/docker-one%20container-2496ED?logo=docker&logoColor=white" alt="Docker: one container"></a>
+  <a href="deploy/helm/dialdeck"><img src="https://img.shields.io/badge/helm-chart-0F1689?logo=helm&logoColor=white" alt="Helm chart"></a>
+  <a href="docs/deployment.md#kubernetes"><img src="https://img.shields.io/badge/kubernetes-Talos%20%C2%B7%20AKS%20%C2%B7%20EKS%20%C2%B7%20GKE%20%C2%B7%20k3s-326CE5?logo=kubernetes&logoColor=white" alt="Kubernetes"></a>
+  <img src="https://img.shields.io/badge/arch-amd64%20%7C%20arm64-lightgrey" alt="amd64 and arm64">
+  <br>
+  <img src="https://img.shields.io/badge/WebRTC-%E2%86%94%20SIP%20gateway-333?logo=webrtc&logoColor=white" alt="WebRTC to SIP gateway">
+  <img src="https://img.shields.io/badge/Asterisk-22%20LTS-F68F1E?logo=asterisk&logoColor=white" alt="Asterisk 22 LTS">
+  <img src="https://img.shields.io/badge/PWA-iPhone%20%C2%B7%20Android%20%C2%B7%20desktop-5A0FC8?logo=pwa&logoColor=white" alt="PWA">
+  <img src="https://img.shields.io/badge/video-VP8%20%C2%B7%20H.264-555" alt="Video calls">
+  <a href="https://github.com/mzac/dialdeck/actions/workflows/ci.yml"><img src="https://github.com/mzac/dialdeck/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+</p>
+
+<p align="center">
+  <b>Self-hosted · private · up in minutes.</b> Run one container, point it at the PBX or SIP provider you already
+  have, and every phone, tablet and laptop in the house gets a real phone app in the browser. No cloud account, no
+  telemetry, no app store: your calls, contacts and history stay on your server.
 </p>
 
 <table align="center">
@@ -26,6 +45,13 @@
 > **Status: proof of concept.** Calls work end to end (see [What's tested](#whats-tested)), but expect rough edges.
 
 ## Why
+
+**Self-hosted and private by design**
+
+- **Runs on your hardware:** a Raspberry Pi, a NAS, a homelab box or a Kubernetes cluster. One container, or `helm install`.
+- **Nothing phones home:** no cloud service, account, analytics or telemetry. Push notifications go through your browser's standard Web Push service, encrypted end to end with your server's own keys.
+- **Your data stays with you:** users, contacts, call history and ringtones live in a SQLite file on your volume. SIP passwords are encrypted at rest and never sent to browsers.
+- **Connects to what you already run:** FreePBX, Asterisk, 3CX, FRITZ!Box, Grandstream/Yeastar, or a SIP provider like voip.ms. Any account you'd put in a desk phone works.
 
 Browser SIP phones normally need a PBX that speaks WebRTC, and they put your SIP password in the browser. DialDeck
 sits in the middle instead:
