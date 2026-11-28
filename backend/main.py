@@ -14,6 +14,7 @@ from . import (
     database,
     models_contacts,
     models_ops,
+    models_policy,
     models_prefs,
     models_settings,
     sso,
@@ -26,6 +27,7 @@ from .api import (
     favorites,
     history,
     phone,
+    policy,
     prefs,
     profiles,
     push,
@@ -134,6 +136,7 @@ app.include_router(voicemail.router)
 app.include_router(system.router)
 app.include_router(settings.router)
 app.include_router(settings.client_router)
+app.include_router(policy.router)
 app.include_router(prefs.router)
 app.include_router(ringtones.router)
 

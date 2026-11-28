@@ -283,3 +283,45 @@ def validate_label(v: str, *, max_len: int = 64) -> str:
     if len(v) > max_len or any(ord(c) < 32 or ord(c) == 127 for c in v):
         raise ValueError(f"at most {max_len} characters, no control characters")
     return v
+
+
+POLICY_ENTRY_RE = re.compile(r"^[0-9+*#xX]{1,20}$")  # digits, + * #, and x = any digit
+EMERGENCY_RE = re.compile(r"^[0-9]{2,6}$")
+
+
+def _entries(v: list[str], pat: re.Pattern[str], what: str) -> list[str]:
+    out: list[str] = []
+    for item in v:
+        item = item.strip().lower()
+        if not pat.match(item):
+            raise ValueError(f"{what}: '{item[:24]}' is not valid (digits, + * # and x for any digit; up to 20)")
+        if item not in out:
+            out.append(item)
+    return out
+
+
+class PolicyIn(BaseModel):
+    """Admin-set outbound policy for one user. Every entry is validated here and again in render.validate_policy."""
+
+    mode: Literal["open", "allowlist", "blocklist"] = "open"
+    allow_numbers: list[str] = Field(default_factory=list, max_length=100)
+    blocked_prefixes: list[str] = Field(default_factory=list, max_length=100)
+    emergency_numbers: list[str] = Field(default_factory=lambda: ["911", "112", "999", "000"], max_length=10)
+
+    @field_validator("allow_numbers")
+    @classmethod
+    def _allow(cls, v: list[str]) -> list[str]:
+        return _entries(v, POLICY_ENTRY_RE, "Allowed numbers")
+
+    @field_validator("blocked_prefixes")
+    @classmethod
+    def _blocked(cls, v: list[str]) -> list[str]:
+        return _entries(v, POLICY_ENTRY_RE, "Blocked prefixes")
+
+    @field_validator("emergency_numbers")
+    @classmethod
+    def _emerg(cls, v: list[str]) -> list[str]:
+        out = _entries(v, EMERGENCY_RE, "Emergency numbers")
+        if not out:
+            raise ValueError("Keep at least one emergency number")
+        return out
