@@ -26,3 +26,12 @@ Work involved:
 The current list of planned UX, ops and platform improvements is tracked in the project issues and the
 "round 2" plan: back button/URLs (done), push notification hygiene, built-in echo test, setup checks,
 schema migrations, provider presets, dialing rules, accessibility, translations, and more.
+
+## Trunk mode (considered, not planned yet)
+
+Idea: one SIP trunk to a provider or PBX, with DialDeck users as local extensions (DID → user routing, internal
+user-to-user calls, per-user outbound caller ID). It would remove per-user SIP accounts for people who only have a
+provider account and no PBX. But it turns DialDeck into a small PBX (numbering plan, DID routing, and the follow-on
+expectations of voicemail, ring groups and hunt lists) and duplicates an existing PBX where there is one. Shared
+lines and account templates (round 4) cover much of the same need. Revisit after round 4 as a deliberately limited
+mode: one trunk, one DID per user, internal calls, no voicemail or queues.
