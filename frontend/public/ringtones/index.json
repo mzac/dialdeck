@@ -1,0 +1,74 @@
+[
+  {
+    "id": "classic",
+    "label": "Classic",
+    "file": "/ringtones/classic.mp3",
+    "seconds": 3.0
+  },
+  {
+    "id": "retro-bell",
+    "label": "Retro bell",
+    "file": "/ringtones/retro-bell.mp3",
+    "seconds": 4.0
+  },
+  {
+    "id": "office",
+    "label": "Office",
+    "file": "/ringtones/office.mp3",
+    "seconds": 2.6
+  },
+  {
+    "id": "marimba",
+    "label": "Marimba",
+    "file": "/ringtones/marimba.mp3",
+    "seconds": 2.4
+  },
+  {
+    "id": "chime",
+    "label": "Chime",
+    "file": "/ringtones/chime.mp3",
+    "seconds": 3.2
+  },
+  {
+    "id": "digital",
+    "label": "Digital",
+    "file": "/ringtones/digital.mp3",
+    "seconds": 1.6
+  },
+  {
+    "id": "pulse",
+    "label": "Pulse",
+    "file": "/ringtones/pulse.mp3",
+    "seconds": 2.8
+  },
+  {
+    "id": "sunrise",
+    "label": "Sunrise",
+    "file": "/ringtones/sunrise.mp3",
+    "seconds": 4.0
+  },
+  {
+    "id": "ripple",
+    "label": "Ripple",
+    "file": "/ringtones/ripple.mp3",
+    "seconds": 2.4
+  },
+  {
+    "id": "nocturne",
+    "label": "Nocturne",
+    "file": "/ringtones/nocturne.mp3",
+    "seconds": 4.0
+  },
+  {
+    "id": "lullaby",
+    "label": "Music box",
+    "file": "/ringtones/lullaby.mp3",
+    "seconds": 3.6
+  },
+  {
+    "id": "urgent",
+    "label": "Urgent",
+    "file": "/ringtones/urgent.mp3",
+    "seconds": 1.2
+  }
+]
