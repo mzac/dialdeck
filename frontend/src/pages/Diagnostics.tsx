@@ -13,7 +13,7 @@ type Stats = Awaited<ReturnType<typeof phone.stats>>;
 
 /** Opened by dialling *3001#12345#*. Everything you'd want when a call has no audio. */
 export default function Diagnostics() {
-  const { setPage, status, activeProfileId, profiles, loadStatus } = useApp();
+  const { user, setPage, status, activeProfileId, profiles, loadStatus } = useApp();
   const { reg, regError, call, log } = usePhone();
   const [stats, setStats] = useState<Stats>(null);
   const [version, setVersion] = useState("");
@@ -52,6 +52,12 @@ export default function Diagnostics() {
         </button>
         <h1 className="text-xl font-semibold">Diagnostics</h1>
       </div>
+
+      {user?.role === "admin" && (
+        <button className="btn-ghost w-full" onClick={() => setPage("logs")}>
+          Logs (admin)
+        </button>
+      )}
 
       {ringFor === null ? (
         <button className="btn-ghost w-full" onClick={() => setRingFor("")}>

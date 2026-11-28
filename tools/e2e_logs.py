@@ -5,7 +5,7 @@ Integrator: call from e2e.py's main() once both phones are registered:
     import e2e_logs
     e2e_logs.checks(browser, alice, bob, sys.modules[__name__])
 
-alice opens More > Logs and sees lines, places an echo call (*7979) and sees new Asterisk lines appear live;
+alice opens Settings > Logs and sees lines, places an echo call (*7979) and sees new Asterisk lines appear live;
 bob (non-admin) gets 403 on the log API and the Logs row is not offered to him.
 """
 
@@ -55,9 +55,9 @@ def checks(browser, alice, bob, h) -> None:
     # raise verbosity so call steps are logged, then call the echo test from a separate page
     status, vb = h.api(alice, "POST", "/api/admin/logs/verbose", {"minutes": 1})
     check("admin starts verbose mode", status == 200 and vb and vb.get("active"), f"status={status} {vb}")
-    caller = alice.context.new_page()
+    caller = bob  # a second tab of alice would be refused (one tab per user); bob's call also logs Asterisk lines
     try:
-        caller.goto(alice.url.split("#")[0])
+        caller.get_by_role("button", name="Phone", exact=True).click()
         h.wait_ready(caller, 30)
         caller.get_by_label("Number").fill("*7979")
         caller.get_by_role("button", name="Call", exact=True).click()
@@ -73,7 +73,7 @@ def checks(browser, alice, bob, h) -> None:
         except Exception:  # noqa: BLE001
             pass
     finally:
-        caller.close()
+        pass
     status, vb = h.api(alice, "DELETE", "/api/admin/logs/verbose")
     check("admin stops verbose mode", status == 200 and vb and not vb.get("active"), f"status={status} {vb}")
 

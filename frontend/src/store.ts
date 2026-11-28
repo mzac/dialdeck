@@ -4,12 +4,18 @@ import { useContacts } from "./lib/contactsStore";
 import { onAuthLost } from "./lib/events";
 import { api, type Favorite, type Profile, type Status, type User } from "./api";
 
-export type Page = "phone" | "recents" | "contacts" | "profiles" | "more" | "users" | "status" | "diag" | "settings" | "logs";
-const PAGES: Page[] = ["phone", "recents", "contacts", "profiles", "more", "users", "status", "diag", "settings", "logs"];
+export type Page = "phone" | "recents" | "contacts" | "profiles" | "settings" | "users" | "status" | "diag" | "adminsettings" | "logs";
+const PAGES: Page[] = ["phone", "recents", "contacts", "profiles", "settings", "users", "status", "diag", "adminsettings", "logs"];
 
 /** The page in the URL hash (#recents …), so reloads and the back button keep your place. */
 export function pageFromHash(): Page {
-  const h = location.hash.replace(/^#\/?/, "") as Page;
+  const raw = location.hash.replace(/^#\/?/, "");
+  if (raw === "more") {
+    // The Settings tab used to be called More: keep old bookmarks and shortcuts working.
+    history.replaceState(null, "", "#settings");
+    return "settings";
+  }
+  const h = raw as Page;
   return PAGES.includes(h) ? h : "phone";
 }
 

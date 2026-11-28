@@ -1,3 +1,4 @@
+import { LineDot } from "../lib/lineColor";
 import { CheckCheck, ChevronDown, ChevronUp, Copy, MoreVertical, Pencil, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Plus, ShieldOff, Trash2, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Favorite } from "../api";
@@ -345,7 +346,13 @@ function RecentList() {
                         </div>
                         <div className="truncate text-xs text-muted">
                           <span className={st.bad ? "text-danger" : ""}>{st.text}</span>
-                          {showAccount && <> · {r.profile_label}</>}
+                          {showAccount && (
+                            <>
+                              {" · "}
+                              <LineDot id={r.profile_id} className="mr-1 align-middle" />
+                              {r.profile_label}
+                            </>
+                          )}
                         </div>
                       </div>
                       <span className="shrink-0 text-sm text-muted">{when(r.started_at)}</span>

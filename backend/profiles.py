@@ -11,7 +11,7 @@ from . import config, crypto
 from .asterisk.manager import asterisk
 from .asterisk.render import ProfileConf, endpoint_names
 from .models import ProfileSettings, SipProfile, User
-from .schemas import ProfileOut
+from .schemas import PROFILE_COLORS, ProfileOut
 
 log = logging.getLogger("dialdeck")
 
@@ -54,8 +54,9 @@ async def registration(p: SipProfile) -> dict:
     return {"upstream": state, "detail": "" if st["asterisk"] == "up" else f"asterisk {st['asterisk']}"}
 
 
-def to_out(p: SipProfile) -> ProfileOut:
+def to_out(p: SipProfile, color: str = "") -> ProfileOut:
     return ProfileOut(
+        color=color,
         id=p.id,
         owner_id=p.owner_id,
         label=p.label,
@@ -141,3 +142,32 @@ async def sync_asterisk(db: AsyncSession) -> str:
 async def video_enabled(db: AsyncSession, profile: SipProfile) -> bool:
     row = await db.get(ProfileSettings, profile.id)
     return bool(row and row.owner_id == profile.owner_id and row.video_enabled)
+
+
+async def colors_for(db: AsyncSession, owner_id: int) -> dict[int, str]:
+    """Line colour per profile id of one owner: the stored choice, else the first palette colour nobody uses yet."""
+    ids = list(await db.scalars(select(SipProfile.id).where(SipProfile.owner_id == owner_id).order_by(SipProfile.id)))
+    stored = {
+        r.profile_id: r.color
+        for r in await db.scalars(select(ProfileSettings).where(ProfileSettings.owner_id == owner_id))
+        if r.color in PROFILE_COLORS
+    }
+    out = {i: stored[i] for i in ids if i in stored}
+    used = list(out.values())
+    for i in ids:
+        if i in out:
+            continue
+        free = [c for c in PROFILE_COLORS if c not in used]
+        out[i] = free[0] if free else PROFILE_COLORS[len(used) % len(PROFILE_COLORS)]
+        used.append(out[i])
+    return out
+
+
+async def outs(db: AsyncSession, rows) -> list[ProfileOut]:
+    cache: dict[int, dict[int, str]] = {}
+    res = []
+    for p in rows:
+        if p.owner_id not in cache:
+            cache[p.owner_id] = await colors_for(db, p.owner_id)
+        res.append(to_out(p, cache[p.owner_id].get(p.id, "")))
+    return res

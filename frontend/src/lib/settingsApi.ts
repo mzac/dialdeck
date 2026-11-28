@@ -91,5 +91,5 @@ export function openSettings(group?: string) {
     /* private mode */
   }
   // "settings" must be in the Page union / PAGES list in store.ts (integration hook)
-  useApp.getState().setPage("settings" as Page);
+  useApp.getState().setPage("adminsettings" as Page);
 }

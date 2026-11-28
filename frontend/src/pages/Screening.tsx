@@ -19,7 +19,7 @@ const localZone = () => {
   }
 };
 
-/** Call screening, enforced by the server for every device. Rendered inside More. */
+/** Call screening, enforced by the server for every device. Rendered inside Settings. */
 export default function Screening() {
   const [blocked, setBlocked] = useState<BlockedNumber[]>([]);
   const [prefs, setPrefs] = useState<ScreeningPrefs | null>(null);

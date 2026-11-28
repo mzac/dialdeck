@@ -18,7 +18,7 @@ import { useUpdateAvailable } from "./lib/version";
 
 // Rarely-visited pages load on demand; Phone, Recents and Layout stay in the main bundle.
 const Contacts = lazy(() => import("./pages/Contacts"));
-const More = lazy(() => import("./pages/More"));
+const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 const Profiles = lazy(() => import("./pages/Profiles"));
 const Diagnostics = lazy(() => import("./pages/Diagnostics"));
 const StatusPage = lazy(() => import("./pages/Status"));
@@ -153,9 +153,9 @@ export default function App() {
       {page === "recents" && <Recents />}
       {page === "contacts" && <Contacts />}
       {page === "profiles" && <Profiles />}
-      {page === "more" && <More />}
+      {page === "settings" && <SettingsPage />}
       {page === "users" && (user.role === "admin" ? <Users /> : <PhonePage />)}
-      {page === "settings" && (user.role === "admin" ? <AdminSettings /> : <PhonePage />)}
+      {page === "adminsettings" && (user.role === "admin" ? <AdminSettings /> : <PhonePage />)}
       {page === "logs" && (user.role === "admin" ? <Logs /> : <PhonePage />)}
       {page === "status" && <StatusPage />}
       {page === "diag" && <Diagnostics />}

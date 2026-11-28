@@ -357,7 +357,7 @@ export default function AdminSettings() {
   return (
     <div className="mx-auto max-w-2xl space-y-4 p-4 pb-28" aria-label="Server settings" role="region">
       <div className="flex items-center gap-2">
-        <button onClick={() => setPage("more")} className="-ml-2 p-2 text-muted" aria-label="Back">
+        <button onClick={() => setPage("settings")} className="-ml-2 p-2 text-muted" aria-label="Back">
           <ChevronLeft />
         </button>
         <h1 className="text-xl font-semibold">Server settings</h1>

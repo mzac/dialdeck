@@ -7,9 +7,12 @@ decrypted SIP passwords, so it is regenerated on every start and never persisted
 import asyncio
 import logging
 import os
+import pty
+import re
 import secrets
 import shutil
 import socket
+import subprocess
 import time
 from urllib.parse import unquote
 from pathlib import Path
@@ -20,6 +23,9 @@ from . import ami
 from .render import MAILBOX_CONTEXT, ProfileConf, Runtime, Screening, render_base, render_profiles, validate_rules
 
 log = logging.getLogger("dialdeck.asterisk")
+
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+_VERBOSE_LINE = re.compile(r"^\s*(==|--)\s")  # call steps ("  -- Executing ..."); the rest repeats what stdout has
 
 
 def _local_ips() -> tuple[str, ...]:
@@ -85,6 +91,9 @@ class AsteriskManager:
         self._consumer_task: asyncio.Task | None = None
         self._events_task: asyncio.Task | None = None
         self._verbose_task: asyncio.Task | None = None
+        self._console: subprocess.Popen | None = None
+        self._console_fd = -1
+        self._console_buf = b""
         self._verbose_until = 0.0  # time.monotonic() deadline of the admin's temporary verbose mode (0 = off)
         self._verbose_sip = False
 
@@ -285,6 +294,7 @@ class AsteriskManager:
                 await asyncio.wait_for(self.proc.wait(), 10)
             except TimeoutError:
                 self.proc.kill()
+        self._close_console()
         for task in (self._task, self._events_task, self._consumer_task, self._verbose_task):
             if task:
                 task.cancel()
@@ -316,6 +326,7 @@ class AsteriskManager:
         if self._verbose_task and self._verbose_task is not asyncio.current_task():
             self._verbose_task.cancel()
         self._verbose_task = None
+        self._close_console()
         if self._verbose_until and self.etc.exists():
             self._write("logger.conf", render_base(self._runtime())["logger.conf"])
         self._verbose_until = 0.0
@@ -329,11 +340,66 @@ class AsteriskManager:
         self._write("logger.conf", render_base(self._runtime(verbose_level))["logger.conf"])
         await self.cli("logger reload")
 
+    def _open_console(self) -> None:
+        """Attach a remote console at verbosity 3 and feed its call-step lines into the log buffer.
+
+        The foreground `asterisk -f` process only prints at its root verbosity (0 here) and a logger.conf `verbose(3)`
+        does not raise it, but a remote console has its own level. It needs a pty to print anything.
+        """
+        self._close_console()
+        master, slave = pty.openpty()
+        try:
+            self._console = subprocess.Popen(
+                ["asterisk", "-C", str(self.conf_file), "-rvvv"],
+                stdin=slave, stdout=slave, stderr=slave, close_fds=True, start_new_session=True,
+            )  # fmt: skip
+        finally:
+            os.close(slave)
+        os.set_blocking(master, False)
+        self._console_fd = master
+        self._console_buf = b""
+        asyncio.get_running_loop().add_reader(master, self._read_console)
+
+    def _read_console(self) -> None:
+        try:
+            data = os.read(self._console_fd, 65536)
+        except BlockingIOError:
+            return
+        except OSError:
+            data = b""
+        if not data:
+            self._close_console()
+            return
+        self._console_buf += data
+        *lines, self._console_buf = re.split(rb"[\r\n]+", self._console_buf)
+        for raw in lines:
+            text = _ANSI.sub("", raw.decode(errors="replace")).rstrip()
+            if text and _VERBOSE_LINE.match(text):
+                logbuffer.add_asterisk(text)
+
+    def _close_console(self) -> None:
+        if self._console_fd >= 0:
+            try:
+                asyncio.get_running_loop().remove_reader(self._console_fd)
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                os.close(self._console_fd)
+            except OSError:
+                pass
+            self._console_fd = -1
+        if self._console:
+            if self._console.poll() is None:
+                self._console.kill()
+            self._console.wait()
+            self._console = None
+
     async def start_verbose(self, minutes: int, sip: bool = False) -> dict:
         async with self._lock:
             if not (self.proc and self.proc.returncode is None):
                 raise RuntimeError("Phone server is not running")
             was_sip = self._verbose_sip and self._verbose_until > 0
+            self._open_console()
             await self._apply_logger(3)
             if sip:
                 await self.cli("pjsip set logger on")
@@ -360,6 +426,7 @@ class AsteriskManager:
             self._verbose_until = 0.0
             self._verbose_sip = False
             self._verbose_task = None
+            self._close_console()
             if task and not _from_timer:
                 task.cancel()
             try:

@@ -1,7 +1,7 @@
 import { ShieldAlert } from "lucide-react";
 import { describePolicy, useMyPolicy } from "../lib/policy";
 
-/** Read-only notice for More: shows only when an admin restricted this account's outgoing calls. */
+/** Read-only notice for Settings: shows only when an admin restricted this account's outgoing calls. */
 export default function PolicyNotice() {
   const p = useMyPolicy();
   if (!p?.restricted) return null;

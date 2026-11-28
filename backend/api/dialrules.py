@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..asterisk.render import DialRules, validate_rules
 from ..database import get_db
 from ..deps import current_user, require_admin
+from ..schemas import PROFILE_COLORS
 from ..models import ProfileSettings, SipProfile, User
 from ..profiles import sync_asterisk
 
@@ -24,6 +25,7 @@ class SettingsIn(BaseModel):
     voicemail_number: str | None = Field(default=None, max_length=20)
     dial_rules: dict | None = None
     video: bool | None = None
+    color: str | None = None
 
 
 def _rules_dict(r: DialRules) -> dict:
@@ -44,7 +46,8 @@ def settings_out(row: ProfileSettings | None, owner_id: int) -> dict:
             pass
     vm = row.voicemail_number if row and row.owner_id == owner_id else ""
     video = bool(row and row.owner_id == owner_id and row.video_enabled)
-    return {"voicemail_number": vm, "dial_rules": _rules_dict(rules), "video": video}
+    color = row.color if row and row.owner_id == owner_id and row.color in PROFILE_COLORS else ""
+    return {"voicemail_number": vm, "dial_rules": _rules_dict(rules), "video": video, "color": color}
 
 
 async def _load(db: AsyncSession, owner_id: int, profile_id: int) -> dict:
@@ -71,9 +74,13 @@ async def _save(db: AsyncSession, owner_id: int, profile_id: int, body: Settings
         row = ProfileSettings(profile_id=profile_id, owner_id=owner_id)
         db.add(row)
     new_video = before["video"] if body.video is None else body.video
+    color = before["color"] if body.color is None else body.color
+    if color and color not in PROFILE_COLORS:
+        raise HTTPException(422, "Unknown line colour")
     changed = row.owner_id != owner_id or before["dial_rules"] != _rules_dict(rules) or before["video"] != new_video
     row.owner_id = owner_id
     row.video_enabled = new_video
+    row.color = color
     row.voicemail_number = voicemail
     row.dial_rules_json = json.dumps(_rules_dict(rules))
     await db.commit()

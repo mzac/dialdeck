@@ -3,7 +3,7 @@
 Integrator: call from e2e.py's main(), e.g.
     import e2e_provision
     e2e_provision.checks(browser, alice, bob, sys.modules[__name__])
-Adds new_page contexts of its own (they are closed here). Needs the "Sign in another device" entry on the More page
+Adds new_page contexts of its own (they are closed here). Needs the "Sign in another device" entry on the Settings page
 (button name "Sign in another device") only for the UI part; the rest drives the API + the #/provision/<token> route.
 """
 

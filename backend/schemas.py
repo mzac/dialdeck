@@ -159,6 +159,10 @@ class ProfileUpdate(ProfileBase):
         return _secret(v) if v else None
 
 
+# Line colours: mid-tones that read as a dot or stripe on both the light and dark theme.
+PROFILE_COLORS = ["#3b82f6", "#22c55e", "#f97316", "#a855f7", "#ec4899", "#14b8a6", "#ef4444", "#eab308"]
+
+
 class ProfileOut(BaseModel):
     """Never includes the SIP password, only whether one is set."""
 
@@ -178,6 +182,7 @@ class ProfileOut(BaseModel):
     expiry: int
     has_password: bool
     needs_password: bool = False  # saved password can't be decrypted (SECRET_KEY changed): re-enter it
+    color: str = ""  # one of PROFILE_COLORS (stored choice, else a distinct auto-assigned default)
 
 
 # ---- admin settings (values that reach Asterisk config or other trust decisions) -------------------------------------

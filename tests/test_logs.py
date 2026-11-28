@@ -165,6 +165,9 @@ class FakeMgr(AsteriskManager):
         self.calls.append(command)
         return ""
 
+    def _open_console(self) -> None:  # the real one spawns `asterisk -r` on a pty
+        self.calls_console = True
+
 
 def _logger_conf(m):
     return (m.etc / "logger.conf").read_text()
@@ -202,3 +205,26 @@ async def test_verbose_restart_resets(tmp_path):
     m._reset_verbose()  # what the supervisor does before every (re)start
     assert not m.verbose_status()["active"]
     assert "verbose" not in _logger_conf(m)
+
+
+def test_console_lines_only_call_steps(tmp_path):
+    from backend.logbuffer import buffer
+
+    m = FakeMgr(tmp_path)
+    m._console_fd = -1
+    before = buffer.last_id()
+    import os
+
+    r, w = os.pipe()
+    m._console_fd = r
+    os.write(
+        w,
+        b'\x1b[0K    -- Executing [*7979@p1-out:1] Echo("x") in new stack\r\n[2026-11-28 1] NOTICE[1]: dup\r\n  == Spawn extension\r\npartial',
+    )
+    m._read_console()
+    texts = [ln.text for ln in buffer.query("", "", "", before, 50)]
+    assert any("Executing" in t for t in texts) and any("Spawn extension" in t for t in texts)
+    assert not any("dup" in t for t in texts) and not any("partial" in t for t in texts)
+    os.close(w)
+    m._console_fd = -1
+    os.close(r)

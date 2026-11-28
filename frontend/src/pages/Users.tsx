@@ -129,7 +129,7 @@ export default function Users() {
   return (
     <div className="mx-auto max-w-2xl space-y-3 p-4">
       <div className="flex items-center gap-2">
-        <button onClick={() => setPage("more")} className="-ml-2 p-2 text-muted" aria-label="Back">
+        <button onClick={() => setPage("settings")} className="-ml-2 p-2 text-muted" aria-label="Back">
           <ChevronLeft />
         </button>
         <h1 className="flex-1 text-xl font-semibold">Users</h1>

@@ -1,4 +1,4 @@
-// "You're muted" reminder: pure detector + the on/off setting (More -> Audio).
+// "You're muted" reminder: pure detector + the on/off setting (Settings -> Audio).
 const KEY = "dialdeck.muteReminder";
 export const SPEECH_RMS = 0.02; // ~ -34 dBFS; the fake test tone is far above it
 export const SPEECH_MS = 1500;
