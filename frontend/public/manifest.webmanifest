@@ -7,12 +7,107 @@
   "background_color": "#0b0f17",
   "theme_color": "#0b0f17",
   "protocol_handlers": [
-    { "protocol": "tel", "url": "/?dial=%s" },
-    { "protocol": "sip", "url": "/?dial=%s" }
+    {
+      "protocol": "tel",
+      "url": "/?dial=%s"
+    },
+    {
+      "protocol": "sip",
+      "url": "/?dial=%s"
+    }
   ],
   "icons": [
-    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" },
-    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "id": "/",
+  "categories": [
+    "communication",
+    "productivity",
+    "business"
+  ],
+  "shortcuts": [
+    {
+      "name": "Dialpad",
+      "short_name": "Dialpad",
+      "url": "/#phone",
+      "icons": [
+        {
+          "src": "/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Recents",
+      "short_name": "Recents",
+      "url": "/#recents",
+      "icons": [
+        {
+          "src": "/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Contacts",
+      "short_name": "Contacts",
+      "url": "/#contacts",
+      "icons": [
+        {
+          "src": "/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ],
+  "share_target": {
+    "action": "/",
+    "method": "GET",
+    "params": {
+      "text": "share",
+      "title": "share_title",
+      "url": "share_url"
+    }
+  },
+  "screenshots": [
+    {
+      "src": "/screenshots/dialer.png",
+      "sizes": "780x1688",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Dialer"
+    },
+    {
+      "src": "/screenshots/in-call.png",
+      "sizes": "780x1688",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "In a call"
+    },
+    {
+      "src": "/screenshots/desktop.png",
+      "sizes": "1280x800",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "Desktop"
+    }
   ]
 }

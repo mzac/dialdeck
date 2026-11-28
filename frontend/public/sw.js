@@ -122,6 +122,8 @@ self.addEventListener("push", (e) => {
     );
   } else if (d.type === "missed") {
     const who = d.name || d.caller || "Unknown caller";
+    // E2: app icon badge (a dot: the SW doesn't know the count; the app sets the exact number when it opens)
+    if (self.navigator.setAppBadge) e.waitUntil(self.navigator.setAppBadge().catch(() => {}));
     // Same tag: replaces the ringing notification. Not sticky, no vibration loop.
     e.waitUntil(
       self.registration.showNotification(`Missed call from ${who}`, {
