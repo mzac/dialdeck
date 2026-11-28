@@ -1,7 +1,9 @@
-import { Plus } from "lucide-react";
+import { Download, Plus, Upload } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import Avatar from "../components/Avatar";
 import ContactDetail from "../components/ContactDetail";
+import ImportContacts from "../components/ImportContacts";
+import { downloadExport } from "../lib/vcard";
 import { type Contact, openAddContact, useContacts } from "../lib/contactsStore";
 
 const CHUNK = 200;
@@ -14,6 +16,8 @@ export default function Contacts() {
   const { contacts, loaded, load } = useContacts();
   const [q, setQ] = useState("");
   const [openId, setOpenId] = useState<number | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [exportErr, setExportErr] = useState("");
   const [limit, setLimit] = useState(CHUNK); // render in chunks: thousands of rows are slow
 
   useEffect(() => {
@@ -63,10 +67,33 @@ export default function Contacts() {
           value={q}
           onChange={(e) => setQ(e.target.value)}
         />
+        <button aria-label="Import contacts" className="btn-ghost shrink-0 p-2.5" onClick={() => setImporting(true)}>
+          <Upload size={20} />
+        </button>
+        <button
+          aria-label="Export contacts"
+          className="btn-ghost shrink-0 p-2.5"
+          disabled={contacts.length === 0}
+          onClick={() => {
+            setExportErr("");
+            downloadExport("vcf").catch((e) => setExportErr((e as Error).message));
+          }}
+        >
+          <Download size={20} />
+        </button>
         <button aria-label="Add contact" className="btn-primary shrink-0 p-2.5" onClick={() => openAddContact()}>
           <Plus size={20} />
         </button>
       </div>
+      {importing && <ImportContacts onClose={() => setImporting(false)} />}
+      {exportErr && <p className="mb-2 text-sm text-danger">{exportErr}</p>}
+      {contacts.length > 0 && (
+        <p className="mb-2 text-right text-xs text-muted">
+          <button className="underline" onClick={() => downloadExport("csv").catch((e) => setExportErr((e as Error).message))}>
+            Export as CSV
+          </button>
+        </p>
+      )}
       {loaded && contacts.length === 0 && <p className="py-8 text-center text-muted">No contacts yet. Tap + to add one.</p>}
       {contacts.length > 0 && groups.length === 0 && <p className="py-8 text-center text-muted">No matches.</p>}
       {shown.map(([letter, list]) => (

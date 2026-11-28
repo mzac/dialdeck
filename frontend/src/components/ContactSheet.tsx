@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { LABELS, type ContactInput, type NumberLabel, closeContactSheet, useContacts } from "../lib/contactsStore";
 import { useApp } from "../store";
+import RingtonePicker from "./RingtonePicker";
 
 type Row = { label: NumberLabel; number: string };
 
@@ -38,6 +39,7 @@ export default function ContactSheet({ id, initial, onClose }: { id: number | nu
   const [name, setName] = useState(initial.name);
   const [company, setCompany] = useState(initial.company);
   const [notes, setNotes] = useState(initial.notes);
+  const [ringtone, setRingtone] = useState(initial.ringtone);
   const [pref, setPref] = useState<number | null>(profiles.some((p) => p.id === initial.preferred_profile_id) ? initial.preferred_profile_id : null); // a deleted line's id may be reused
   const [rows, setRows] = useState<Row[]>(initial.numbers.length ? initial.numbers.map((n) => ({ label: n.label, number: n.number })) : [{ label: "mobile", number: "" }]);
   const [error, setError] = useState("");
@@ -55,7 +57,7 @@ export default function ContactSheet({ id, initial, onClose }: { id: number | nu
         name: name.trim(),
         company: company.trim(),
         notes: notes.trim(),
-        ringtone: initial.ringtone,
+        ringtone,
         preferred_profile_id: pref,
         numbers: rows.filter((r) => r.number.trim()).map((r) => ({ label: r.label, number: r.number.trim() })),
       });
@@ -147,6 +149,12 @@ export default function ContactSheet({ id, initial, onClose }: { id: number | nu
             </select>
           </div>
         )}
+        <details className="rounded-lg border border-border px-3 py-2" open={!!ringtone}>
+          <summary className="cursor-pointer text-sm">Ringtone{ringtone ? " (custom)" : ""}</summary>
+          <div className="mt-2" role="group" aria-label="Contact ringtone">
+            <RingtonePicker value={ringtone} onChange={setRingtone} noneLabel="Default" manage={false} />
+          </div>
+        </details>
         <div>
           <label className="label" htmlFor="ct-notes">
             Notes

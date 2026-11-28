@@ -1,6 +1,8 @@
 // The user's address book: loaded once after sign-in and again on focus (ETag keeps that cheap).
 import { create } from "zustand";
 import { api } from "../api";
+import { setRingtoneResolver } from "../phone/tones";
+import { matchContact } from "./contacts";
 import { emitAuthLost } from "./events";
 
 export type NumberLabel = "mobile" | "work" | "home" | "other" | "sip";
@@ -90,3 +92,6 @@ export function openEditContact(contact: Contact) {
 export function closeContactSheet() {
   useContacts.setState({ sheet: null });
 }
+
+// Incoming calls from a contact with their own ringtone use it; everyone else gets the user's default.
+setRingtoneResolver((remote) => matchContact(remote)?.contact.ringtone || undefined);
