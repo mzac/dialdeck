@@ -38,7 +38,7 @@ export default function ContactSheet({ id, initial, onClose }: { id: number | nu
   const [name, setName] = useState(initial.name);
   const [company, setCompany] = useState(initial.company);
   const [notes, setNotes] = useState(initial.notes);
-  const [pref, setPref] = useState<number | null>(initial.preferred_profile_id);
+  const [pref, setPref] = useState<number | null>(profiles.some((p) => p.id === initial.preferred_profile_id) ? initial.preferred_profile_id : null); // a deleted line's id may be reused
   const [rows, setRows] = useState<Row[]>(initial.numbers.length ? initial.numbers.map((n) => ({ label: n.label, number: n.number })) : [{ label: "mobile", number: "" }]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);

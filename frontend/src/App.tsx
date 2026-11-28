@@ -1,4 +1,7 @@
 import { lazy, Suspense, useEffect } from "react";
+import { ContactSheetHost } from "./components/ContactSheet";
+import Toaster from "./components/Toaster";
+import { useContacts } from "./lib/contactsStore";
 import IncomingCall from "./components/IncomingCall";
 import Layout from "./components/Layout";
 import { parseCallIntent } from "./lib/push";
@@ -12,6 +15,7 @@ import { announceCall, claimPhone, releasePhone, takeOverPhone, useTab } from ".
 import { useUpdateAvailable } from "./lib/version";
 
 // Rarely-visited pages load on demand; Phone, Recents and Layout stay in the main bundle.
+const Contacts = lazy(() => import("./pages/Contacts"));
 const More = lazy(() => import("./pages/More"));
 const Profiles = lazy(() => import("./pages/Profiles"));
 const Diagnostics = lazy(() => import("./pages/Diagnostics"));
@@ -59,8 +63,14 @@ export default function App() {
     void loadFavorites();
     void loadStatus();
     void loadRingtones();
+    void useContacts.getState().load();
+    const onFocus = () => void useContacts.getState().load();
+    window.addEventListener("focus", onFocus);
     const t = window.setInterval(loadStatus, 10000);
-    return () => clearInterval(t);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener("focus", onFocus);
+    };
   }, [ready, loadProfiles, loadStatus, loadFavorites]);
 
   // Keep the phone registered on every enabled profile (so all of them ring), whatever page is showing.
@@ -128,6 +138,7 @@ export default function App() {
       <Suspense fallback={<div className="p-6 text-center text-muted">Loading…</div>}>
       {page === "phone" && <PhonePage />}
       {page === "recents" && <Recents />}
+      {page === "contacts" && <Contacts />}
       {page === "profiles" && <Profiles />}
       {page === "more" && <More />}
       {page === "users" && (user.role === "admin" ? <Users /> : <PhonePage />)}
@@ -136,6 +147,8 @@ export default function App() {
       {page === "diag" && <Diagnostics />}
       </Suspense>
       <IncomingCall />
+      <ContactSheetHost />
+      <Toaster />
       {authLost && inCall && (
         <div role="status" className="fixed inset-x-4 top-3 z-50 rounded-lg bg-surface-2 px-3 py-2 text-center text-sm text-muted shadow">
           Signed out, finish your call

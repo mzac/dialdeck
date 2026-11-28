@@ -24,13 +24,44 @@ export function matchFavorite(number: string, favorites = useApp.getState().favo
   return favorites.find((f) => norm(f.number) === n) ?? favorites.find((f) => sameNumber(number, f.number));
 }
 
-/** The contact (and which of its numbers) matching `number`; exact matches win over suffix matches. */
+type Hit = { contact: Contact; number: Contact["numbers"][number] };
+type Index = { exact: Map<string, Hit>; suffix: Map<string, Hit[]> };
+const indexes = new WeakMap<Contact[], Index>();
+
+/** Built once per contacts array: normalised number -> first hit, and last-7-digits -> candidates in contact order. */
+function indexOf(contacts: Contact[]): Index {
+  let ix = indexes.get(contacts);
+  if (ix) return ix;
+  ix = { exact: new Map(), suffix: new Map() };
+  for (const c of contacts)
+    for (const x of c.numbers) {
+      const n = norm(x.number);
+      if (!n) continue;
+      const hit = { contact: c, number: x };
+      if (!ix.exact.has(n)) ix.exact.set(n, hit);
+      const d = digits(n);
+      if (!/[a-z*#]/.test(n) && d.length >= 7) {
+        const k = d.slice(-7);
+        const list = ix.suffix.get(k);
+        if (list) list.push(hit);
+        else ix.suffix.set(k, [hit]);
+      }
+    }
+  indexes.set(contacts, ix);
+  return ix;
+}
+
+/** The contact (and which of its numbers) matching `number`; exact matches win over suffix matches. O(1) per lookup. */
 export function matchContact(number: string, contacts: Contact[] = useContacts.getState().contacts) {
   const n = norm(number);
   if (!n) return undefined;
-  for (const c of contacts) for (const x of c.numbers) if (norm(x.number) === n) return { contact: c, number: x };
-  for (const c of contacts) for (const x of c.numbers) if (sameNumber(number, x.number)) return { contact: c, number: x };
-  return undefined;
+  const ix = indexOf(contacts);
+  const exact = ix.exact.get(n);
+  if (exact) return exact;
+  if (/[a-z*#]/.test(n)) return undefined;
+  const d = digits(n);
+  if (d.length < 7) return undefined;
+  return ix.suffix.get(d.slice(-7))?.find((h) => sameNumber(number, h.number.number));
 }
 
 /** A readable name for a party: the user's own contact wins, then the SIP/history name (unless empty or just the number), then a favorite. */

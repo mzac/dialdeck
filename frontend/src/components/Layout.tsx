@@ -1,4 +1,4 @@
-import { BellOff, BellRing, Clock, Grid3x3, Menu, Settings2, X } from "lucide-react";
+import { BellOff, BellRing, BookUser, Clock, Grid3x3, Menu, Settings2, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { api } from "../api";
 import { phone, usePhone } from "../phone/engine";
@@ -9,6 +9,7 @@ import RegBadge from "./RegBadge";
 const TABS: { page: Page; label: string; icon: typeof Grid3x3 }[] = [
   { page: "phone", label: "Phone", icon: Grid3x3 },
   { page: "recents", label: "Recents", icon: Clock },
+  { page: "contacts", label: "Contacts", icon: BookUser },
   { page: "profiles", label: "Accounts", icon: Settings2 },
   { page: "more", label: "More", icon: Menu },
 ];
@@ -107,7 +108,7 @@ export default function Layout({ children }: { children: ReactNode }) {
       </main>
 
       <nav className="pb-safe border-t border-border bg-surface md:hidden">
-        <div className="grid grid-cols-4">
+        <div className="grid grid-cols-5">
           {TABS.map(({ page: p, label, icon: Icon }) => (
             <button
               key={p}

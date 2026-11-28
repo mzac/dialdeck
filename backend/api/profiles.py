@@ -7,6 +7,7 @@ from ..asterisk.manager import asterisk
 from ..asterisk.render import BROWSER_DOMAIN, endpoint_names
 from ..database import get_db
 from ..deps import current_user, require_admin
+from ..models_contacts import Contact, bump_rev
 from ..models import CallRecord, ProfileSettings, SipProfile, User
 from ..profiles import registration, sync_asterisk, to_out, video_enabled, web_password
 from ..schemas import ProfileCreate, ProfileOut, ProfileUpdate
@@ -68,6 +69,14 @@ async def _delete(p: SipProfile, owner: User, db: AsyncSession) -> None:
     # profile ids can be reused by SQLite: detach history so it never points at a future profile
     await db.execute(update(CallRecord).where(CallRecord.profile_id == p.id).values(profile_id=None))
     await db.execute(delete(ProfileSettings).where(ProfileSettings.profile_id == p.id))
+    # same for contacts' preferred line (ids are reused)
+    moved = await db.execute(
+        update(Contact)
+        .where(Contact.owner_id == owner.id, Contact.preferred_profile_id == p.id)
+        .values(preferred_profile_id=None)
+    )
+    if moved.rowcount:
+        await bump_rev(db, owner.id)
     await db.delete(p)
     await db.flush()
     if was_default:

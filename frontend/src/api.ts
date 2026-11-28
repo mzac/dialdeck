@@ -12,10 +12,13 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+export type ReqOpts = { keepalive?: boolean };
+
+async function request<T>(method: string, path: string, body?: unknown, opts?: ReqOpts): Promise<T> {
   const res = await fetch(path, {
     method,
     credentials: "same-origin",
+    keepalive: opts?.keepalive,
     headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
@@ -36,10 +39,10 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 
 export const api = {
   get: <T>(p: string) => request<T>("GET", p),
-  post: <T>(p: string, b?: unknown) => request<T>("POST", p, b ?? {}),
+  post: <T>(p: string, b?: unknown, o?: ReqOpts) => request<T>("POST", p, b ?? {}, o),
   put: <T>(p: string, b: unknown) => request<T>("PUT", p, b),
   patch: <T>(p: string, b: unknown) => request<T>("PATCH", p, b),
-  del: <T>(p: string) => request<T>("DELETE", p),
+  del: <T>(p: string, o?: ReqOpts) => request<T>("DELETE", p, undefined, o),
 };
 
 export type User = {

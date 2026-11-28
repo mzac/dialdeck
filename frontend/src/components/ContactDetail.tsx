@@ -31,7 +31,7 @@ export default function ContactDetail({ contact, onBack }: { contact: Contact; o
 
   const line = profiles.find((p) => p.id === contact.preferred_profile_id);
   const call = (number: string) => {
-    void phone.dial(number, line?.id);
+    void phone.dialConfirm(number, line?.id);
   };
 
   return (

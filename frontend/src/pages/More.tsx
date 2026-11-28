@@ -1,6 +1,7 @@
 import { Activity, Bell, BellOff, ChevronRight, Download, KeyRound, LogOut, Monitor, Moon, Play, ShieldCheck, Sun, Settings as SettingsIcon, Users as UsersIcon } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { api } from "../api";
+import { haptic, hapticsEnabled, hapticsSupported, setHapticsEnabled } from "../lib/haptics";
 import { canPickOutput, type DeviceKind, getDevice, setDevice } from "../lib/audioDevices";
 import { disablePush, enablePush, pushEnabled, pushSupport } from "../lib/push";
 import { phone, usePhone } from "../phone/engine";
@@ -68,6 +69,8 @@ export default function More() {
           ))}
         </div>
       </section>
+
+      {hapticsSupported() && <HapticsToggle />}
 
       <button className="btn-ghost w-full text-danger" onClick={() => void logout()}>
         <LogOut size={18} /> Sign out
@@ -480,6 +483,30 @@ function AudioDevices() {
           {dnd ? "On" : "Off"}
         </button>
       </div>
+    </section>
+  );
+}
+
+function HapticsToggle() {
+  const [on, setOn] = useState(hapticsEnabled());
+  return (
+    <section className="card flex items-center justify-between gap-3 p-4">
+      <label htmlFor="haptics-toggle" className="font-medium">
+        Haptics
+        <span className="block text-sm font-normal text-muted">Short vibrations on keypad taps, answer and hang-up.</span>
+      </label>
+      <input
+        id="haptics-toggle"
+        type="checkbox"
+        role="switch"
+        className="h-6 w-6 shrink-0 accent-[var(--color-accent)]"
+        checked={on}
+        onChange={(e) => {
+          setHapticsEnabled(e.target.checked);
+          setOn(e.target.checked);
+          if (e.target.checked) haptic("tap");
+        }}
+      />
     </section>
   );
 }

@@ -1,4 +1,5 @@
 import { Phone, PhoneOff } from "lucide-react";
+import { haptic } from "../lib/haptics";
 import { displayName } from "../lib/contacts";
 import { phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
@@ -19,10 +20,16 @@ export default function CallWaitingBanner() {
           {multi && waiting.line ? `${waiting.remote !== name ? " · " : ""}to ${waiting.line}` : ""}
         </div>
         <div className="mt-3 grid grid-cols-3 gap-2 text-sm font-medium">
-          <button onClick={() => void phone.holdAndAnswer(waiting.id)} className="flex items-center justify-center gap-1 rounded-xl bg-green-500 px-2 py-2.5">
+          <button onClick={() => {
+              haptic("success");
+              void phone.holdAndAnswer(waiting.id);
+            }} className="flex items-center justify-center gap-1 rounded-xl bg-green-500 px-2 py-2.5">
             <Phone size={15} fill="currentColor" /> Hold and answer
           </button>
-          <button onClick={() => void phone.endAndAnswer(waiting.id)} className="flex items-center justify-center gap-1 rounded-xl bg-amber-500 px-2 py-2.5 text-slate-900">
+          <button onClick={() => {
+              haptic("success");
+              void phone.endAndAnswer(waiting.id);
+            }} className="flex items-center justify-center gap-1 rounded-xl bg-amber-500 px-2 py-2.5 text-slate-900">
             <Phone size={15} fill="currentColor" /> End and answer
           </button>
           <button onClick={() => phone.decline(waiting.id)} className="flex items-center justify-center gap-1 rounded-xl bg-red-500 px-2 py-2.5">

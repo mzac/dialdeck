@@ -1,10 +1,11 @@
 import { currentPushEndpoint, unsubscribeThisDevice } from "./lib/push";
 import { create } from "zustand";
+import { useContacts } from "./lib/contactsStore";
 import { onAuthLost } from "./lib/events";
 import { api, type Favorite, type Profile, type Status, type User } from "./api";
 
-export type Page = "phone" | "recents" | "profiles" | "more" | "users" | "status" | "diag" | "settings";
-const PAGES: Page[] = ["phone", "recents", "profiles", "more", "users", "status", "diag", "settings"];
+export type Page = "phone" | "recents" | "contacts" | "profiles" | "more" | "users" | "status" | "diag" | "settings";
+const PAGES: Page[] = ["phone", "recents", "contacts", "profiles", "more", "users", "status", "diag", "settings"];
 
 /** The page in the URL hash (#recents …), so reloads and the back button keep your place. */
 export function pageFromHash(): Page {
@@ -176,12 +177,14 @@ export const useApp = create<AppState>((set, get) => ({
     // Drop this browser's push subscription too: it must not ring for the next person who signs in here.
     await unsubscribeThisDevice().catch(() => {});
     history.replaceState(null, "", "#phone");
+    useContacts.getState().reset();
     set({ user: null, profiles: [], favorites: [], status: null, page: "phone", authLost: false });
   },
 
   authLost: false,
   dropSession: () => {
     history.replaceState(null, "", "#phone");
+    useContacts.getState().reset();
     set({ user: null, profiles: [], favorites: [], status: null, page: "phone", authLost: false });
   },
 }));

@@ -4,6 +4,7 @@ import Avatar from "../components/Avatar";
 import ContactDetail from "../components/ContactDetail";
 import { type Contact, openAddContact, useContacts } from "../lib/contactsStore";
 
+const CHUNK = 200;
 const letterOf = (name: string) => {
   const c = Array.from(name.trim())[0]?.toUpperCase() ?? "#";
   return /\p{L}/u.test(c) ? c : "#";
@@ -13,6 +14,7 @@ export default function Contacts() {
   const { contacts, loaded, load } = useContacts();
   const [q, setQ] = useState("");
   const [openId, setOpenId] = useState<number | null>(null);
+  const [limit, setLimit] = useState(CHUNK); // render in chunks: thousands of rows are slow
 
   useEffect(() => {
     void load();
@@ -34,6 +36,18 @@ export default function Contacts() {
     // "#" last
     return [...by.entries()].sort(([a], [b]) => (a === "#" ? 1 : b === "#" ? -1 : a.localeCompare(b)));
   }, [contacts, q]);
+  useEffect(() => setLimit(CHUNK), [q]);
+  const shown = useMemo(() => {
+    let left = limit;
+    const out: [string, Contact[]][] = [];
+    for (const [l, list] of groups) {
+      if (left <= 0) break;
+      out.push([l, list.slice(0, left)]);
+      left -= list.length;
+    }
+    return out;
+  }, [groups, limit]);
+  const total = useMemo(() => groups.reduce((n, [, l]) => n + l.length, 0), [groups]);
 
   const open = contacts.find((c) => c.id === openId);
   if (open) return <ContactDetail contact={open} onBack={() => setOpenId(null)} />;
@@ -55,7 +69,7 @@ export default function Contacts() {
       </div>
       {loaded && contacts.length === 0 && <p className="py-8 text-center text-muted">No contacts yet. Tap + to add one.</p>}
       {contacts.length > 0 && groups.length === 0 && <p className="py-8 text-center text-muted">No matches.</p>}
-      {groups.map(([letter, list]) => (
+      {shown.map(([letter, list]) => (
         <section key={letter} aria-label={`Contacts ${letter}`}>
           <h2 className="sticky top-0 z-10 bg-bg/95 px-1 py-1 text-xs font-semibold text-muted backdrop-blur">{letter}</h2>
           <ul className="card mb-3 divide-y divide-border overflow-hidden">
@@ -73,6 +87,11 @@ export default function Contacts() {
           </ul>
         </section>
       ))}
+      {total > limit && (
+        <button className="btn-ghost w-full" onClick={() => setLimit((n) => n + CHUNK)}>
+          Show more ({total - limit} more)
+        </button>
+      )}
     </div>
   );
 }

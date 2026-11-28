@@ -215,8 +215,15 @@ async def unseen(since: int = Query(0, ge=0), user: User = Depends(current_user)
 
 
 @router.delete("", status_code=204)
-async def clear_history(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
-    await db.execute(delete(CallRecord).where(CallRecord.owner_id == user.id))
+async def clear_history(
+    before: int | None = Query(None, ge=0, description="epoch ms: only delete calls started at or before this"),
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    q = delete(CallRecord).where(CallRecord.owner_id == user.id)
+    if before is not None:
+        q = q.where(CallRecord.started_at < datetime.fromtimestamp((before + 1) / 1000, tz=timezone.utc))
+    await db.execute(q)
     await db.commit()
 
 

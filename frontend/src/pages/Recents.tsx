@@ -1,10 +1,11 @@
-import { CheckCheck, ChevronDown, ChevronUp, Copy, MoreVertical, Pencil, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Plus, Trash2 } from "lucide-react";
+import { CheckCheck, ChevronDown, ChevronUp, Copy, MoreVertical, Pencil, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Plus, Trash2, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Favorite } from "../api";
 import FavoriteSheet from "../components/FavoriteSheet";
 import { FavoriteStar, initials, useUndoableFavoriteRemove } from "../components/FavoritesStrip";
 import SwipeRow from "../components/SwipeRow";
-import { displayName } from "../lib/contacts";
+import { displayName, matchContact } from "../lib/contacts";
+import { openAddContact } from "../lib/contactsStore";
 import { toast, undoable } from "../lib/toast";
 import { phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
@@ -77,7 +78,7 @@ function Favorites() {
                   <div className="truncate font-medium">{f.name}</div>
                   <div className="truncate text-xs text-muted">{f.number}</div>
                 </div>
-                <button aria-label={`Call ${f.name}`} disabled={reg !== "registered"} onClick={() => void phone.dial(f.number)} className="p-2 text-ok disabled:opacity-40">
+                <button aria-label={`Call ${f.name}`} disabled={reg !== "registered"} onClick={() => void phone.dialConfirm(f.number)} className="p-2 text-ok disabled:opacity-40">
                   <Phone size={20} />
                 </button>
                 <button aria-label={`Edit ${f.name}`} onClick={() => setEditing(f)} className="p-2 text-muted">
@@ -223,13 +224,15 @@ function RecentList() {
   /** Hide rows now; the server delete happens after the 5 s Undo window. */
   const remove = (ids: number[], text: string, all = false) => {
     setMenu(null);
+    const before = Math.max(0, ...(calls ?? []).filter((c) => !hidden.includes(c.id)).map((c) => c.started_at));
     setHidden((h) => [...h, ...ids]);
     const unhide = () => setHidden((h) => h.filter((i) => !ids.includes(i)));
     undoable(
       text,
-      async () => {
-        if (all) await api.del("/api/history").catch(() => {});
-        else await Promise.all(ids.map((id) => api.del(`/api/history/${id}`).catch(() => {})));
+      async (ctx) => {
+        // "Clear all" only removes what was on screen: rows that arrived since stay.
+        if (all) await api.del(`/api/history?before=${before}`, ctx).catch(() => {});
+        else await Promise.all(ids.map((id) => api.del(`/api/history/${id}`, ctx).catch(() => {})));
         await load();
         unhide();
       },
@@ -251,7 +254,7 @@ function RecentList() {
   const callBack = (r: Call) => {
     const ok = r.profile_id != null && profiles.some((p) => p.id === r.profile_id);
     if (ok) useApp.getState().setActiveProfile(r.profile_id!);
-    if (reg === "registered" && r.remote_number) void phone.dial(r.remote_number, ok ? r.profile_id! : undefined);
+    if (reg === "registered" && r.remote_number) void phone.dialConfirm(r.remote_number, ok ? r.profile_id! : undefined);
     else toast("Not registered: can't place the call yet", { tone: "warn" });
   };
 
@@ -352,6 +355,17 @@ function RecentList() {
                     >
                       <Copy size={16} /> Copy number
                     </button>
+                    {r.remote_number && !matchContact(r.remote_number) && (
+                      <button
+                        className="btn-ghost"
+                        onClick={() => {
+                          setMenu(null);
+                          openAddContact({ number: r.remote_number, name: r.remote_name || "" });
+                        }}
+                      >
+                        <UserPlus size={16} /> Add to contacts
+                      </button>
+                    )}
                     <button className="btn-ghost text-danger" onClick={() => remove(ids, `Deleted call with ${name}`)}>
                       <Trash2 size={16} /> Delete{g.calls.length > 1 ? ` (${g.calls.length})` : ""}
                     </button>

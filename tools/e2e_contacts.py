@@ -19,7 +19,7 @@ def checks(browser, alice, bob, h) -> None:
     dlg = bob.get_by_role("dialog", name="Add contact")
     expect(dlg).to_be_visible(timeout=5000)
     dlg.get_by_label("Name", exact=True).fill("Alice Demo")
-    dlg.get_by_label("Number 1").fill("1001")
+    dlg.get_by_label("Number 1", exact=True).fill("1001")
     dlg.get_by_role("button", name="Save").click()
     expect(dlg).not_to_be_visible(timeout=5000)
     check("bob's new contact 'Alice Demo' appears in the list", bob.get_by_text("Alice Demo").first.is_visible())

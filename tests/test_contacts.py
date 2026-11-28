@@ -135,3 +135,33 @@ async def test_user_delete_removes_contacts(admin, make_user):
     async with database.SessionLocal() as db:
         assert await db.scalar(select(func.count()).select_from(Contact)) == 0
         assert await db.scalar(select(func.count()).select_from(ContactNumber)) == 0
+
+
+async def test_profile_delete_clears_preferred_line(make_user):
+    c = await make_user("pdel")
+    pid = (await c.post("/api/profiles", json=PROFILE)).json()["id"]
+    cid = (await c.post("/api/contacts", json=body(preferred_profile_id=pid))).json()["id"]
+    before = (await c.get("/api/contacts")).headers["etag"]
+    assert (await c.delete(f"/api/profiles/{pid}")).status_code in (200, 204)
+    r = await c.get("/api/contacts", headers={"If-None-Match": before})
+    assert r.status_code == 200  # the change bumped the revision
+    assert [(x["id"], x["preferred_profile_id"]) for x in r.json()] == [(cid, None)]
+
+
+async def test_etag_is_revision_and_not_cached(make_user):
+    c = await make_user("rev")
+    r = await c.get("/api/contacts")
+    assert r.headers["cache-control"] == "private, no-store"
+    e0 = r.headers["etag"]
+    cid = (await c.post("/api/contacts", json=body())).json()["id"]
+    e1 = (await c.get("/api/contacts")).headers["etag"]
+    assert e1 != e0
+    assert (await c.get("/api/contacts", headers={"If-None-Match": e1})).status_code == 304
+    # a number-only change still bumps it
+    await c.put(f"/api/contacts/{cid}", json=body(numbers=[{"label": "home", "number": "999"}]))
+    e2 = (await c.get("/api/contacts")).headers["etag"]
+    assert e2 != e1
+    await c.post("/api/contacts/bulk-delete", json={"ids": [cid]})
+    assert (await c.get("/api/contacts")).headers["etag"] not in (e1, e2)
+    other = await make_user("rev2")
+    assert (await other.get("/api/contacts", headers={"If-None-Match": e2})).status_code == 200

@@ -384,6 +384,10 @@ def main() -> int:
         except AssertionError as e:
             check("ringtones", False, str(e).splitlines()[0])
 
+        import e2e_contacts
+
+        e2e_contacts.checks(browser, alice, bob, sys.modules[__name__])
+
         # ---- 6. alice calls bob: browser → DialDeck → PBX → DialDeck → browser ---------------------------
         alice.get_by_role("button", name="Phone").click()
         alice.get_by_label("Number").fill("1002")
@@ -429,6 +433,14 @@ def main() -> int:
         import e2e_video
 
         e2e_video.video_checks(browser, alice, bob, sys.modules[__name__])
+
+        import e2e_calls
+
+        e2e_calls.checks(browser, alice, bob, sys.modules[__name__])
+
+        import e2e_ux
+
+        e2e_ux.checks(browser, alice, bob, sys.modules[__name__])
 
         # ---- 6b. same account on a second device: both ring, either can answer --------------------
         alice2 = new_page(browser)

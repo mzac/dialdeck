@@ -32,21 +32,26 @@ type S = {
   reset: () => void;
 };
 
+let gen = 0; // bumped by reset(): responses that started before a reset (another user) are ignored
+
 export const useContacts = create<S>((set, get) => ({
   contacts: [],
   loaded: false,
   etag: "",
   sheet: null,
   load: async () => {
+    const g = gen;
     try {
       const res = await fetch("/api/contacts", {
         credentials: "same-origin",
         headers: get().etag ? { "If-None-Match": get().etag } : undefined,
       });
-      if (res.status === 304) return;
+      if (g !== gen || res.status === 304) return;
       if (res.status === 401) return emitAuthLost();
       if (!res.ok) return;
-      set({ contacts: (await res.json()) as Contact[], loaded: true, etag: res.headers.get("ETag") ?? "" });
+      const data = (await res.json()) as Contact[];
+      if (g !== gen) return;
+      set({ contacts: data, loaded: true, etag: res.headers.get("ETag") ?? "" });
     } catch {
       /* offline: keep what we have */
     }
@@ -67,7 +72,10 @@ export const useContacts = create<S>((set, get) => ({
     set({ etag: "" });
     await get().load();
   },
-  reset: () => set({ contacts: [], loaded: false, etag: "", sheet: null }),
+  reset: () => {
+    gen++;
+    set({ contacts: [], loaded: false, etag: "", sheet: null });
+  },
 }));
 
 /** Open the add-contact sheet from anywhere (Recents menu, in-call name tap). Needs `<ContactSheetHost/>` mounted. */

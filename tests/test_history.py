@@ -194,3 +194,21 @@ async def test_stale_open_calls_are_closed_on_startup(admin):
     assert await close_stale() == 2
     by = {x["remote_number"]: x["disposition"] for x in (await admin.get("/api/history")).json()}
     assert by == {"1": "missed", "2": "failed", "3": None}
+
+
+async def test_clear_history_before_keeps_newer_and_other_users(admin, make_user):
+    import asyncio
+
+    other = await make_user("clr")
+    pid, opid = await make_profile(admin), await make_profile(other)
+    await handle_event(start(pid, "c.1", "out", "111"))
+    await handle_event(start(opid, "c.9", "out", "999"))
+    await asyncio.sleep(0.01)
+    newest_visible = (await admin.get("/api/history")).json()[0]["started_at"]
+    await asyncio.sleep(0.01)
+    await handle_event(start(pid, "c.2", "out", "222"))  # arrived after the list was loaded
+    assert (await admin.delete("/api/history", params={"before": newest_visible})).status_code == 204
+    assert [x["remote_number"] for x in (await admin.get("/api/history")).json()] == ["222"]
+    assert len((await other.get("/api/history")).json()) == 1
+    assert (await admin.delete("/api/history")).status_code == 204  # no param: everything of mine
+    assert (await admin.get("/api/history")).json() == []

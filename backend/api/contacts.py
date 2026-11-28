@@ -1,5 +1,3 @@
-import hashlib
-import json
 import re
 from typing import Literal
 
@@ -11,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..database import get_db
 from ..deps import current_user
 from ..models import SipProfile, User
-from ..models_contacts import Contact, ContactNumber
+from ..models_contacts import Contact, ContactNumber, bump_rev, get_rev
 
 router = APIRouter(prefix="/api/contacts", tags=["contacts"])
 MAX_CONTACTS = 5000
@@ -145,16 +143,15 @@ def _set_numbers(db: AsyncSession, c: Contact, user: User, numbers: list[NumberI
 async def list_contacts(
     request: Request, response: Response, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)
 ):
+    etag = f'"{user.id}-{await get_rev(db, user.id)}"'
+    headers = {"ETag": etag, "Cache-Control": "private, no-store"}
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers=headers)  # checked before any rows are loaded
     q = select(Contact).where(Contact.owner_id == user.id).order_by(func.lower(Contact.name), Contact.id)
     rows = (await db.scalars(q)).all()
     nums = await _numbers(db, user)
-    data = [_out(c, nums.get(c.id, [])) for c in rows]
-    etag = '"' + hashlib.sha1(json.dumps([d.model_dump() for d in data], sort_keys=True).encode()).hexdigest() + '"'
-    if request.headers.get("if-none-match") == etag:
-        return Response(status_code=304, headers={"ETag": etag, "Cache-Control": "private, no-cache"})
-    response.headers["ETag"] = etag
-    response.headers["Cache-Control"] = "private, no-cache"
-    return data
+    response.headers.update(headers)
+    return [_out(c, nums.get(c.id, [])) for c in rows]
 
 
 @router.post("", response_model=ContactOut, status_code=201)
@@ -170,6 +167,7 @@ async def create_contact(body: ContactIn, user: User = Depends(current_user), db
     db.add(c)
     await db.flush()
     _set_numbers(db, c, user, body.numbers)
+    await bump_rev(db, user.id)
     await db.commit()
     return _out(c, (await _numbers(db, user, c.id)).get(c.id, []))
 
@@ -183,6 +181,7 @@ async def bulk_delete(body: BulkDelete, user: User = Depends(current_user), db: 
             delete(ContactNumber).where(ContactNumber.owner_id == user.id, ContactNumber.contact_id.in_(own))
         )
         await db.execute(delete(Contact).where(Contact.owner_id == user.id, Contact.id.in_(own)))
+        await bump_rev(db, user.id)
         await db.commit()
 
 
@@ -196,6 +195,7 @@ async def update_contact(
     c.preferred_profile_id = body.preferred_profile_id
     await db.execute(delete(ContactNumber).where(ContactNumber.contact_id == c.id, ContactNumber.owner_id == user.id))
     _set_numbers(db, c, user, body.numbers)
+    await bump_rev(db, user.id)
     await db.commit()
     return _out(c, (await _numbers(db, user, c.id)).get(c.id, []))
 
@@ -205,4 +205,5 @@ async def delete_contact(cid: int, user: User = Depends(current_user), db: Async
     c = await _own(cid, user, db)
     await db.execute(delete(ContactNumber).where(ContactNumber.contact_id == c.id))
     await db.delete(c)
+    await bump_rev(db, user.id)
     await db.commit()

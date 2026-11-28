@@ -34,7 +34,7 @@ export default function VoicemailButton({ profileId, className = "" }: { profile
     <button
       className={`btn-ghost relative min-h-10 px-3 ${className}`}
       aria-label={box.new ? `Voicemail, ${box.new} new` : "Voicemail"}
-      onClick={() => void phone.dial(box.number, box.profile_id)}
+      onClick={() => void phone.dialConfirm(box.number, box.profile_id)}
     >
       <Mail size={20} />
       {box.new > 0 && (

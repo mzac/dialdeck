@@ -35,6 +35,8 @@ import {
 } from "../lib/videoDevices";
 import { emitAuthLost } from "../lib/events";
 import { closeCallNotifications, showCallNotification } from "../lib/push";
+import { toast } from "../lib/toast";
+import { humanSipError } from "../lib/sipErrors";
 import { clearMediaSession, holdWake, releaseWake, setMediaSession } from "../lib/wake";
 import { useApp } from "../store";
 import { startCallWaitingTone, startRingback, startRingtone, stopTones, unlockAudio } from "./tones";
@@ -52,6 +54,7 @@ export type Call = {
   muted: boolean;
   held: boolean;
   remoteHeld?: boolean; // the other side put us on hold (their re-INVITE is sendonly/inactive)
+  endHint?: string; // what to try next, shown under a failed call
   endReason?: string; // set when the call failed; the call screen stays up until dismissed
   profileId: number; // the account (line) this call is on
   line: string; // its label, e.g. "Office"
@@ -193,6 +196,7 @@ type Entry = {
   elsewhere: boolean; // the CANCEL said another device answered
   localEnd: boolean; // we hung up / declined ourselves
   retryAudio: { number: string; profileId: number } | null; // video INVITE refused: redial audio-only
+  holdOp?: Promise<boolean>; // a hold/resume re-INVITE in flight
 };
 
 /** One browser registration per enabled profile. */
@@ -216,7 +220,7 @@ class PhoneEngine {
   private noticeTimer: number | null = null;
   private watchedPcs = new WeakSet<RTCPeerConnection>();
   private seenVideo = new Set<MediaStreamTrack>();
-  private ownTracks = new Set<MediaStreamTrack>(); // cameras we opened ourselves (SIP.js won't stop these)
+  private ownTracks = new Map<string, Set<MediaStreamTrack>>(); // cameras we opened ourselves (SIP.js won't stop these)
   private videoTimer: number | null = null;
   private wantedVideo = false; // we offered/answered with video and expect it to be negotiated
   private videoSince = 0; // when remote video was first negotiated on this call
@@ -561,7 +565,7 @@ class PhoneEngine {
           onReject: (res) => {
             const code = res.message.statusCode ?? 0;
             if (video && (code === 488 || code === 415)) e.retryAudio = { number, profileId: leg.profileId };
-            else if (code !== 487) patchCallId(e.id, { endReason: describe(code, res.message.reasonPhrase ?? "") });
+            else if (code !== 487) patchCallId(e.id, describe(code, res.message.reasonPhrase ?? ""));
           },
         },
       });
@@ -580,7 +584,7 @@ class PhoneEngine {
   private async holdLive(except?: string) {
     for (const e of [...this.entries.values()]) {
       const c = getCall(e.id);
-      if (e.id !== except && this.isUp(e) && c && !c.held) await this.toggleHold(e.id);
+      if (e.id !== except && this.isUp(e) && c && !c.held) await this.setHold(e, true);
     }
   }
 
@@ -632,11 +636,18 @@ class PhoneEngine {
   }
 
   autoAnswerNext(profileId: number, timeoutMs = 10000) {
-    const c = usePhone.getState().call;
-    if (c && c.state === "incoming" && c.profileId === profileId && !usePhone.getState().dnd) {
-      void this.answer(); // it is already ringing here
-      return;
+    if (!usePhone.getState().dnd) {
+      // Already ringing here (including a call-waiting one): answer exactly that call.
+      const ringing = [...this.entries.values()].find(
+        (x) => x.profileId === profileId && x.session instanceof Invitation && x.session.state === SessionState.Initial,
+      );
+      if (ringing) {
+        void this.answer(ringing.id);
+        return;
+      }
     }
+    // Not ringing yet: arm for a free line only (onInvite never auto-answers a call-waiting call).
+    if (this.entries.size > 0) return;
     this.autoAnswer = { profileId, until: Date.now() + timeoutMs };
   }
 
@@ -854,6 +865,8 @@ class PhoneEngine {
     if (wasFocus) this.stopVideoWatch(); // before the session is dropped: needs its peer connection to release the camera
     else this.stopCamerasOf(e);
     this.entries.delete(e.id);
+    this.autoAnswer = null;
+    this.ownTracks.delete(e.id);
     e.audio.srcObject = null;
     e.audio.remove();
     const others = this.entries.size > 0;
@@ -883,7 +896,7 @@ class PhoneEngine {
     if (others) {
       // Another call is still live: drop this one at once and go back to it. A failure is reported, not left on screen.
       removeCall(e.id);
-      if (call.endReason) this.notify(`${call.remote || "Call"}: ${call.endReason}`);
+      if (call.endReason) this.notify(`${call.remote || "Call"}: ${call.endReason}${call.endHint ? `. ${call.endHint}` : ""}`);
       if (wasFocus) this.pickFocus();
       return;
     }
@@ -928,31 +941,101 @@ class PhoneEngine {
     patchCall({ muted });
   }
 
-  /** Hold or resume a call (default: the focused one). Resuming puts any other live call on hold first. */
-  async toggleHold(id?: string) {
-    const e = this.entryOf(id);
-    const call = e && getCall(e.id);
-    if (!e || !call || !this.isUp(e)) return;
+  /** Enable/disable the media of a call locally (held = nothing sent, nothing played). */
+  private applyHoldMedia(e: Entry, held: boolean) {
+    const pc = this.pcOf(e);
+    const muted = getCall(e.id)?.muted ?? false;
+    pc?.getSenders().forEach((x) => x.track && (x.track.enabled = x.track.kind === "video" ? !held : !held && !muted));
+    pc?.getReceivers().forEach((x) => x.track && (x.track.enabled = !held));
+  }
+
+  /** Send the hold/resume re-INVITE once; resolves "ok", "glare" (491/pending) or "fail". */
+  private sendHold(e: Entry, held: boolean): Promise<"ok" | "glare" | "fail"> {
     const s = e.session;
+    return new Promise((resolve) => {
+      const prev = s.sessionDescriptionHandlerOptionsReInvite;
+      let done = false;
+      const end = (r: "ok" | "glare" | "fail", restore: boolean) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        if (restore) s.sessionDescriptionHandlerOptionsReInvite = prev; // no stale sendonly on later refresh re-INVITEs
+        resolve(r);
+      };
+      const timer = window.setTimeout(() => end("fail", true), 8000);
+      s.sessionDescriptionHandlerOptionsReInvite = { hold: held } as Web.SessionDescriptionHandlerOptions;
+      s.invite({
+        requestDelegate: {
+          onAccept: () => end("ok", false),
+          onReject: (res) => end(res.message.statusCode === 491 ? "glare" : "fail", true),
+        },
+      }).catch((err) => end(err?.name === "RequestPendingError" ? "glare" : "fail", true));
+    });
+  }
+
+  /** Hold/resume with local-first media: a held call is silenced here at once, whatever the re-INVITE does. */
+  private setHold(e: Entry, held: boolean): Promise<boolean> {
+    const run = async (): Promise<boolean> => {
+      if (held) {
+        patchCallId(e.id, { held: true });
+        this.applyHoldMedia(e, true);
+      }
+      let r = await this.sendHold(e, held);
+      if (r === "glare" && this.entries.get(e.id) === e) {
+        await new Promise((res) => setTimeout(res, 300 + Math.random() * 1200));
+        if (this.entries.get(e.id) === e) r = await this.sendHold(e, held);
+      }
+      if (this.entries.get(e.id) !== e) return false;
+      if (r !== "ok") {
+        this.applyHoldMedia(e, true); // keep it muted and deaf here
+        patchCallId(e.id, { held: true });
+        toast(held ? "Couldn't confirm the hold. The call is muted on this device." : "Couldn't resume the call. It stays on hold.", { tone: "warn" });
+        return false;
+      }
+      this.applyHoldMedia(e, held);
+      patchCallId(e.id, { held });
+      if (!held && focusId === e.id) this.startVideoWatch(e.session);
+      return true;
+    };
+    const prev = e.holdOp ?? Promise.resolve(true);
+    const op = prev.then(run);
+    e.holdOp = op;
+    void op.finally(() => e.holdOp === op && (e.holdOp = undefined));
+    return op;
+  }
+
+  /** Hold or resume a call (default: the focused one). Resuming puts any other live call on hold first. */
+  async toggleHold(id?: string): Promise<boolean> {
+    const e = this.entryOf(id);
+    if (!e) return false;
+    if (e.holdOp) await e.holdOp; // a hold in flight settles first, so we never double-toggle
+    const call = getCall(e.id);
+    if (!call || !this.isUp(e)) return false;
     const held = !call.held;
     if (!held) await this.holdLive(e.id);
-    s.sessionDescriptionHandlerOptionsReInvite = { hold: held } as Web.SessionDescriptionHandlerOptions;
-    try {
-      await s.invite({
-        requestDelegate: {
-          onAccept: () => {
-            const pc = this.pcOf(e);
-            const muted = getCall(e.id)?.muted ?? call.muted;
-            pc?.getSenders().forEach((x) => x.track && (x.track.enabled = x.track.kind === "video" ? !held : !held && !muted));
-            pc?.getReceivers().forEach((x) => x.track && (x.track.enabled = !held));
-            patchCallId(e.id, { held });
-            if (!held && focusId === e.id) this.startVideoWatch(s);
-          },
-        },
-      });
-    } catch {
-      /* the call ended while the re-INVITE was in flight */
+    return this.setHold(e, held);
+  }
+
+  /** Make sure a call is on hold (awaits one in flight); true when the hold was confirmed by the other side. */
+  async ensureHeld(id?: string): Promise<boolean> {
+    const e = this.entryOf(id);
+    if (!e) return false;
+    if (e.holdOp) return e.holdOp;
+    const call = getCall(e.id);
+    if (!call || !this.isUp(e)) return false;
+    return call.held ? true : this.setHold(e, true);
+  }
+
+  /** Place a call from a list or detail view. With a call already up, ask before putting it on hold. */
+  async dialConfirm(number: string, profileId?: number, opts?: { video?: boolean }) {
+    const live = [...this.entries.values()].some((e) => this.isUp(e));
+    if (live) {
+      const who = displayName(number) || number;
+      const cur = usePhone.getState().call;
+      const cw = cur ? displayName(cur.remote, cur.remoteName) || cur.remote : "the current call";
+      if (!window.confirm(`Put ${cw} on hold and call ${who}?`)) return;
     }
+    await this.dial(number, profileId, opts);
   }
 
   /** Two calls: make the held one live and hold the other. */
@@ -1079,6 +1162,8 @@ class PhoneEngine {
   private stopCamerasOf(e: Entry) {
     const pc = this.pcOf(e);
     pc?.getSenders().forEach((x) => x.track?.kind === "video" && (this.seenVideo.add(x.track), x.track.stop()));
+    this.ownTracks.get(e.id)?.forEach((t) => (this.seenVideo.add(t), t.stop()));
+    this.ownTracks.delete(e.id);
   }
 
   /** Stop every camera track this call opened, so the camera light goes off. */
@@ -1089,8 +1174,11 @@ class PhoneEngine {
         t.stop();
       }
     };
-    this.ownTracks.forEach(stop);
-    this.ownTracks.clear();
+    const fe = this.focused;
+    if (fe) {
+      this.ownTracks.get(fe.id)?.forEach(stop);
+      this.ownTracks.delete(fe.id);
+    }
     const pc = this.pc();
     // every transceiver, including stopped/rejected ones, and the stream SIP.js captured for the call
     pc?.getTransceivers().forEach((x) => stop(x.sender.track));
@@ -1182,7 +1270,7 @@ class PhoneEngine {
     try {
       const st = await navigator.mediaDevices.getUserMedia({ video: constraints });
       const t = st.getVideoTracks()[0]!;
-      this.ownTracks.add(t);
+      if (focusId) (this.ownTracks.get(focusId) ?? this.ownTracks.set(focusId, new Set()).get(focusId)!).add(t);
       this.seenVideo.add(t);
       t.enabled = !usePhone.getState().call?.held;
       await vt.sender.replaceTrack(t);
@@ -1314,17 +1402,10 @@ class PhoneEngine {
   }
 }
 
-function describe(code: number, reason: string): string {
-  const known: Record<number, string> = {
-    404: "Number not found",
-    480: "Unavailable",
-    486: "Busy",
-    487: "Cancelled",
-    488: "No common audio codec",
-    503: "Service unavailable",
-    603: "Declined",
-  };
-  return known[code] ?? `${code} ${reason}`;
+/** Short title for the status line; the longer "what to do" hint goes in endHint. */
+function describe(code: number, reason: string): { endReason: string; endHint?: string } {
+  const e = humanSipError(code, reason);
+  return { endReason: e.title, endHint: e.fix };
 }
 
 export const phone = new PhoneEngine();

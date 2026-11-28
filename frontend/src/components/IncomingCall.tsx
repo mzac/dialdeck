@@ -1,3 +1,4 @@
+import { haptic } from "../lib/haptics";
 import { BellOff, Phone, PhoneOff, Video } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { displayName } from "../lib/contacts";
@@ -90,6 +91,7 @@ function FullScreenIncoming() {
               ref={answerBtn}
               aria-label={call.videoOffered ? "Answer with video" : "Answer"}
               onClick={() => {
+                haptic("success");
                 setPage("phone");
                 void phone.answer(call.id, { video: !!call.videoOffered });
               }}
@@ -105,6 +107,7 @@ function FullScreenIncoming() {
             <button
               aria-label="Answer audio only"
               onClick={() => {
+                haptic("success");
                 setPage("phone");
                 void phone.answer(call.id, { video: false });
               }}

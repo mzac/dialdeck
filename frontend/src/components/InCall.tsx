@@ -1,3 +1,4 @@
+import { haptic } from "../lib/haptics";
 import { Grid3x3, Mic, MicOff, Pause, Phone, PhoneForwarded, PhoneOff, Play, TriangleAlert, UserPlus, VolumeX, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import Dialpad from "./Dialpad";
@@ -80,8 +81,7 @@ export default function InCall({ call }: { call: Call }) {
               ? "On hold by them"
               : "";
   const addCall = async () => {
-    if (!call.held) await phone.toggleHold(call.id); // "Add call" holds the current call
-    setAdding(true);
+    if (await phone.ensureHeld(call.id)) setAdding(true); // "Add call" holds the current call first
   };
   const cancelAdd = () => {
     setAdding(false);
@@ -115,6 +115,7 @@ export default function InCall({ call }: { call: Call }) {
             />
           )}
         </div>
+        {failed && call.endHint && <div className="mt-1 text-center text-xs text-white/60">{call.endHint}</div>}
         {liveCalls.length === 2 && !failed && <CallList calls={liveCalls} focusId={call.id} multiLine={multi} />}
         {noAudio && (
           <button
@@ -183,7 +184,10 @@ export default function InCall({ call }: { call: Call }) {
           <span />
           <button
             aria-label="Hang up"
-            onClick={() => phone.hangup()}
+            onClick={() => {
+              haptic("success");
+              phone.hangup();
+            }}
             disabled={call.state === "ended"}
             className="mx-auto flex h-[4.75rem] w-[4.75rem] items-center justify-center rounded-full bg-red-500 shadow-lg transition active:scale-95 disabled:opacity-50"
           >
