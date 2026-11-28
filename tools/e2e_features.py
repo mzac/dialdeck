@@ -25,8 +25,10 @@ def _wait(cond, timeout: float = 20.0, step: float = 0.5) -> bool:
 
 
 def _hangup(page) -> None:
-    if page.get_by_role("button", name="Hang up").count():
-        page.get_by_role("button", name="Hang up").click()
+    try:  # the PBX side may already have ended the call (602 hangs up after reading digits)
+        page.get_by_role("button", name="Hang up").click(timeout=3000)
+    except Exception:
+        pass
     expect(page.get_by_label("Number")).to_be_visible(timeout=15000)
 
 
