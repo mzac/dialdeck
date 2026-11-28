@@ -1,5 +1,7 @@
 # ── Stage 1: build the React frontend ─────────────────────────────────────────
 FROM node:26.13.1-alpine3.24 AS frontend
+ARG VERSION=dev
+ENV DIALDECK_VERSION=${VERSION}
 WORKDIR /app/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund

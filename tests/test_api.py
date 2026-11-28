@@ -276,3 +276,17 @@ async def test_users_list_has_last_login_and_lines(admin, make_user):
     users = {u["username"]: u for u in (await admin.get("/api/users")).json()}
     assert users["alice"]["last_login_at"] is not None
     assert users["alice"]["lines_registered"] == 0 and users["alice"]["lines_total"] == 0
+
+
+async def test_favorites_reorder_is_per_user(make_user):
+    alice = await make_user("alice")
+    bob = await make_user("bob")
+    ids = [
+        (await alice.post("/api/favorites", json={"name": n, "number": str(i)})).json()["id"]
+        for i, n in enumerate("ABC")
+    ]
+    bob_id = (await bob.post("/api/favorites", json={"name": "B1", "number": "9"})).json()["id"]
+    r = await alice.put("/api/favorites/order", json={"ids": [ids[2], bob_id, ids[0]]})
+    assert [f["name"] for f in r.json()] == ["C", "A", "B"]
+    assert [f["name"] for f in (await alice.get("/api/favorites")).json()] == ["C", "A", "B"]
+    assert [f["name"] for f in (await bob.get("/api/favorites")).json()] == ["B1"]

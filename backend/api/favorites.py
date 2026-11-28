@@ -68,6 +68,24 @@ async def add_favorite(body: FavoriteIn, user: User = Depends(current_user), db:
     return _out(f)
 
 
+class OrderIn(BaseModel):
+    ids: list[int] = Field(max_length=MAX_FAVORITES)
+
+
+@router.put("/order", response_model=list[FavoriteOut])
+async def reorder_favorites(body: OrderIn, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    """Set the display order. Unknown or other users' ids are ignored; unlisted ones keep their relative order."""
+    rows = {
+        f.id: f
+        for f in await db.scalars(select(Favorite).where(Favorite.owner_id == user.id).order_by(Favorite.position))
+    }
+    ordered = [rows.pop(i) for i in body.ids if i in rows] + list(rows.values())
+    for pos, f in enumerate(ordered):
+        f.position = pos
+    await db.commit()
+    return [_out(f) for f in ordered]
+
+
 @router.put("/{fid}", response_model=FavoriteOut)
 async def update_favorite(
     fid: int, body: FavoriteIn, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)
