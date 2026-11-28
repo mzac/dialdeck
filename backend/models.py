@@ -37,6 +37,9 @@ class SipProfile(Base):
 
     server_host: Mapped[str] = mapped_column(String(253))
     server_port: Mapped[int] = mapped_column(Integer, default=5060)
+    # False: the user left the port empty (server_port holds the 5060 default) and DNS SRV may decide it.
+    # Rows from before this column existed count as explicit, so their behaviour is unchanged.
+    server_port_explicit: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
     transport: Mapped[str] = mapped_column(String(8), default="udp")
     username: Mapped[str] = mapped_column(String(64))
     auth_username: Mapped[str] = mapped_column(String(64), default="")

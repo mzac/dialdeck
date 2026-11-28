@@ -28,7 +28,9 @@ _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 # On Alpine (musl) Asterisk can't read the nameservers from /etc/resolv.conf (it asks the glibc resolver state), and it
 # logs this at ERROR level when /etc/resolv.conf only lists a loopback resolver (Docker's 127.0.0.11, node-local DNS).
 # pjsip then falls back to the system resolver (getaddrinfo): hostnames with A/AAAA records work, SRV/NAPTR lookups
-# do not (loading res_resolver_unbound does not change that: pjsip never gets nameservers). Show it as a NOTICE.
+# do not (loading res_resolver_unbound does not change that: pjsip never gets nameservers). DialDeck therefore looks up
+# SRV records itself for a bare domain with no port (backend/sipsrv.py) and sets the account's outbound proxy.
+# Show it as a NOTICE.
 _HARMLESS_ERRORS = ("system_create_resolver_and_set_nameservers",)
 
 
@@ -36,7 +38,7 @@ def _soften(text: str) -> str:
     if "ERROR[" in text and any(k in text for k in _HARMLESS_ERRORS):
         return (
             text.replace("ERROR[", "NOTICE[", 1)
-            + " (A/AAAA lookups work through the system resolver; SIP SRV/NAPTR lookups are unavailable: use an IP or a hostname with an A record)"
+            + " (A/AAAA lookups work through the system resolver; Asterisk's own SRV/NAPTR lookups are unavailable, DialDeck resolves SRV for accounts with a domain server and no port, see Settings > Connection status)"
         )
     return text
 
