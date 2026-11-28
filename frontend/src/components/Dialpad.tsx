@@ -30,7 +30,8 @@ export default function Dialpad({
 }) {
   const timer = useRef<number | null>(null);
   const handled = useRef(true); // true once this press has produced its key
-  const pointer = useRef(false); // a pointer press is in flight: its click must not repeat the key
+  const pressing = useRef(false); // a pointer press is in flight (between pointerdown and its up/cancel/leave)
+  const pointerEndAt = useRef(0); // when the last pointer press ended: the click that follows must not repeat the key
   const pressedAt = useRef(0);
   const longFor = (k: string) => longPress?.[k] ?? (k === "0" && !holdTone ? () => onKey("+") : undefined);
 
@@ -38,7 +39,7 @@ export default function Dialpad({
   // hold-tone mode) wait for release, because how long they are held decides what they do.
   const down = (e: React.PointerEvent, k: string) => {
     e.preventDefault();
-    pointer.current = true;
+    pressing.current = true;
     keyBeep(k);
     haptic("tap");
     pressedAt.current = Date.now();
@@ -57,6 +58,9 @@ export default function Dialpad({
     }
   };
   const up = (k: string) => {
+    if (!pressing.current) return;
+    pressing.current = false;
+    pointerEndAt.current = Date.now();
     unlockAudio(); // iOS only starts audio from tap-release gestures
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
@@ -66,16 +70,11 @@ export default function Dialpad({
     }
     handled.current = true;
   };
-  const cancel = (k: string) => {
-    pointer.current = false;
-    up(k);
-  };
+  // Touch browsers fire pointerleave right after pointerup and before click; up() ignores it once the press ended.
+  const cancel = (k: string) => up(k);
   // Keyboard (Enter/Space) and assistive tech send a bare click with no pointer events.
   const click = (k: string) => {
-    if (pointer.current) {
-      pointer.current = false;
-      return;
-    }
+    if (pressing.current || Date.now() - pointerEndAt.current < 1000) return;
     keyBeep(k);
     haptic("tap");
     if (holdTone) holdTone(k, 0);
@@ -92,7 +91,7 @@ export default function Dialpad({
           onPointerDown={(e) => down(e, k)}
           onPointerUp={() => up(k)}
           onPointerCancel={() => cancel(k)}
-          onPointerLeave={() => pointer.current && cancel(k)}
+          onPointerLeave={() => cancel(k)}
           onClick={() => click(k)}
           onContextMenu={(e) => e.preventDefault()}
           className={`mx-auto flex aspect-square w-full max-w-[4.75rem] touch-manipulation flex-col items-center justify-center rounded-full transition active:scale-95 ${
