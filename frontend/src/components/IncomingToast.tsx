@@ -3,7 +3,6 @@ import { useEffect, useState } from "react";
 import { displayName } from "../lib/contacts";
 import { haptic } from "../lib/haptics";
 import { useT } from "../lib/i18n";
-import { type LooseT } from "../lib/ringStyle";
 import { phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
 
@@ -36,7 +35,7 @@ export function useToastMode(callId: string | undefined): boolean {
 }
 
 export default function IncomingToast() {
-  const t = useT() as unknown as LooseT;
+  const t = useT();
   const call = usePhone((s) => s.call);
   const setPage = useApp((s) => s.setPage);
   const asToast = useToastMode(call?.state === "incoming" ? call.id : undefined);

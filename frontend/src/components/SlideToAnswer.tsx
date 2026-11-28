@@ -1,7 +1,6 @@
 import { Phone } from "lucide-react";
 import { useRef, useState } from "react";
 import { isRtl, useLocale, useT } from "../lib/i18n";
-import { type LooseT } from "../lib/ringStyle";
 
 const THRESHOLD = 0.85; // fraction of the track that counts as "answered"
 const STEP = 0.25;
@@ -11,7 +10,7 @@ const STEP = 0.25;
  * answers outright. The track mirrors in right-to-left languages.
  */
 export default function SlideToAnswer({ onAnswer, label }: { onAnswer: () => void; label?: string }) {
-  const t = useT() as unknown as LooseT;
+  const t = useT();
   useLocale();
   const text = label ?? t("incoming.slide");
   const track = useRef<HTMLDivElement>(null);

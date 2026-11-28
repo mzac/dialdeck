@@ -145,8 +145,6 @@ export function parsePattern(p: string | undefined): number[] | undefined {
   return parts;
 }
 
-/** `useT()` result for keys in `i18n/en/incoming.json`: `const t = useT() as LooseT` (MessageKey is not widened yet). */
-export type LooseT = (key: string, params?: Params) => string;
 
 // ---- last call with this caller (#44)
 

@@ -10,7 +10,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..asterisk.render import DialRules, validate_rules
 from ..database import get_db
 from ..deps import current_user, require_admin
-from ..schemas import PROFILE_COLORS
+from ..schemas import (
+    ALERT_INFO_MODES,
+    CID_PREFIX_RE,
+    CID_PRIVACY_MODES,
+    PROFILE_COLORS,
+    validate_alert_info,
+    validate_cid_prefix,
+    validate_cid_privacy,
+)
 from ..models import ProfileSettings, SipProfile, User
 from ..profiles import sync_asterisk
 
@@ -26,6 +34,9 @@ class SettingsIn(BaseModel):
     dial_rules: dict | None = None
     video: bool | None = None
     color: str | None = None
+    alert_info: str | None = None  # off | ring | intercom
+    cid_privacy: str | None = None  # none | header | prefix
+    cid_prefix: str | None = Field(default=None, max_length=8)
 
 
 def _rules_dict(r: DialRules) -> dict:
@@ -47,7 +58,16 @@ def settings_out(row: ProfileSettings | None, owner_id: int) -> dict:
     vm = row.voicemail_number if row and row.owner_id == owner_id else ""
     video = bool(row and row.owner_id == owner_id and row.video_enabled)
     color = row.color if row and row.owner_id == owner_id and row.color in PROFILE_COLORS else ""
-    return {"voicemail_number": vm, "dial_rules": _rules_dict(rules), "video": video, "color": color}
+    own = bool(row and row.owner_id == owner_id)
+    return {
+        "voicemail_number": vm,
+        "dial_rules": _rules_dict(rules),
+        "video": video,
+        "color": color,
+        "alert_info": row.alert_info if own and row.alert_info in ALERT_INFO_MODES else "off",
+        "cid_privacy": row.cid_privacy if own and row.cid_privacy in CID_PRIVACY_MODES else "none",
+        "cid_prefix": row.cid_prefix if own and CID_PREFIX_RE.fullmatch(row.cid_prefix or "") else "",
+    }
 
 
 async def _load(db: AsyncSession, owner_id: int, profile_id: int) -> dict:
@@ -77,10 +97,28 @@ async def _save(db: AsyncSession, owner_id: int, profile_id: int, body: Settings
     color = before["color"] if body.color is None else body.color
     if color and color not in PROFILE_COLORS:
         raise HTTPException(422, "Unknown line colour")
-    changed = row.owner_id != owner_id or before["dial_rules"] != _rules_dict(rules) or before["video"] != new_video
+    try:
+        alert_info = validate_alert_info(before["alert_info"] if body.alert_info is None else body.alert_info)
+        cid_privacy = validate_cid_privacy(before["cid_privacy"] if body.cid_privacy is None else body.cid_privacy)
+        cid_prefix = validate_cid_prefix(before["cid_prefix"] if body.cid_prefix is None else body.cid_prefix)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    if cid_privacy == "prefix" and not cid_prefix:
+        raise HTTPException(422, "Enter the prefix that hides your number (for example *67)")
+    changed = (
+        row.owner_id != owner_id
+        or before["dial_rules"] != _rules_dict(rules)
+        or before["video"] != new_video
+        or before["alert_info"] != alert_info
+        or before["cid_privacy"] != cid_privacy
+        or before["cid_prefix"] != cid_prefix
+    )
     row.owner_id = owner_id
     row.video_enabled = new_video
     row.color = color
+    row.alert_info = alert_info
+    row.cid_privacy = cid_privacy
+    row.cid_prefix = cid_prefix
     row.voicemail_number = voicemail
     row.dial_rules_json = json.dumps(_rules_dict(rules))
     await db.commit()

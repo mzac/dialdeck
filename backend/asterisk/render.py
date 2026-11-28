@@ -216,6 +216,9 @@ class ProfileConf:
     policy: OutboundPolicy = field(default_factory=OutboundPolicy)  # the owner's outbound policy
     video: bool = False  # per-profile opt-in; passes VP8/H.264 through Asterisk (it cannot transcode video)
     screening: Screening = field(default_factory=Screening)
+    alert_info: str = "off"  # off | ring | intercom: pass the caller's Alert-Info / Call-Info on to the browser leg
+    cid_privacy: str = "none"  # none | header | prefix: how "hide my number" is done on outbound calls
+    cid_prefix: str = ""  # e.g. "*67", dialled in front of the number in `prefix` mode
 
 
 @dataclass
@@ -237,6 +240,15 @@ class Runtime:
 
 # Same order on both legs: Asterisk relays video frames untouched, so the legs must agree on the codec.
 VIDEO_CODECS = ("vp8", "h264")
+
+
+ALERT_INFO_MODES = ("off", "ring", "intercom")
+CID_PRIVACY_MODES = ("none", "header", "prefix")
+CID_PREFIX_RE = re.compile(r"[*#0-9]{1,6}")
+# Alert-Info / Call-Info values from the caller reach the dialplan only through FILTER() with this whitelist (no `,`,
+# `$`, `{`, `}`, `[`, `]`, backslash, quotes or whitespace) and are cut to HEADER_MAX characters.
+HEADER_FILTER = "A-Za-z0-9<>:;=._/@-"
+HEADER_MAX = 128
 
 
 def esc(value: str) -> str:
@@ -262,6 +274,9 @@ def render_profile_pjsip(p: ProfileConf) -> str:
     if p.transport == "tcp":
         server += ";transport=tcp"  # added after escaping: this ';' is a real URI parameter
     transport = f"transport-{p.transport}"
+    if p.cid_privacy not in CID_PRIVACY_MODES:
+        raise ValueError("invalid caller ID privacy mode")
+    trust_id = "trust_id_outbound=yes\n" if p.cid_privacy == "header" else ""  # sends "Privacy: id" when pres=prohib
     codecs = ",".join(p.codecs + (list(VIDEO_CODECS) if p.video else []))
     web_codecs = "opus,ulaw,alaw" + ("," + ",".join(VIDEO_CODECS) if p.video else "")
     video_opt = "max_video_streams=1\n" if p.video else ""
@@ -299,7 +314,7 @@ force_rport=yes
 rewrite_contact=yes
 dtmf_mode=rfc4733
 send_rpid=yes
-; res_pjsip_refer is loaded for the browser leg; without this the PBX could REFER this
+{trust_id}; res_pjsip_refer is loaded for the browser leg; without this the PBX could REFER this
 ; endpoint too, and the transferred call would land in {n['in']}.
 allow_transfer=no
 ; Unsolicited MWI NOTIFYs from the PBX update this mailbox; the app reads it from AMI MessageWaiting events.
@@ -462,6 +477,62 @@ def _screening_block(p: ProfileConf) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _privacy_block(p: ProfileConf) -> str:
+    """Per-call "hide my number" in `pN-out`, driven by the browser's `X-DialDeck-Privacy: 1` header. Empty when off.
+    It sits after the dial rules and before `go`, so emergency numbers (which jump straight to `go`) never hide the
+    caller. The prefix is validated (schemas.validate_cid_prefix) and goes through esc() as well."""
+    mode = p.cid_privacy
+    if mode not in CID_PRIVACY_MODES:
+        raise ValueError("invalid caller ID privacy mode")
+    if mode == "none":
+        return ""
+    if mode == "header":
+        act = " same => n,Set(CALLERID(pres)=prohib)\n"
+    else:
+        if not p.cid_prefix:
+            return ""
+        if not CID_PREFIX_RE.fullmatch(p.cid_prefix):
+            raise ValueError("invalid caller ID prefix")
+        act = f" same => n,Set(DIALNUM={esc(p.cid_prefix)}${{DIALNUM}})\n"
+    return (
+        ' same => n,GotoIf($["${PJSIP_HEADER(read,X-DialDeck-Privacy)}"!="1"]?pvend)\n'
+        + act
+        + " same => n(pvend),NoOp()\n"
+    )
+
+
+def _alert_info_blocks(p: ProfileConf) -> tuple[str, str, str]:
+    """(variables for `pN-in`, the pre-dial handler extension, the extra Dial() option). All empty when off.
+
+    The caller's Alert-Info and Call-Info are filtered to HEADER_FILTER and cut to HEADER_MAX, stored in DD_AI / DD_CI
+    and copied onto the browser leg's INVITE as X-DialDeck-Alert-Info / X-DialDeck-Call-Info by `ddpre`. `ddpre` is an
+    exact-match extension in this profile's own `pN-in`, and it hangs up unless it runs on this profile's browser
+    channel, so a call that dials the name `ddpre` straight into the context does nothing."""
+    if p.alert_info not in ALERT_INFO_MODES:
+        raise ValueError("invalid alert-info mode")
+    if p.alert_info == "off":
+        return "", "", ""
+    n = endpoint_names(p.id)
+    flt = esc(HEADER_FILTER)
+    sets = ""
+    for var, hdr in (("DD_AI", "Alert-Info"), ("DD_CI", "Call-Info")):
+        sets += f" same => n,Set({var}=${{FILTER({flt},${{PJSIP_HEADER(read,{hdr})}})}})\n"
+        sets += f" same => n,Set({var}=${{{var}:0:{HEADER_MAX}}})\n"
+    pre = (
+        f" ; Pre-dial handler (Dial b option): runs on the {n['web']} channel before it dials.\n"
+        f'exten => ddpre,1,GotoIf($[${{REGEX("^PJSIP/{n['web']}-" ${{CHANNEL(name)}})}}]?ok)\n'
+        " same => n,Hangup()\n"
+        " same => n(ok),Set(AI=${MASTER_CHANNEL(DD_AI)})\n"
+        ' same => n,GotoIf($["${AI}"=""]?ci)\n'
+        " same => n,Set(PJSIP_HEADER(add,X-DialDeck-Alert-Info)=${AI})\n"
+        " same => n(ci),Set(CI=${MASTER_CHANNEL(DD_CI)})\n"
+        ' same => n,GotoIf($["${CI}"=""]?done)\n'
+        " same => n,Set(PJSIP_HEADER(add,X-DialDeck-Call-Info)=${CI})\n"
+        " same => n(done),Return()\n"
+    )
+    return sets, pre, f",b({n['in']}^ddpre^1)"
+
+
 def render_profile_dialplan(p: ProfileConf) -> str:
     n = endpoint_names(p.id)
     pattern = "_[0-9a-zA-Z+*#]!"
@@ -493,6 +564,8 @@ def render_profile_dialplan(p: ProfileConf) -> str:
             " same => n,PJSIPHangup(403)\n"  # SIP 403: the policy (call screening uses 603 for blocked callers)
             " same => n,Hangup(21)\n"  # fallback if the app is missing
         )
+    privacy = _privacy_block(p)
+    ai_set, ai_pre, ai_dial = _alert_info_blocks(p)
     return f"""
 [{n['out']}]
 {specials}; Built-in audio test: answered and echoed locally, never dialled upstream (exact match beats the pattern below).
@@ -516,7 +589,7 @@ exten => {pattern},1,NoOp(DialDeck profile {p.id}: outbound to ${{EXTEN}})
  same => n,UserEvent(DialDeckCallEnd,Profile: {p.id},Uniqueid: ${{UNIQUEID}},Direction: ${{DD_DIR}},Number: ${{DD_NUM}},Name: ${{DD_NAME}},Status: ANSWER,Answered: ${{ANSWEREDTIME}},Cause: 16)
  same => n,Set(DD_REC=)
  same => n(dial),Set(DIALNUM=${{NUMBER}})
-{pre}{rules}{post} same => n(go),Dial(PJSIP/${{DIALNUM}}@{n['up']},120)
+{pre}{rules}{post}{privacy} same => n(go),Dial(PJSIP/${{DIALNUM}}@{n['up']},120)
  same => n,Hangup()
 {deny} same => n(bad),Hangup(28)
 
@@ -526,7 +599,7 @@ exten => {pattern},1,NoOp(DialDeck profile {p.id}: outbound to ${{EXTEN}})
  same => n,Set(DD_DIR=in)
  same => n,Set(DD_NUM=${{URIENCODE(${{CALLERID(num)}})}})
  same => n,Set(DD_NAME=${{URIENCODE(${{CALLERID(name)}})}})
- same => n,UserEvent(DialDeckCallStart,Profile: {p.id},Uniqueid: ${{UNIQUEID}},Direction: in,Number: ${{DD_NUM}},Name: ${{DD_NAME}})
+{ai_set} same => n,UserEvent(DialDeckCallStart,Profile: {p.id},Uniqueid: ${{UNIQUEID}},Direction: in,Number: ${{DD_NUM}},Name: ${{DD_NAME}})
  same => n,Set(TARGETS=${{PJSIP_DIAL_CONTACTS({n['web']})}})
  same => n,GotoIf($["${{TARGETS}}"!=""]?dial)
  ; No browser online: tell the app (it pushes a notification), keep the caller ringing
@@ -541,9 +614,9 @@ exten => {pattern},1,NoOp(DialDeck profile {p.id}: outbound to ${{EXTEN}})
  same => n,Set(WAITED=$[${{WAITED}} + 1])
  same => n,GotoIf($[${{WAITED}} < {WAKE_SECONDS}]?wait)
  same => n,Hangup(20)
- same => n(dial),Dial(${{TARGETS}},45)
+ same => n(dial),Dial(${{TARGETS}},45{ai_dial})
  same => n,Hangup()
-"""
+{ai_pre}"""
 
 
 def render_profiles(profiles: list[ProfileConf]) -> dict[str, str]:

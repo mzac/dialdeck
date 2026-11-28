@@ -6,7 +6,7 @@ import { api } from "../api";
 import { displayName } from "../lib/contacts";
 import { formatDuration, relativeDay } from "../lib/format";
 import { useT } from "../lib/i18n";
-import { type HistoryRow, type LooseT, pickLastCall, useRingStyle } from "../lib/ringStyle";
+import { type HistoryRow, pickLastCall, useRingStyle } from "../lib/ringStyle";
 import { toast } from "../lib/toast";
 import { phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
@@ -39,7 +39,7 @@ export default function IncomingCall() {
 }
 
 function FullScreenIncoming() {
-  const t = useT() as unknown as LooseT;
+  const t = useT();
   const call = usePhone((s) => s.call);
   const style = useRingStyle();
   const [last, setLast] = useState("");

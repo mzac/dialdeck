@@ -7,6 +7,9 @@ import { api, type Codec, type Profile } from "../api";
 import { humanSipError, humanTransportError } from "../lib/sipErrors";
 import { findPreset, PRESETS } from "../lib/presets";
 import { canVideo } from "../lib/videoDevices";
+import { useT } from "../lib/i18n";
+import { type LineAlertMode } from "../lib/alertInfo";
+import { type PrivacyMode, setLineAlertMode, setLinePrivacyMode } from "../lib/intercom";
 import { phone } from "../phone/engine";
 import { useApp } from "../store";
 
@@ -458,6 +461,7 @@ export function ProfileForm({
       </section>
 
       {profile && <VideoCallsToggle profileId={profile.id} userId={ownerId ? Number(ownerId) : undefined} />}
+      {profile && <AlertPrivacySettings profileId={profile.id} userId={ownerId ? Number(ownerId) : undefined} />}
 
       {error && <p className="text-sm whitespace-pre-line text-danger">{error}</p>}
 
@@ -529,6 +533,87 @@ function VideoCallsToggle({ profileId, userId }: { profileId: number; userId?: n
         <input aria-label="Video calls" type="checkbox" className="h-5 w-5 shrink-0 accent-[var(--accent)]" checked={on} onChange={(e) => void change(e.target.checked)} />
       </label>
       {msg && <p className="px-4 pb-3 text-sm text-danger">{msg}</p>}
+    </section>
+  );
+}
+
+/** Per-account distinctive ring / intercom mode and caller-ID privacy. Saves on its own, like the video toggle. */
+function AlertPrivacySettings({ profileId, userId }: { profileId: number; userId?: number }) {
+  const t = useT();
+  const base = userId !== undefined ? `/api/users/${userId}/profiles/${profileId}/settings` : `/api/profiles/${profileId}/settings`;
+  const [alert, setAlert] = useState<LineAlertMode>("off");
+  const [priv, setPriv] = useState<PrivacyMode>("none");
+  const [prefix, setPrefix] = useState("");
+  const [msg, setMsg] = useState("");
+  useEffect(() => {
+    api
+      .get<{ alert_info?: LineAlertMode; cid_privacy?: PrivacyMode; cid_prefix?: string }>(base)
+      .then((s) => {
+        setAlert(s.alert_info ?? "off");
+        setPriv(s.cid_privacy ?? "none");
+        setPrefix(s.cid_prefix ?? "");
+      })
+      .catch(() => {});
+  }, [base]);
+  async function save(body: { alert_info?: LineAlertMode; cid_privacy?: PrivacyMode; cid_prefix?: string }) {
+    setMsg("");
+    try {
+      const s = await api.put<{ alert_info: LineAlertMode; cid_privacy: PrivacyMode; cid_prefix: string; sync_error?: string }>(base, body);
+      setAlert(s.alert_info);
+      setPriv(s.cid_privacy);
+      setPrefix(s.cid_prefix);
+      if (userId === undefined) {
+        setLineAlertMode(profileId, s.alert_info);
+        setLinePrivacyMode(profileId, s.cid_privacy);
+      }
+      if (s.sync_error) setMsg(`Saved, but the phone server did not accept it: ${s.sync_error}`);
+    } catch (e) {
+      setMsg(t("intercom.line.saveFailed", { error: String((e as Error).message ?? e) }));
+    }
+  }
+  return (
+    <section className="card space-y-4 p-4">
+      <div>
+        <label className="label" htmlFor="line-alert">
+          {t("intercom.line.alertLabel")}
+        </label>
+        <select id="line-alert" className="input" value={alert} onChange={(e) => void save({ alert_info: e.target.value as LineAlertMode })}>
+          <option value="off">{t("intercom.line.off")}</option>
+          <option value="ring">{t("intercom.line.ring")}</option>
+          <option value="intercom">{t("intercom.line.intercom")}</option>
+        </select>
+        <p className="mt-1 text-xs text-muted">{t("intercom.line.alertHelp")}</p>
+      </div>
+      <div>
+        <label className="label" htmlFor="line-privacy">
+          {t("intercom.line.privacyLabel")}
+        </label>
+        <select id="line-privacy" className="input" value={priv} onChange={(e) => (e.target.value === "prefix" ? setPriv("prefix") : void save({ cid_privacy: e.target.value as PrivacyMode }))}>
+          <option value="none">{t("intercom.line.privacyNone")}</option>
+          <option value="header">{t("intercom.line.privacyHeader")}</option>
+          <option value="prefix">{t("intercom.line.privacyPrefix")}</option>
+        </select>
+        {priv === "prefix" && (
+          <div className="mt-2">
+            <label className="label" htmlFor="line-prefix">
+              {t("intercom.line.prefixLabel")}
+            </label>
+            <input
+              id="line-prefix"
+              dir="ltr"
+              className="input"
+              value={prefix}
+              maxLength={6}
+              placeholder="*67"
+              inputMode="tel"
+              onChange={(e) => setPrefix(e.target.value.replace(/[^0-9*#]/g, ""))}
+              onBlur={() => prefix && void save({ cid_privacy: "prefix", cid_prefix: prefix })}
+            />
+          </div>
+        )}
+        {priv !== "none" && <p className="mt-1 text-xs text-muted">{t("intercom.line.privacyHelp")}</p>}
+      </div>
+      {msg && <p className="text-sm text-danger">{msg}</p>}
     </section>
   );
 }

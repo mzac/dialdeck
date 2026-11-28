@@ -1,6 +1,6 @@
 import { type ReactNode, useId } from "react";
 import { useT } from "../../lib/i18n";
-import { type LooseT, RING_MODES, type RingMode, setRingStyle, useRingStyle } from "../../lib/ringStyle";
+import { RING_MODES, type RingMode, setRingStyle, useRingStyle } from "../../lib/ringStyle";
 
 const MODE_KEY: Record<RingMode, string> = {
   ring: "ringing.modeRing",
@@ -31,7 +31,7 @@ function Toggle({ label, help, on, onChange }: { label: string; help: string; on
 
 /** Settings > Ringing on this device (ring style, per browser: localStorage). Mounted by the integrator. */
 export default function RingingSection() {
-  const t = useT() as unknown as LooseT;
+  const t = useT();
   const s = useRingStyle();
   return (
     <section className="card space-y-4 p-4" aria-labelledby="ringing-title">

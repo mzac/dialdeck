@@ -4,12 +4,11 @@ import { displayName } from "../lib/contacts";
 import { phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
 import { useT } from "../lib/i18n";
-import { type LooseT } from "../lib/ringStyle";
 
 /** A second call rang while you are on one: a banner, not a full-screen takeover. */
 export default function CallWaitingBanner() {
   const waiting = usePhone((s) => s.calls.find((c) => c.state === "incoming" && c.id !== s.call?.id));
-  const t = useT() as unknown as LooseT;
+  const t = useT();
   const multi = useApp((s) => s.profiles.filter((p) => p.is_enabled).length > 1);
   if (!waiting) return null;
   const name = displayName(waiting.remote, waiting.remoteName) || waiting.remote || t("incoming.unknown");

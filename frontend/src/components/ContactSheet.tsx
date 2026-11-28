@@ -5,6 +5,9 @@ import { LABELS, type ContactInput, type NumberLabel, closeContactSheet, useCont
 import { useApp } from "../store";
 import { effectiveChoice } from "../lib/ringtones";
 import RingtonePicker from "./RingtonePicker";
+import { type ContactAnswer } from "../lib/alertInfo";
+import { useT } from "../lib/i18n";
+import { contactAutoAnswer, saveContactAutoAnswer } from "../lib/intercom";
 
 type Row = { label: NumberLabel; number: string };
 
@@ -43,6 +46,8 @@ export default function ContactSheet({ id, initial, onClose }: { id: number | nu
   const [ringtone, setRingtone] = useState(initial.ringtone);
   const [pref, setPref] = useState<number | null>(profiles.some((p) => p.id === initial.preferred_profile_id) ? initial.preferred_profile_id : null); // a deleted line's id may be reused
   const [rows, setRows] = useState<Row[]>(initial.numbers.length ? initial.numbers.map((n) => ({ label: n.label, number: n.number })) : [{ label: "mobile", number: "" }]);
+  const t = useT();
+  const [autoAnswer, setAutoAnswer] = useState<ContactAnswer>(id === null ? "off" : contactAutoAnswer(id));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const ref = useRef<HTMLInputElement>(null);
@@ -62,6 +67,7 @@ export default function ContactSheet({ id, initial, onClose }: { id: number | nu
         preferred_profile_id: pref,
         numbers: rows.filter((r) => r.number.trim()).map((r) => ({ label: r.label, number: r.number.trim() })),
       });
+      if (id !== null && autoAnswer !== contactAutoAnswer(id)) await saveContactAutoAnswer(id, autoAnswer);
       onClose();
     } catch (e) {
       setError((e as Error).message);
@@ -156,6 +162,19 @@ export default function ContactSheet({ id, initial, onClose }: { id: number | nu
             <RingtonePicker value={ringtone} onChange={setRingtone} noneLabel="Default" defaultId={effectiveChoice()} manage={false} />
           </div>
         </details>
+        {id !== null && (
+          <div>
+            <label className="label" htmlFor="ct-autoanswer">
+              {t("intercom.contact.autoAnswer")}
+            </label>
+            <select id="ct-autoanswer" className="input" value={autoAnswer} onChange={(e) => setAutoAnswer(e.target.value as ContactAnswer)}>
+              <option value="off">{t("intercom.contact.off")}</option>
+              <option value="muted">{t("intercom.contact.muted")}</option>
+              <option value="open">{t("intercom.contact.open")}</option>
+            </select>
+            {autoAnswer === "open" && <p className="mt-1 text-xs text-danger">{t("intercom.contact.openWarning")}</p>}
+          </div>
+        )}
         <div>
           <label className="label" htmlFor="ct-notes">
             Notes

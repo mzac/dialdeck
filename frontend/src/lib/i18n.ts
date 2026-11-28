@@ -18,8 +18,12 @@ import { api } from "../api";
 import core from "../i18n/en/core.json";
 import dialer from "../i18n/en/dialer.json";
 import directory from "../i18n/en/directory.json";
+import incoming from "../i18n/en/incoming.json";
+import intercom from "../i18n/en/intercom.json";
 
-export type MessageKey = keyof typeof core | keyof typeof dialer | keyof typeof directory;
+export type MessageKey = keyof typeof core | keyof typeof dialer | keyof typeof directory | keyof typeof incoming | keyof typeof intercom;
+
+
 
 
 export type Params = Record<string, string | number>;
