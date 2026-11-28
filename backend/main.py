@@ -4,10 +4,11 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
-from . import config, database
-from .api import auth, favorites, phone, profiles, push, users
+from . import config, database, models_ops, sso  # noqa: F401  (models_ops registers its tables)
+from .api import admin, auth, favorites, phone, profiles, push, users
+from .asterisk import ami
 from .asterisk.manager import asterisk
 from .auth import hash_password
 from .models import User
@@ -52,8 +53,10 @@ async def lifespan(app: FastAPI):
         await asterisk.stop()
 
 
+sso.install_peer_capture()
 app = FastAPI(title="DialDeck", version=config.VERSION, lifespan=lifespan, docs_url=None, redoc_url=None)
 app.include_router(auth.router)
+app.include_router(admin.router)
 app.include_router(users.router)
 app.include_router(profiles.router)
 app.include_router(profiles.admin_router)
@@ -63,9 +66,30 @@ app.include_router(push.router)
 app.include_router(favorites.router)
 
 
+CSP = "; ".join(
+    [
+        "default-src 'self'",
+        "script-src 'self'",
+        "style-src 'self' 'unsafe-inline'",  # a few inline style="" attributes (level meters)
+        "img-src 'self' data:",
+        "connect-src 'self' ws: wss:",
+        "media-src 'self' blob:",
+        "worker-src 'self'",
+        "manifest-src 'self'",
+        "frame-ancestors 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+        "object-src 'none'",
+    ]
+)
+
+
 @app.middleware("http")
 async def security_headers(request, call_next):
     resp = await call_next(request)
+    resp.headers.setdefault("Content-Security-Policy", CSP)
+    if request.url.scheme == "https":  # with --proxy-headers this follows a trusted proxy's X-Forwarded-Proto
+        resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     resp.headers.setdefault("Referrer-Policy", "same-origin")
     resp.headers.setdefault("X-Frame-Options", "DENY")
@@ -76,6 +100,30 @@ async def security_headers(request, call_next):
 @app.get("/health")
 async def health():
     return {"ok": True, "version": config.VERSION}
+
+
+@app.get("/ready")
+async def ready():
+    """Readiness: SQLite answers, and Asterisk is running and answers an AMI request (unless disabled)."""
+    checks: dict[str, str] = {}
+    try:
+        async with database.SessionLocal() as db:
+            await db.execute(text("SELECT 1"))
+        checks["db"] = "ok"
+    except Exception as exc:  # noqa: BLE001
+        checks["db"] = f"error: {exc}"
+    if not config.ASTERISK_ENABLED:
+        checks["asterisk"] = "disabled"
+    elif not (asterisk.proc and asterisk.proc.returncode is None):
+        checks["asterisk"] = "error: process not running"
+    else:
+        try:
+            await ami.action(asterisk.ami_secret, "PJSIPShowContacts", "ContactList", timeout=3)
+            checks["asterisk"] = "ok"
+        except (OSError, TimeoutError, ami.AMIError) as exc:
+            checks["asterisk"] = f"error: {exc or type(exc).__name__}"
+    ok = all(v in ("ok", "disabled") for v in checks.values())
+    return JSONResponse({"ok": ok, "version": config.VERSION, "checks": checks}, status_code=200 if ok else 503)
 
 
 @app.get("/api/version")

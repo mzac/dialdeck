@@ -1,0 +1,161 @@
+import { type FormEvent, useEffect, useState } from "react";
+import { api } from "../api";
+
+/** Two-step sign-in (authenticator app). Self-contained: drop <TotpSetup /> into a settings page. */
+export default function TotpSetup() {
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [pending, setPending] = useState<{ secret: string; uri: string } | null>(null);
+  const [code, setCode] = useState("");
+  const [password, setPassword] = useState("");
+  const [asking, setAsking] = useState(false); // asking for the password to turn it off
+  const [error, setError] = useState("");
+  const [copied, setCopied] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api
+      .get<{ enabled: boolean }>("/api/auth/totp")
+      .then((r) => setEnabled(r.enabled))
+      .catch(() => setEnabled(null));
+  }, []);
+
+  async function run(fn: () => Promise<void>) {
+    setBusy(true);
+    setError("");
+    try {
+      await fn();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const start = () => run(async () => setPending(await api.post("/api/auth/totp/setup")));
+
+  const enable = (e: FormEvent) => {
+    e.preventDefault();
+    return run(async () => {
+      await api.post("/api/auth/totp/enable", { code });
+      setEnabled(true);
+      setPending(null);
+      setCode("");
+    });
+  };
+
+  const disable = (e: FormEvent) => {
+    e.preventDefault();
+    return run(async () => {
+      await api.post("/api/auth/totp/disable", { password });
+      setEnabled(false);
+      setAsking(false);
+      setPassword("");
+    });
+  };
+
+  async function copy(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* clipboard blocked: the text is selectable anyway */
+    }
+  }
+
+  if (enabled === null) return null;
+
+  return (
+    <div className="card space-y-3 p-4">
+      <div>
+        <h3 className="font-medium">Two-step sign-in</h3>
+        <p className="text-sm text-muted">
+          {enabled
+            ? "On. Signing in with your password also asks for a code from your authenticator app."
+            : "Ask for a 6-digit code from an authenticator app when signing in with a password."}
+        </p>
+      </div>
+
+      {!enabled && !pending && (
+        <button className="btn-ghost" onClick={start} disabled={busy}>
+          Set up
+        </button>
+      )}
+
+      {!enabled && pending && (
+        <form onSubmit={enable} className="space-y-3">
+          <p className="text-sm">
+            In your authenticator app (Google Authenticator, Aegis, 1Password…) add an account by entering this key:
+          </p>
+          <code className="block break-all rounded-xl bg-surface-2 p-3 text-sm select-all">{pending.secret}</code>
+          <div className="flex gap-2">
+            <button type="button" className="btn-ghost" onClick={() => copy(pending.secret)}>
+              {copied ? "Copied" : "Copy key"}
+            </button>
+            <a className="btn-ghost" href={pending.uri}>
+              Open in app
+            </a>
+          </div>
+          <div>
+            <label className="label" htmlFor="totp-code">
+              Then enter the 6-digit code it shows
+            </label>
+            <input
+              id="totp-code"
+              className="input"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={7}
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              required
+            />
+          </div>
+          <div className="flex gap-2">
+            <button className="btn-primary" disabled={busy}>
+              Turn on
+            </button>
+            <button type="button" className="btn-ghost" onClick={() => setPending(null)}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+
+      {enabled && !asking && (
+        <button className="btn-ghost text-danger" onClick={() => setAsking(true)}>
+          Turn off
+        </button>
+      )}
+
+      {enabled && asking && (
+        <form onSubmit={disable} className="space-y-3">
+          <div>
+            <label className="label" htmlFor="totp-pw">
+              Your password
+            </label>
+            <input
+              id="totp-pw"
+              className="input"
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+            />
+          </div>
+          <div className="flex gap-2">
+            <button className="btn-primary" disabled={busy}>
+              Turn off
+            </button>
+            <button type="button" className="btn-ghost" onClick={() => setAsking(false)}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+
+      {error && <p className="text-sm text-danger">{error}</p>}
+    </div>
+  );
+}

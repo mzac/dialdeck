@@ -42,9 +42,10 @@ spec:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: { drop: [ALL] }
-          readinessProbe:
-            httpGet: { path: /health, port: http }
+          readinessProbe:  # /ready also checks SQLite and Asterisk; /health is plain liveness
+            httpGet: { path: /ready, port: http }
             periodSeconds: 10
+            failureThreshold: 6
           livenessProbe:
             httpGet: { path: /health, port: http }
             initialDelaySeconds: 20

@@ -4,6 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .auth import COOKIE_NAME, read_token
 from .database import get_db
 from .models import User
+from .sso import proxy_header_active, proxy_user
 
 
 async def user_from_cookie(token: str | None, db: AsyncSession) -> User | None:
@@ -20,7 +21,10 @@ async def user_from_cookie(token: str | None, db: AsyncSession) -> User | None:
 
 async def current_user_any(request: Request, db: AsyncSession = Depends(get_db)) -> User:
     """Signed-in user, even if they still have to change their password."""
-    user = await user_from_cookie(request.cookies.get(COOKIE_NAME), db)
+    if proxy_header_active(request):  # the proxy decides who this is: an old cookie must not override it
+        user = await proxy_user(request, db)
+    else:
+        user = await user_from_cookie(request.cookies.get(COOKIE_NAME), db)
     if not user:
         raise HTTPException(401, "Not signed in")
     return user

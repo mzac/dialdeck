@@ -15,7 +15,8 @@ work, incoming calls never ring, or calls have no audio.
 ## HTTPS is required
 
 Browsers only grant microphone access on secure pages (`https://` or `http://localhost`). Use any reverse proxy and
-set `COOKIE_SECURE=true`. It must pass WebSocket upgrades on `/ws-sip` and keep them open for long calls.
+pass `X-Forwarded-Proto` and put the proxy's IP in `FORWARDED_ALLOW_IPS`. DialDeck then marks the session cookie
+`Secure` and sends HSTS automatically (`COOKIE_SECURE=true` forces the cookie flag). It must pass WebSocket upgrades on `/ws-sip` and keep them open for long calls.
 
 ### Caddy
 
@@ -113,6 +114,26 @@ Ingress host and TLS before applying. The manifests run as non-root with a read-
 
 ## Backup
 
-Back up the `/data` volume (database) **and** your `SECRET_KEY` (or `/data/secret.key`). Without the key, saved SIP
-passwords can't be decrypted and must be entered again. Asterisk's generated config lives in `/tmp` inside the
-container and is rebuilt on every start, so there's nothing to back up there.
+```bash
+docker exec dialdeck python -m backend.cli backup --out /data/backup.tar.gz
+docker exec dialdeck python -m backend.cli restore /path/to/backup.tar.gz   # with DialDeck stopped
+```
+
+The archive has a consistent copy of the database, `secret.key`, the push (VAPID) key and a manifest. Admins can
+also download it from `GET /api/admin/backup`. **It contains the encryption key, so it exposes every saved SIP
+password: store it like a password vault.** If you set `SECRET_KEY` in the environment, it is not in the archive;
+back that value up separately, since without it saved SIP passwords can't be decrypted. Asterisk's generated config
+lives in `/tmp` inside the container and is rebuilt on every start, so there's nothing to back up there.
+Details in [security.md](security.md).
+
+## Health checks and image tags
+
+`/health` is plain liveness. `/ready` also checks SQLite and Asterisk and returns 503 naming the failing check; the
+Docker `HEALTHCHECK` and the Kubernetes readiness probe use it. Run `ghcr.io/mzac/dialdeck:latest` for tagged
+releases, or `:edge` to follow `main` (`:X.Y.Z` and `:sha-xxxxxxx` pin an exact build).
+
+## Single sign-on
+
+Forward-auth header sign-in (Authelia, Authentik, oauth2-proxy) and OIDC are configured with environment variables.
+See [security.md](security.md). For header auth, set `AUTH_PROXY_HEADER` and make sure only your proxy can reach
+port 8000 and that it strips client-supplied copies of the header.

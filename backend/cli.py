@@ -2,11 +2,13 @@
 
 import asyncio
 import getpass
+import os
+from pathlib import Path
 
 import typer
 from sqlalchemy import select
 
-from . import database
+from . import backup, database
 from .auth import hash_password
 from .models import User
 
@@ -34,6 +36,44 @@ def reset_password(username: str):
 
     asyncio.run(run())
     typer.echo("Password updated.")
+
+
+@app.command("backup")
+def backup_cmd(out: Path = typer.Option(None, "--out", help="Archive path (default: ./dialdeck-backup-DATE.tar.gz)")):
+    """Write a .tar.gz with the database, secret.key, VAPID key and a manifest. It holds the encryption key!"""
+    dest = out or Path(backup.backup_filename())
+    try:
+        manifest = backup.create_backup(dest)
+    except FileNotFoundError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(1)
+    for w in manifest["warnings"]:
+        typer.echo(f"WARNING: {w}", err=True)
+    typer.echo(f"Wrote {dest} ({', '.join(manifest['files'])}).")
+    typer.echo("This archive contains the encryption key, so it exposes every saved SIP password. Store it securely.")
+
+
+@app.command("restore")
+def restore_cmd(
+    path: Path,
+    force: bool = typer.Option(False, "--force", help="Restore even if the app seems to be running"),
+):
+    """Replace the database and keys in DATA_DIR with a backup. Stop DialDeck first."""
+    if not path.is_file():
+        raise typer.BadParameter(f"{path} not found")
+    if not force and backup.app_running():
+        typer.echo("DialDeck seems to be running. Stop it first (or pass --force).", err=True)
+        raise typer.Exit(1)
+    try:
+        manifest = backup.restore_backup(path)
+    except ValueError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(1)
+    typer.echo(f"Restored {', '.join(manifest['files'])} from a backup made {manifest.get('created_at', '?')}.")
+    if "secret.key" in manifest["files"] and os.getenv("SECRET_KEY", "").strip():
+        typer.echo("NOTE: SECRET_KEY is set in the environment and overrides the restored secret.key.", err=True)
+    elif "secret.key" not in manifest["files"] and not os.getenv("SECRET_KEY", "").strip():
+        typer.echo("WARNING: the backup has no secret.key and SECRET_KEY isn't set.", err=True)
 
 
 if __name__ == "__main__":

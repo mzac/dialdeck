@@ -43,8 +43,8 @@ VOLUME ["/data"]
 # 8000/tcp web + API + phone WebSocket; 5060 SIP from your PBX (SIP_PORT); 10000-10099/udp call audio
 EXPOSE 8000 5060/udp 5060/tcp 10000-10099/udp
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-  CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).status == 200 else 1)"
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=4)"
 
 # tini reaps Asterisk and forwards signals so calls hang up cleanly on stop.
 ENTRYPOINT ["/sbin/tini", "--"]

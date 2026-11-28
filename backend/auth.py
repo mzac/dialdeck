@@ -24,6 +24,23 @@ def verify_password(password: str, hashed: str) -> bool:
         return False
 
 
+def cookie_secure(request) -> bool:
+    """Secure flag: forced by COOKIE_SECURE=true, otherwise automatic when the request is HTTPS."""
+    return config.COOKIE_SECURE or request.url.scheme == "https"
+
+
+def set_session_cookie(resp, request, user) -> None:
+    resp.set_cookie(
+        COOKIE_NAME,
+        make_token(user.id, user.token_version),
+        max_age=config.SESSION_HOURS * 3600,
+        httponly=True,
+        secure=cookie_secure(request),
+        samesite="lax",
+        path="/",
+    )
+
+
 def make_token(user_id: int, token_version: int) -> str:
     exp = datetime.now(timezone.utc) + timedelta(hours=config.SESSION_HOURS)
     return jwt.encode({"sub": str(user_id), "ver": token_version, "exp": exp}, derive("jwt"), algorithm="HS256")
