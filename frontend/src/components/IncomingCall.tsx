@@ -1,3 +1,4 @@
+import { LineDot } from "../lib/lineColor";
 import { haptic } from "../lib/haptics";
 import { BellOff, Phone, PhoneOff, Video } from "lucide-react";
 import { useEffect, useRef } from "react";
@@ -77,7 +78,12 @@ function FullScreenIncoming() {
               <Video size={14} /> Video call
             </div>
           )}
-          {call.line && multi && <div className="mt-3 inline-block rounded-full bg-white/15 px-3 py-1 text-sm">Calling your {call.line} line</div>}
+          {call.line && multi && (
+            <div className="mt-3 inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-sm" data-testid="line-banner">
+              <LineDot id={call.profileId} className="ring-2 ring-white/70" />
+              For {call.line} line
+            </div>
+          )}
         </div>
         <div className="flex w-full max-w-xs flex-col items-center gap-8">
           <div className="flex w-full justify-between">

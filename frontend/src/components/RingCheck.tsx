@@ -158,7 +158,7 @@ export default function RingCheck({ remote = "" }: { remote?: string }) {
             level: scr.blocked ? "bad" : scr.quietActive ? "warn" : "ok",
             title: scr.blocked ? "This caller is blocked" : scr.quietActive ? "Quiet hours are active right now" : "Quiet hours and blocking are not stopping calls",
             detail: scr.blocked ? "Calls from this number are rejected before they ring." : scr.quietActive ? "Calls are silenced during quiet hours." : undefined,
-            fix: scr.blocked || scr.quietActive ? "Change this under More > Call screening." : undefined,
+            fix: scr.blocked || scr.quietActive ? "Change this under Settings > Call screening." : undefined,
           },
     );
 

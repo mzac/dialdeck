@@ -71,6 +71,7 @@ export type Profile = {
   codecs: Codec[];
   expiry: number;
   has_password: boolean;
+  color?: string;
 };
 
 export type ProfileStatus = {

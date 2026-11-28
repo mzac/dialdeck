@@ -1,3 +1,4 @@
+import { LineChip } from "../components/LineChip";
 import VoicemailButton from "../components/VoicemailButton";
 import { Delete, Phone, Video } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -38,7 +39,7 @@ function Banner({ tone = "danger", children }: { tone?: "danger" | "warn"; child
 }
 
 function Dialer() {
-  const { profiles, activeProfileId, setActiveProfile, setPage, status } = useApp();
+  const { profiles, activeProfileId, setPage, status } = useApp();
   const { reg, regError } = usePhone();
   const videoLine = usePhone((s) => activeProfileId !== null && !!s.videoByProfile[activeProfileId]) && canVideo();
   const { number, setNumber } = useDialer();
@@ -122,18 +123,7 @@ function Dialer() {
       <EmergencyConfirm number={emergency.pending} onConfirm={() => emergency.settle(true)} onCancel={() => emergency.settle(false)} />
       <div className="mb-2 flex items-center gap-2">
       {usable.length > 1 && (
-        <select
-          aria-label="Account"
-          className="input min-w-0 flex-1 py-2 text-sm"
-          value={activeProfileId ?? ""}
-          onChange={(e) => setActiveProfile(Number(e.target.value))}
-        >
-          {usable.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.label} · {p.username}
-            </option>
-          ))}
-        </select>
+        <LineChip />
       )}
         <VoicemailButton profileId={activeProfileId} className="ml-auto shrink-0" />
       </div>

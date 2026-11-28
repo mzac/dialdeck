@@ -1,3 +1,4 @@
+import { LineColorPicker } from "../components/LineChip";
 import DialRulesEditor from "../components/DialRulesEditor";
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronLeft, Eye, EyeOff, Link2, Loader2, Plus, SlidersHorizontal, Star } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
@@ -472,6 +473,7 @@ export function ProfileForm({
     </form>
     {profile && (
       <section className="card mx-auto mb-10 max-w-2xl space-y-3 p-4 sm:mx-auto">
+        <LineColorPicker profileId={profile.id} userId={ownerId ? Number(ownerId) : undefined} current={profile.color} />
         <DialRulesEditor profileId={profile.id} userId={ownerId ? Number(ownerId) : undefined} />
       </section>
     )}

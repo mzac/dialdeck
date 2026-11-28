@@ -1,3 +1,4 @@
+import { LineDot } from "../lib/lineColor";
 import { ArrowLeftRight, Merge, Pause, PhoneForwarded, Split, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { displayName } from "../lib/contacts";
@@ -68,6 +69,7 @@ export default function CallList({ calls, focusId, multiLine }: { calls: Call[];
             <li key={c.id} className="flex items-center gap-2 px-2 py-1.5" aria-current={c.id === focusId ? "true" : undefined}>
               {c.held ? <Pause size={14} className="shrink-0 text-white/60" /> : <span className="h-2 w-2 shrink-0 rounded-full bg-green-400" />}
               <span className="min-w-0 flex-1 truncate">{name}</span>
+              {multiLine && <LineDot id={c.profileId} className="ring-1 ring-white/60" />}
               <span className="shrink-0 text-xs text-white/60 tabular-nums">
                 {state}
                 {multiLine && c.line ? ` · ${c.line}` : ""}

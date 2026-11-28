@@ -1,4 +1,4 @@
-import { BellOff, BellRing, BookUser, Clock, Grid3x3, Menu, Mic, MicOff, PhoneOff, Settings2, X } from "lucide-react";
+import { BellOff, BellRing, BookUser, Clock, Grid3x3, Settings, Mic, MicOff, PhoneOff, Settings2, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { api } from "../api";
 import { phone, usePhone } from "../phone/engine";
@@ -17,7 +17,7 @@ const TABS: { page: Page; label: string; icon: typeof Grid3x3 }[] = [
   { page: "recents", label: "Recents", icon: Clock },
   { page: "contacts", label: "Contacts", icon: BookUser },
   { page: "profiles", label: "Accounts", icon: Settings2 },
-  { page: "more", label: "More", icon: Menu },
+  { page: "settings", label: "Settings", icon: Settings },
 ];
 
 export default function Layout({ children }: { children: ReactNode }) {
@@ -82,7 +82,7 @@ export default function Layout({ children }: { children: ReactNode }) {
     setBadge(missed + vm);
   }, [missed, vm]);
 
-  const current = page === "users" || page === "status" || page === "settings" ? "more" : page === "diag" ? "phone" : page;
+  const current = page === "users" || page === "status" || page === "adminsettings" || page === "logs" ? "settings" : page === "diag" ? "phone" : page;
 
   return (
     <div className="flex h-full flex-col">

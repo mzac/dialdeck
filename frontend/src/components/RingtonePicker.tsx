@@ -4,7 +4,7 @@ import { deleteRingtone, MAX_CUSTOM, uploadRingtone, useRingtones } from "../lib
 import { onPreviewChange, previewingId, stopPreview, togglePreview } from "../phone/tones";
 
 /**
- * Radio list of the built-in and custom ringtones with tap-to-preview. Reused by the account setting (More) and by
+ * Radio list of the built-in and custom ringtones with tap-to-preview. Reused by the account setting (Settings) and by
  * per-contact ringtones: pass `noneLabel` to add a leading "" option (e.g. "Default"), and `manage={false}` to hide
  * upload/delete.
  */

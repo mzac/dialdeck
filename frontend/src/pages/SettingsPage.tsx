@@ -19,7 +19,7 @@ import { SignInAnotherDevice } from "./Provision";
 
 const Screening = lazy(() => import("./Screening"));
 
-export default function More() {
+export default function SettingsPage() {
   const { user, theme, setTheme, setPage, logout } = useApp();
   const [pw, setPw] = useState(false);
   const [pwDone, setPwDone] = useState(false);
@@ -27,7 +27,7 @@ export default function More() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-4 p-4">
-      <h1 className="text-xl font-semibold">More</h1>
+      <h1 className="text-xl font-semibold">Settings</h1>
 
       <section className="card divide-y divide-border">
         <div className="px-4 py-3">
@@ -56,7 +56,7 @@ export default function More() {
         )}
         <Row icon={Activity} label="Connection status" onClick={() => setPage("status")} />
         {user?.role === "admin" && <Row icon={UsersIcon} label="Users" onClick={() => setPage("users")} />}
-        {user?.role === "admin" && <Row icon={SettingsIcon} label="Server settings" onClick={() => setPage("settings")} />}
+        {user?.role === "admin" && <Row icon={SettingsIcon} label="Server settings (admin)" onClick={() => setPage("adminsettings")} />}
         {user?.role === "admin" && <Row icon={ScrollText} label="Logs" onClick={() => setPage("logs")} />}
       </section>
 

@@ -9,7 +9,7 @@ from ..database import get_db
 from ..deps import current_user, require_admin
 from ..models_contacts import Contact, bump_rev
 from ..models import CallRecord, ProfileSettings, SipProfile, User
-from ..profiles import registration, sync_asterisk, to_out, video_enabled, web_password
+from ..profiles import registration, sync_asterisk, outs, video_enabled, web_password
 from ..schemas import ProfileCreate, ProfileOut, ProfileUpdate
 
 router = APIRouter(prefix="/api/profiles", tags=["profiles"])
@@ -48,13 +48,13 @@ async def _save(p: SipProfile, user: User, db: AsyncSession) -> dict:
         await _clear_other_defaults(db, user, p.id)
     await db.commit()
     error = await sync_asterisk(db)
-    return {**to_out(p).model_dump(), "apply_error": error}
+    return {**(await outs(db, [p]))[0].model_dump(), "apply_error": error}
 
 
 @router.get("", response_model=list[ProfileOut])
 async def list_profiles(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     rows = await db.scalars(select(SipProfile).where(SipProfile.owner_id == user.id).order_by(SipProfile.id))
-    return [to_out(p) for p in rows]
+    return await outs(db, rows)
 
 
 async def _create(body: ProfileCreate, owner: User, db: AsyncSession) -> dict:
@@ -96,7 +96,7 @@ async def create_profile(body: ProfileCreate, user: User = Depends(current_user)
 
 @router.get("/{profile_id}", response_model=ProfileOut)
 async def get_profile(profile_id: int, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
-    return to_out(await _own(profile_id, user, db))
+    return (await outs(db, [await _own(profile_id, user, db)]))[0]
 
 
 @router.put("/{profile_id}")
@@ -157,7 +157,7 @@ async def _target(user_id: int, db: AsyncSession) -> User:
 async def admin_list(user_id: int, _: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
     owner = await _target(user_id, db)
     rows = await db.scalars(select(SipProfile).where(SipProfile.owner_id == owner.id).order_by(SipProfile.id))
-    return [to_out(p) for p in rows]
+    return await outs(db, rows)
 
 
 @admin_router.post("", status_code=201)

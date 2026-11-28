@@ -62,7 +62,7 @@ export default function StatusPage() {
   return (
     <div className="mx-auto max-w-2xl space-y-4 p-4">
       <div className="flex items-center gap-2">
-        <button onClick={() => setPage("more")} className="-ml-2 p-2 text-muted" aria-label="Back">
+        <button onClick={() => setPage("settings")} className="-ml-2 p-2 text-muted" aria-label="Back">
           <ChevronLeft />
         </button>
         <h1 className="text-xl font-semibold">Connection status</h1>
@@ -71,6 +71,12 @@ export default function StatusPage() {
       <button className="btn-ghost w-full justify-start text-sm text-accent" onClick={() => openRingCheck()}>
         Not ringing? Run the call checks (Diagnostics)
       </button>
+
+      {user?.role === "admin" && (
+        <button className="btn-ghost w-full justify-start text-sm text-accent" onClick={() => setPage("logs")}>
+          Logs (admin): see what Asterisk is doing
+        </button>
+      )}
 
       {user?.role === "admin" && <SetupChecks />}
 

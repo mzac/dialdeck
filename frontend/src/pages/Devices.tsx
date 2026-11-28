@@ -1,4 +1,4 @@
-// Signed-in devices (More → Devices) and the "new sign-in" banner (mount <SignInBanner /> in Layout).
+// Signed-in devices (Settings → Devices) and the "new sign-in" banner (mount <SignInBanner /> in Layout).
 import { AlertTriangle, BellRing, Laptop, Pencil, ShieldAlert, Smartphone, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
@@ -220,7 +220,7 @@ export function SignInBanner() {
             className="inline-flex items-center gap-1 font-medium text-accent"
             onClick={() => {
               dismiss();
-              setPage("more");
+              setPage("settings");
             }}
           >
             <BellRing size={14} /> Review devices

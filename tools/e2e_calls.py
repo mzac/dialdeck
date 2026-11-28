@@ -19,7 +19,7 @@ def _carol(browser, alice, mod):
     st, _ = mod.api(alice, "POST", "/api/users", {"username": "carol", "password": "carol-temp-1", "role": "user", "must_change_password": False})
     carol = mod.new_page(browser)
     mod.login(carol, "carol", "carol-temp-1")
-    expect(carol.get_by_role("button", name="More", exact=True)).to_be_visible(timeout=15000)
+    expect(carol.get_by_role("button", name="Settings", exact=True)).to_be_visible(timeout=15000)
     st2, _ = mod.api(
         carol,
         "POST",

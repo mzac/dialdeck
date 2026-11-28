@@ -35,7 +35,7 @@ def checks(browser, alice, bob, h) -> None:
         check("dismissing the banner hides it", banner.count() == 0)
 
         # Devices list: This device + the new one
-        alice.get_by_role("button", name="More").click()
+        alice.get_by_role("button", name="Settings", exact=True).click()
         devices = alice.get_by_label("Devices", exact=True)
         expect(devices).to_be_visible(timeout=5000)
         expect(devices.locator("li")).to_have_count(n0 + 1, timeout=5000)

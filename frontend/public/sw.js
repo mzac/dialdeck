@@ -146,7 +146,7 @@ self.addEventListener("push", (e) => {
         requireInteraction: false,
         icon: "/icon-192.png",
         badge: "/icon-192.png",
-        data: { url: "/#more" },
+        data: { url: "/#settings" },
       }),
     );
   } else if (d.type === "call-ended") {

@@ -205,7 +205,7 @@ export default function Logs() {
   return (
     <div className="mx-auto flex h-full max-w-5xl flex-col gap-3 p-4 pb-6">
       <div className="flex items-center gap-2">
-        <button onClick={() => setPage("more")} className="-ml-2 p-2 text-muted" aria-label="Back">
+        <button onClick={() => setPage("settings")} className="-ml-2 p-2 text-muted" aria-label="Back">
           <ChevronLeft />
         </button>
         <h1 className="text-xl font-semibold">Logs</h1>

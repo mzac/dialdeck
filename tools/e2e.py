@@ -328,7 +328,7 @@ def main() -> int:
         expect(alice.get_by_label("Number")).to_be_visible(timeout=5000)
 
         # ---- 4. admin adds a second user ----------------------------------------------------------
-        alice.get_by_role("button", name="More", exact=True).click()
+        alice.get_by_role("button", name="Settings", exact=True).click()
         alice.get_by_role("button", name="Users").click()
         alice.get_by_role("button", name="Add", exact=True).click()
         alice.get_by_placeholder("Username", exact=True).fill("bob")
@@ -354,7 +354,7 @@ def main() -> int:
 
         # ---- 4b. admin settings (A1) ---------------------------------------------------------------
         try:
-            alice.get_by_role("button", name="More").click()
+            alice.get_by_role("button", name="Settings", exact=True).click()
             alice.get_by_role("button", name="Server settings").click()
             sess = alice.get_by_label("Session length (hours)", exact=True)
             expect(sess).to_be_visible(timeout=5000)
@@ -383,12 +383,12 @@ def main() -> int:
 
         # ---- 5b. ringtones (A3): bob picks Marimba, uploads and deletes a custom one ----------------
         try:
-            bob.get_by_role("button", name="More").click()
+            bob.get_by_role("button", name="Settings", exact=True).click()
             group = bob.get_by_role("radiogroup", name="Ringtone")
             group.get_by_role("radio", name="Marimba").check()
             bob.reload()
             wait_ready(bob)
-            bob.get_by_role("button", name="More").click()
+            bob.get_by_role("button", name="Settings", exact=True).click()
             check("ringtone: Marimba choice survives reload", bob.get_by_role("radiogroup", name="Ringtone").get_by_role("radio", name="Marimba").is_checked())
             bob.get_by_label("Upload ringtone").set_input_files(files=[{"name": "tiny.mp3", "mimeType": "audio/mpeg", "buffer": b"ID3\x03\x00\x00\x00\x00\x00\x00" + b"\x00" * 512}])
             dele = bob.get_by_role("button", name=re.compile("Delete ringtone"))
@@ -467,6 +467,14 @@ def main() -> int:
         import e2e_calls2
 
         e2e_calls2.checks(browser, alice, bob, sys.modules[__name__])
+
+        import e2e_lines
+
+        e2e_lines.checks(browser, alice, bob, sys.modules[__name__])
+
+        import e2e_logs
+
+        e2e_logs.checks(browser, alice, bob, sys.modules[__name__])
 
         import e2e_ux
 
@@ -589,7 +597,7 @@ def main() -> int:
             shot(alice, "99-alice-stuck")
         alice.get_by_role("button", name=re.compile(r"(^|\s)Recents$")).click()
         shot(alice, "14-recents")
-        alice.get_by_role("button", name="More", exact=True).click()
+        alice.get_by_role("button", name="Settings", exact=True).click()
         shot(alice, "15-more")
         alice.get_by_role("button", name="Connection status", exact=True).click()
         time.sleep(1)

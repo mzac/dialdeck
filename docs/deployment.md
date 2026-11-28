@@ -81,7 +81,7 @@ Then:
 - In the PBX, allow the extension to register from the host IP (FreePBX: check the firewall/fail2ban "trusted"
   zone and the extension's *Permit/Deny*). With bridge networking the PBX sees DialDeck's traffic coming from the
   host's IP or the Docker gateway.
-- `SIP_PORT`, `RTP_START`/`RTP_END` and `EXTERNAL_IP` can also be changed later from **More → Server settings**
+- `SIP_PORT`, `RTP_START`/`RTP_END` and `EXTERNAL_IP` can also be changed later from **Settings → Server settings**
   (DialDeck restarts its phone engine when no calls are active).
 
 Example `docker run` next to a FreePBX on the same machine:
@@ -115,7 +115,7 @@ step in `docker logs dialdeck`.
 
 ## Registration problems
 
-The header shows two dots: **this browser → DialDeck** and **DialDeck → your PBX**. **More → Connection status**
+The header shows two dots: **this browser → DialDeck** and **DialDeck → your PBX**. **Settings → Connection status**
 shows details.
 
 - Browser dot red: HTTPS/WebSocket problem, or the session expired. Reload the page.

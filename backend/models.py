@@ -114,3 +114,4 @@ class ProfileSettings(Base):
     voicemail_number: Mapped[str] = mapped_column(String(32), default="")
     dial_rules_json: Mapped[str] = mapped_column(String(1000), default="")
     video_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    color: Mapped[str] = mapped_column(String(7), default="", server_default="")
