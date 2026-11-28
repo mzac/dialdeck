@@ -17,10 +17,13 @@ import Devices from "./Devices";
 import PolicyNotice from "../components/PolicyNotice";
 import { SignInAnotherDevice } from "./Provision";
 import { apiUrl } from "../lib/base";
+import LanguageSection from "../components/settings/LanguageSection";
+import { useT } from "../lib/i18n";
 
 const Screening = lazy(() => import("./Screening"));
 
 export default function SettingsPage() {
+  const t = useT();
   const { user, theme, setTheme, setPage, logout } = useApp();
   const [pw, setPw] = useState(false);
   const [pwDone, setPwDone] = useState(false);
@@ -28,7 +31,7 @@ export default function SettingsPage() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-4 p-4">
-      <h1 className="text-xl font-semibold">Settings</h1>
+      <h1 className="text-xl font-semibold">{t("settings.title")}</h1>
 
       <section className="card divide-y divide-border">
         <div className="px-4 py-3">
@@ -69,6 +72,7 @@ export default function SettingsPage() {
       <SignInAnotherDevice />
       {user?.role === "admin" && <Backup />}
       <Notifications />
+      <LanguageSection />
       <RingtoneSection />
       <RingSounds />
       <AudioDevices />
@@ -104,15 +108,16 @@ export default function SettingsPage() {
 
 function Row({ icon: Icon, label, onClick }: { icon: typeof KeyRound; label: string; onClick: () => void }) {
   return (
-    <button onClick={onClick} className="flex min-h-12 w-full items-center gap-3 px-4 text-left active:bg-surface-2">
+    <button onClick={onClick} className="flex min-h-12 w-full items-center gap-3 px-4 text-start active:bg-surface-2">
       <Icon size={18} className="text-muted" />
       <span className="flex-1">{label}</span>
-      <ChevronRight size={18} className="text-muted" />
+      <ChevronRight size={18} className="text-muted rtl:-scale-x-100" />
     </button>
   );
 }
 
 function AccountSecurity() {
+  const t = useT();
   const [oidc, setOidc] = useState<{ enabled: boolean; label: string } | null>(null);
   const [asking, setAsking] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -163,8 +168,8 @@ function AccountSecurity() {
         )}
         {msg && <p className={`text-sm ${msg.ok ? "text-ok" : "text-danger"}`}>{msg.text}</p>}
       </section>
-      <section aria-label="Two-factor authentication" className="space-y-2">
-        <h2 className="px-1 text-sm font-medium text-muted">Two-factor authentication</h2>
+      <section aria-label={t("settings.twoFactor")} className="space-y-2">
+        <h2 className="px-1 text-sm font-medium text-muted">{t("settings.twoFactor")}</h2>
         <TotpSetup />
       </section>
     </>

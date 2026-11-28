@@ -104,10 +104,13 @@ async def test_requires_login(app):
 
 
 async def test_prefs_persist_and_validate(admin):
-    assert (await admin.get("/api/me/prefs")).json() == {"ringtone": "", "ring_region": ""}
+    assert (await admin.get("/api/me/prefs")).json().items() >= {"ringtone": "", "ring_region": ""}.items()
     r = await admin.put("/api/me/prefs", json={"ringtone": "builtin:marimba", "ring_region": "uk"})
     assert r.status_code == 200
-    assert (await admin.get("/api/me/prefs")).json() == {"ringtone": "builtin:marimba", "ring_region": "uk"}
+    assert (await admin.get("/api/me/prefs")).json().items() >= {
+        "ringtone": "builtin:marimba",
+        "ring_region": "uk",
+    }.items()
     for bad in ("builtin:nope", "marimba", "custom:999", "custom:x", "builtin:../x", "custom:1;"):
         assert (await admin.put("/api/me/prefs", json={"ringtone": bad, "ring_region": ""})).status_code == 422, bad
     assert (await admin.put("/api/me/prefs", json={"ringtone": "", "ring_region": "xx"})).status_code == 422

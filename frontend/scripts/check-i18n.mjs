@@ -1,0 +1,65 @@
+#!/usr/bin/env node
+// Extraction check: message keys used in src/ vs keys defined in src/i18n/en/*.json (no dependencies).
+//   node scripts/check-i18n.mjs          -> exit 1 on undefined keys or placeholder mismatches; unused keys are warnings
+//   node scripts/check-i18n.mjs --strict -> unused keys fail too
+// A "used key" is the first argument of t(...)/tRich(...), or any string literal that starts with a known namespace
+// (`nav.`, `call.`...) and is a dotted identifier, so keys kept in tables (`label: "nav.phone"`) are found too.
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
+const strict = process.argv.includes("--strict");
+
+const walk = (dir) =>
+  readdirSync(dir).flatMap((f) => {
+    const p = join(dir, f);
+    return statSync(p).isDirectory() ? walk(p) : [p];
+  });
+
+const load = (lang) => {
+  const dir = join(root, "i18n", lang);
+  return Object.assign({}, ...readdirSync(dir).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(readFileSync(join(dir, f), "utf8"))));
+};
+
+const en = load("en");
+const defined = new Set(Object.keys(en));
+const namespaces = new Set([...defined].map((k) => k.split(".")[0]));
+
+const used = new Map(); // key -> first file
+const KEY = /^[a-z][A-Za-z0-9]*(\.[A-Za-z0-9]+)+$/;
+for (const file of walk(root).filter((f) => /\.(tsx?|jsx?)$/.test(f) && !f.endsWith(".test.ts") && !f.includes("/i18n/"))) {
+  const src = readFileSync(file, "utf8");
+  const rel = file.slice(root.length + 1);
+  for (const m of src.matchAll(/\bt(?:Rich)?\(\s*["'`]([^"'`]+)["'`]/g)) if (!used.has(m[1])) used.set(m[1], rel);
+  for (const m of src.matchAll(/["'`]([a-z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+)+)["'`]/g)) {
+    if (KEY.test(m[1]) && namespaces.has(m[1].split(".")[0]) && !used.has(m[1])) used.set(m[1], rel);
+  }
+}
+
+let bad = 0;
+for (const [k, f] of used) {
+  if (!defined.has(k)) {
+    console.error(`undefined key  ${k}  (${f})`);
+    bad++;
+  }
+}
+const unused = [...defined].filter((k) => !used.has(k));
+for (const k of unused) console.warn(`unused key     ${k}`);
+if (strict) bad += unused.length;
+
+// Other languages: same placeholder names as English (missing keys are fine: they fall back to en).
+const ph = (s) => [...s.matchAll(/\{\s*([A-Za-z0-9_]+)/g)].map((m) => m[1]).sort().join(",");
+for (const lang of readdirSync(join(root, "i18n")).filter((d) => d !== "en")) {
+  const dict = load(lang);
+  for (const [k, v] of Object.entries(dict)) {
+    if (!defined.has(k)) console.warn(`${lang}: extra key ${k}`);
+    else if (ph(v) !== ph(en[k])) {
+      console.error(`${lang}: placeholders differ for ${k}`);
+      bad++;
+    }
+  }
+}
+
+console.log(`${defined.size} keys defined, ${used.size} used, ${unused.length} unused, ${bad} problem(s)`);
+process.exit(bad ? 1 : 0);

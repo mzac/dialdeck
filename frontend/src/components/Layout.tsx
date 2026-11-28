@@ -11,16 +11,19 @@ import { SearchButton } from "./SearchSheet";
 import MiniCallWindow, { PopOutButton } from "./MiniCallWindow";
 import Logo from "./Logo";
 import RegBadge from "./RegBadge";
+import { syncLocaleFromServer, type MessageKey, useT } from "../lib/i18n";
 
-const TABS: { page: Page; label: string; icon: typeof Grid3x3 }[] = [
-  { page: "phone", label: "Phone", icon: Grid3x3 },
-  { page: "recents", label: "Recents", icon: Clock },
-  { page: "contacts", label: "Contacts", icon: BookUser },
-  { page: "profiles", label: "Accounts", icon: Settings2 },
-  { page: "settings", label: "Settings", icon: Settings },
+const TABS: { page: Page; label: MessageKey; icon: typeof Grid3x3 }[] = [
+  { page: "phone", label: "nav.phone", icon: Grid3x3 },
+  { page: "recents", label: "nav.recents", icon: Clock },
+  { page: "contacts", label: "nav.contacts", icon: BookUser },
+  { page: "profiles", label: "nav.accounts", icon: Settings2 },
+  { page: "settings", label: "nav.settings", icon: Settings },
 ];
 
 export default function Layout({ children }: { children: ReactNode }) {
+  const t = useT();
+  useEffect(() => void syncLocaleFromServer(), []); // saved language and time format follow the user across devices
   const { page, setPage, profiles, activeProfileId } = useApp();
   const active = profiles.find((p) => p.id === activeProfileId);
   const inCall = usePhone((s) => !!s.call && s.call.state !== "ended");
@@ -89,27 +92,27 @@ export default function Layout({ children }: { children: ReactNode }) {
       <header className="pt-safe border-b border-border bg-surface">
         <div className="mx-auto flex h-14 max-w-5xl items-center gap-3 px-4">
           <Logo />
-          <nav className="ml-6 hidden gap-1 md:flex">
-            {TABS.map((t) => (
+          <nav className="ms-6 hidden gap-1 md:flex">
+            {TABS.map((tab) => (
               <button
-                key={t.page}
-                onClick={() => setPage(t.page)}
-                className={`rounded-lg px-3 py-2 text-sm font-medium ${current === t.page ? "bg-surface-2 text-text" : "text-muted hover:text-text"}`}
+                key={tab.page}
+                onClick={() => setPage(tab.page)}
+                className={`rounded-lg px-3 py-2 text-sm font-medium ${current === tab.page ? "bg-surface-2 text-text" : "text-muted hover:text-text"}`}
               >
                 <span className="relative">
-                  {t.label}
-                  {t.page === "recents" && missed > 0 && <Badge n={missed} />}
+                  {t(tab.label)}
+                  {tab.page === "recents" && missed > 0 && <Badge n={missed} />}
                 </span>
               </button>
             ))}
           </nav>
-          <div className="ml-auto flex min-w-0 items-center gap-2">
+          <div className="ms-auto flex min-w-0 items-center gap-2">
             <SearchButton className="!min-h-8 !px-2" />
             <button
               type="button"
-              aria-label="Do not disturb"
+              aria-label={t("nav.dnd")}
               aria-pressed={dnd}
-              title={dnd ? "Do not disturb is on" : "Do not disturb"}
+              title={dnd ? t("nav.dndOn") : t("nav.dnd")}
               onClick={() => phone.setDnd(!dnd)}
               className={`flex h-8 w-8 items-center justify-center rounded-full ${dnd ? "bg-warn/20 text-warn" : "bg-surface-2 text-muted"}`}
             >
@@ -123,21 +126,21 @@ export default function Layout({ children }: { children: ReactNode }) {
 
       {inCall && page !== "phone" && (
         // E2: return bar with mute + hang-up (#71)
-        <div role="group" aria-label="Return to call" className="flex items-center bg-ok text-white">
+        <div role="group" aria-label={t("nav.returnToCall")} className="flex items-center bg-ok text-white">
           <button onClick={() => setPage("phone")} className="flex-1 py-2 text-center text-sm font-medium">
-            Call in progress · tap to return
+            {t("nav.callInProgress")}
           </button>
           <PopOutButton className="!bg-white/20 !text-white" />
           <button
             type="button"
-            aria-label={live?.muted ? "Unmute" : "Mute"}
+            aria-label={live?.muted ? t("call.unmute") : t("call.mute")}
             aria-pressed={!!live?.muted}
             onClick={() => phone.toggleMute()}
             className="mx-1 flex h-9 w-9 items-center justify-center rounded-full bg-white/20"
           >
             {live?.muted ? <MicOff size={18} /> : <Mic size={18} />}
           </button>
-          <button type="button" aria-label="Hang up" onClick={() => phone.hangup()} className="mr-2 flex h-9 w-9 items-center justify-center rounded-full bg-danger">
+          <button type="button" aria-label={t("call.hangUp")} onClick={() => phone.hangup()} className="me-2 flex h-9 w-9 items-center justify-center rounded-full bg-danger">
             <PhoneOff size={18} />
           </button>
         </div>
@@ -148,7 +151,7 @@ export default function Layout({ children }: { children: ReactNode }) {
       {notice && (
         <div role="status" className="flex items-center gap-2 bg-warn/15 px-4 py-2 text-sm text-warn">
           <span className="flex-1">{notice}</span>
-          <button aria-label="Dismiss" onClick={() => phone.dismissNotice()}>
+          <button aria-label={t("common.dismiss")} onClick={() => phone.dismissNotice()}>
             <X size={16} />
           </button>
         </div>
@@ -170,7 +173,7 @@ export default function Layout({ children }: { children: ReactNode }) {
                 <Icon size={22} />
                 {p === "recents" && missed > 0 && <Badge n={missed} />}
               </span>
-              {label}
+              {t(label)}
             </button>
           ))}
         </div>
@@ -180,10 +183,11 @@ export default function Layout({ children }: { children: ReactNode }) {
 }
 
 function Badge({ n }: { n: number }) {
+  const t = useT();
   return (
     <span
-      aria-label={`${n} missed`}
-      className="absolute -top-1.5 -right-3 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] leading-none font-semibold text-white"
+      aria-label={t("nav.missedBadge", { count: n })}
+      className="absolute -top-1.5 -end-3 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] leading-none font-semibold text-white"
     >
       {n > 9 ? "9+" : n}
     </span>

@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import "./index.css";
+import { initI18n } from "./lib/i18n";
 import { registerServiceWorker } from "./lib/push";
 import { unlockAudio } from "./phone/tones";
 import { applyTheme, useApp } from "./store";
@@ -14,8 +15,11 @@ void registerServiceWorker();
 applyTheme(useApp.getState().theme);
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme(useApp.getState().theme));
 
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
+// Resolve the language (saved pref -> browser -> en) before the first paint so there is no flash of English.
+void initI18n().finally(() =>
+  createRoot(document.getElementById("root")!).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  ),
 );
