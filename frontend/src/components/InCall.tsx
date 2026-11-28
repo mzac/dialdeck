@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Dialpad from "./Dialpad";
 import TransferSheet from "./TransferSheet";
 import CallList from "./CallList";
+import AudioUx from "./MuteReminder"; // D3: mic meter, push-to-talk chip, muted reminder
 import VideoStage, { INCALL_ROOT_ID, VideoControls } from "./VideoStage";
 import { displayName } from "../lib/contacts";
 import { type Call, cleanNumber, phone, usePhone } from "../phone/engine";
@@ -136,6 +137,7 @@ export default function InCall({ call }: { call: Call }) {
             <VolumeX size={16} /> No audio from the other side. Tap for diagnostics
           </button>
         )}
+        {!failed && !pad && <AudioUx call={call} />}{/* D3 hook */}
         {pad && <div className="mt-2 h-7 truncate font-mono text-xl tracking-widest">{digits}</div>}
       </div>
 
