@@ -145,7 +145,12 @@ def test_normal_traffic_untouched():
     )
     assert allowed(g, msg("SIP/2.0 200 OK", ["Call-ID: whatever", "CSeq: 1 NOTIFY"]))
     # a body that says "replaces" (SDP) is not a header
-    assert allowed(g, msg("INVITE sip:x@y SIP/2.0", ["Call-ID: z@h", "CSeq: 1 INVITE"], "s=Replaces=nobody\r\n"))
+    assert allowed(
+        g,
+        msg(
+            "INVITE sip:x@y SIP/2.0", ["Call-ID: z@h", "CSeq: 1 INVITE", "Content-Length: 19"], "s=Replaces=nobody\r\n"
+        ),
+    )
     # junk that smuggles Replaces is refused, junk without it is forwarded
     assert allowed(g, "hello")
     assert not allowed(g, "garbage Replaces: victim@host")
@@ -159,10 +164,12 @@ def test_unreadable_replaces_in_refer_to_blocked():
 def test_lru_cap_and_missing_dialog_after_eviction():
     g = ReplacesGuard()
     for i in range(600):
+        g.from_browser(invite_from_browser(f"c{i}"))
         g.from_asterisk(ok_from_asterisk(f"c{i}"))
     assert len(g.dialogs) == 500
-    assert not allowed(g, refer("<sip:1003@pbx?Replaces=c0>"))
-    assert allowed(g, refer("<sip:1003@pbx?Replaces=c599%3Bto-tag%3Dttag>"))
+    both = "%3Bto-tag%3Dttag%3Bfrom-tag%3Dftag"
+    assert not allowed(g, refer(f"<sip:1003@pbx?Replaces=c0{both}>"))
+    assert allowed(g, refer(f"<sip:1003@pbx?Replaces=c599{both}>"))
 
 
 def test_forbidden_response_not_for_ack_or_incomplete():
@@ -175,3 +182,35 @@ def test_parse_sip_folding_and_compact():
     assert start == "INVITE sip:a@b SIP/2.0"
     assert h["via"] == ["SIP/2.0/WSS h"] and h["subject"] == ["a b"] and h["call-id"] == ["id1"]
     assert parse_sip("\r\n\r\n") is None
+
+
+def test_pipelined_messages_in_one_frame_are_rejected():
+    g = guard_with_dialog()
+    opt = msg("OPTIONS sip:x SIP/2.0", ["Via: SIP/2.0/WSS a;branch=z9hG4bK9", "From: <sip:a@b>;tag=1", "To: <sip:a@b>",
+                                          "Call-ID: o1", "CSeq: 1 OPTIONS", "Content-Length: 0"])  # fmt: skip
+    evil = refer("<sip:1003@pbx?Replaces=victim%40host%3Bto-tag%3Dvt%3Bfrom-tag%3Dvf>")
+    ok, headers, start = g.from_browser(opt + evil)
+    assert not ok and g.reject == 400
+    assert forbidden_response(start, headers, g.reject).startswith("SIP/2.0 400")
+    # a body longer than Content-Length hides a second message the same way
+    body = msg("INVITE sip:x SIP/2.0", ["Call-ID: b1", "CSeq: 1 INVITE", "Content-Length: 4"], "abcd") + evil
+    assert not g.from_browser(body)[0]
+    assert allowed(g, opt)  # exactly one message is fine
+    assert allowed(g, msg("INVITE sip:x SIP/2.0", ["Call-ID: b2", "CSeq: 1 INVITE", "Content-Length: 4"], "abcd"))
+    assert not allowed(g, msg("INVITE sip:x SIP/2.0", ["Call-ID: b3", "CSeq: 1 INVITE", "Content-Length: 9"], "abcd"))
+
+
+def test_tags_cannot_be_laundered_through_forged_invites():
+    g = ReplacesGuard()
+    # two browser INVITEs with the victim's Call-ID and made-up tags, never confirmed by Asterisk
+    assert allowed(g, invite_from_browser("victim@host", tag="vf"))
+    assert allowed(g, invite_from_browser("victim@host", tag="vt"))
+    assert not allowed(g, refer("<sip:1003@pbx?Replaces=victim%40host%3Bto-tag%3Dvt%3Bfrom-tag%3Dvf>"))
+    # a confirmed dialog needs the exact tag pair (either orientation); mixing tags of different dialogs fails
+    g = guard_with_dialog("mine@host")
+    g.from_browser(invite_from_browser("mine@host", tag="f2"))
+    g.from_asterisk(ok_from_asterisk("mine@host", ftag="f2", ttag="t2"))
+    assert allowed(g, refer("<sip:1003@pbx?Replaces=mine%40host%3Bto-tag%3Dttag%3Bfrom-tag%3Dftag>"))
+    assert allowed(g, refer("<sip:1003@pbx?Replaces=mine%40host%3Bto-tag%3Dftag%3Bfrom-tag%3Dttag>"))
+    assert not allowed(g, refer("<sip:1003@pbx?Replaces=mine%40host%3Bto-tag%3Dttag%3Bfrom-tag%3Df2>"))
+    assert not allowed(g, refer("<sip:1003@pbx?Replaces=mine%40host%3Bto-tag%3Dttag>"))  # one tag is not enough

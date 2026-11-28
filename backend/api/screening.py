@@ -29,19 +29,28 @@ DEBOUNCE_SECONDS = 0.8
 _pending: asyncio.Task | None = None
 
 
+_apply_lock = asyncio.Lock()
+_sleeping = False  # True while the pending task is only waiting out the debounce (safe to cancel)
+
+
 async def _sync_now() -> None:
     from ..profiles import active_confs
 
-    try:
-        async with database.SessionLocal() as db:
-            await asterisk.apply_profiles(await active_confs(db))
-    except Exception:  # noqa: BLE001
-        log.exception("could not apply call screening to Asterisk")
+    async with _apply_lock:  # applies never overlap
+        try:
+            async with database.SessionLocal() as db:
+                await asterisk.apply_profiles(await active_confs(db))
+        except Exception:  # noqa: BLE001
+            log.exception("could not apply call screening to Asterisk")
 
 
 async def _debounced() -> None:
+    global _sleeping
+    _sleeping = True
     await asyncio.sleep(DEBOUNCE_SECONDS)
-    await _sync_now()
+    _sleeping = False
+    # Once applying, a newer request must not cancel us mid-AMI; shield keeps the apply running regardless.
+    await asyncio.shield(asyncio.ensure_future(_sync_now()))
 
 
 def schedule_sync() -> None:
@@ -50,7 +59,7 @@ def schedule_sync() -> None:
     global _pending
     if not config.ASTERISK_ENABLED:
         return
-    if _pending and not _pending.done():
+    if _pending and not _pending.done() and _sleeping:
         _pending.cancel()
     _pending = asyncio.create_task(_debounced())
 

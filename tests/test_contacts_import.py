@@ -138,3 +138,19 @@ async def test_export_only_own_and_import_is_per_user(make_user):
     assert "Only A" in r.text and "Only B" not in r.text
     r = await b.get("/api/contacts/export.csv")
     assert "Only B" in r.text and "Only A" not in r.text and r.headers["content-type"].startswith("text/csv")
+
+
+def test_quoted_printable_soft_breaks_parse_in_linear_time():
+    import time
+
+    from backend.contacts_io import parse_vcard
+
+    text = "BEGIN:VCARD\nFN:A\nTEL:123\nNOTE;ENCODING=QUOTED-PRINTABLE:a=\n" + "aaaaaaa=\n" * 120_000 + "a\nEND:VCARD\n"
+    assert len(text) > 1_000_000
+    t = time.perf_counter()
+    cards, _ = parse_vcard(text)
+    assert time.perf_counter() - t < 2 and cards and cards[0]["name"] == "A"
+    folded = "BEGIN:VCARD\nFN:A\nTEL:123\nNOTE:x\n" + " y\n" * 400_000 + "END:VCARD\n"
+    t = time.perf_counter()
+    parse_vcard(folded)
+    assert time.perf_counter() - t < 2

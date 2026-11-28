@@ -18,8 +18,16 @@ export type ScreeningPrefs = {
  */
 export async function blockNumber(number: string, label = ""): Promise<boolean> {
   try {
-    await api.post("/api/screening/blocked", { number, label: label.slice(0, 64) });
-    toast(`Blocked ${number}`, { tone: "success" });
+    const row = await api.post<BlockedNumber>("/api/screening/blocked", { number, label: label.slice(0, 64) });
+    toast(`Blocked ${number}`, {
+      tone: "success",
+      action: {
+        label: "Undo",
+        run: () => {
+          api.del(`/api/screening/blocked/${row.id}`).catch((e) => toast((e as Error).message || "Could not unblock", { tone: "error" }));
+        },
+      },
+    });
     return true;
   } catch (e) {
     toast((e as Error).message || "Could not block this number", { tone: "error" });

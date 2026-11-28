@@ -1,4 +1,5 @@
-import { ArrowLeft, Pencil, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Trash2 } from "lucide-react";
+import { blockNumber } from "../lib/screening";
+import { ArrowLeft, ShieldOff, Pencil, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { contactHasNumber } from "../lib/contacts";
@@ -86,6 +87,9 @@ export default function ContactDetail({ contact, onBack }: { contact: Contact; o
               <div className="truncate">{n.number}</div>
             </div>
             <FavoriteStar number={n.number} name={contact.name} />
+            <button aria-label={`Block ${n.number}`} title="Block number" className="p-2 text-muted" onClick={() => void blockNumber(n.number, contact.name)}>
+              <ShieldOff size={18} />
+            </button>
             <button
               aria-label={`Call ${n.label} ${n.number}`}
               disabled={reg !== "registered"}

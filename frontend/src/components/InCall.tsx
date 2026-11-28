@@ -5,7 +5,8 @@ import Dialpad from "./Dialpad";
 import TransferSheet from "./TransferSheet";
 import CallList from "./CallList";
 import VideoStage, { INCALL_ROOT_ID, VideoControls } from "./VideoStage";
-import { displayName } from "../lib/contacts";
+import { openAddContact, useContacts } from "../lib/contactsStore";
+import { displayName, matchContact } from "../lib/contacts";
 import { type Call, cleanNumber, phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
 
@@ -69,6 +70,8 @@ export default function InCall({ call }: { call: Call }) {
   const failed = call.state === "ended" && !!call.endReason;
 
   const name = displayName(call.remote, call.remoteName);
+  const contacts = useContacts((s) => s.contacts);
+  const canAdd = !!call.remote && !matchContact(call.remote, contacts);
   const status =
     call.state === "ended"
       ? call.endReason || "Call ended"
@@ -95,7 +98,13 @@ export default function InCall({ call }: { call: Call }) {
       <VideoStage call={call} />
       <div className="relative z-10 flex h-full flex-col px-6 pt-8 pb-6">
       <div className="text-center">
-        <div className="truncate text-3xl font-light">{name || call.remote}</div>
+        {canAdd ? (
+          <button aria-label="Save as contact" title="Add to contacts" className="max-w-full truncate text-3xl font-light" onClick={() => openAddContact({ number: call.remote, name: call.remoteName || "" })}>
+            {name || call.remote}
+          </button>
+        ) : (
+          <div className="truncate text-3xl font-light">{name || call.remote}</div>
+        )}
         {name && name !== call.remote && <div className="mt-1 text-white/60">{call.remote}</div>}
         {multi && call.line && (
           <div className="mt-1 text-sm text-white/50">

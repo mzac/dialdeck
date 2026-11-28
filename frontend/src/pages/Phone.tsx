@@ -1,5 +1,5 @@
 import VoicemailButton from "../components/VoicemailButton";
-import { Delete, Phone, Video } from "lucide-react";
+import { Delete, Phone, UserPlus, Video } from "lucide-react";
 import { useEffect, useRef } from "react";
 import InCall from "../components/InCall";
 import Dialpad from "../components/Dialpad";
@@ -7,6 +7,8 @@ import DesktopPane from "../components/DesktopPane";
 import FirstRunChecklist from "../components/FirstRunChecklist";
 import FavoritesStrip, { FavoriteStar } from "../components/FavoritesStrip";
 import { canCallNow, DIAG_CODE, lastDialled, pressCall, upstreamState, useDialer } from "../lib/dialer";
+import { matchContact } from "../lib/contacts";
+import { openAddContact, useContacts } from "../lib/contactsStore";
 import { useMicCheck } from "../lib/mic";
 import { canVideo } from "../lib/videoDevices";
 import { cleanNumber, phone, usePhone } from "../phone/engine";
@@ -38,6 +40,8 @@ function Dialer() {
   const { reg, regError } = usePhone();
   const videoLine = usePhone((s) => activeProfileId !== null && !!s.videoByProfile[activeProfileId]) && canVideo();
   const { number, setNumber } = useDialer();
+  const contacts = useContacts((s) => s.contacts);
+  const known = !!number && !!matchContact(number, contacts);
   const usable = profiles.filter((p) => p.is_enabled);
   const mic = useMicCheck(reg === "registered");
   const holdTimer = useRef<number | null>(null);
@@ -158,6 +162,11 @@ function Dialer() {
           onKeyDown={(e) => e.key === "Enter" && canCall && pressCall()}
           className="w-full bg-transparent px-10 text-center text-[clamp(1.6rem,8vw,2.4rem)] font-light tracking-wide outline-none placeholder:text-muted/60 placeholder:text-xl"
         />
+        {number && number !== DIAG_CODE && !known && (
+          <button type="button" aria-label="Save as contact" title="Add to contacts" className="absolute left-0 p-2 text-muted" onClick={() => openAddContact({ number })}>
+            <UserPlus size={20} />
+          </button>
+        )}
         {number && number !== DIAG_CODE && <FavoriteStar number={number} className="absolute right-0" />}
       </div>
 

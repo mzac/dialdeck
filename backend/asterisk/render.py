@@ -85,6 +85,12 @@ class Screening:
         return bool(self.blocked or self.anonymous != "allow" or self.quiet)
 
 
+def _minute_before(hhmm: str) -> str:
+    h, m = int(hhmm[:2]), int(hhmm[3:])
+    t = (h * 60 + m - 1) % 1440
+    return f"{t // 60:02d}:{t % 60:02d}"
+
+
 def validate_screening(raw: dict) -> Screening:
     """Strict validation of untrusted screening data (schemas.py validators). Raises ValueError."""
     from ..schemas import QuietWindow, validate_block_entry, validate_timezone
@@ -105,11 +111,13 @@ def validate_screening(raw: dict) -> Screening:
         for item in items:
             w = QuietWindow(**item)
             for d in w.days:
+                # GotoIfTime's end minute is inclusive, so the window ends one minute before `end`.
                 if w.start < w.end:
-                    windows.append((d, w.start, w.end))
+                    windows.append((d, w.start, _minute_before(w.end)))
                 else:  # overnight: the late part today, the early part on the next day
                     windows.append((d, w.start, "23:59"))
-                    windows.append(((d + 1) % 7, "00:00", w.end))
+                    if w.end != "00:00":
+                        windows.append(((d + 1) % 7, "00:00", _minute_before(w.end)))
     if len(blocked) + len(bypass) > MAX_SCREEN_ENTRIES:
         raise ValueError("too many screening entries")
     return Screening(blocked, anonymous, tuple(windows), tz, bypass)
@@ -309,14 +317,24 @@ def _screen_event(pid: int, reason: str) -> str:
     )
 
 
-def _digit_test(d: str) -> str:
-    """Condition on ${SCID}: prefix for "123*", suffix (country-code tolerant) from 7 digits, else exact."""
+def _match_lines(d: str, label: str, n: int) -> list[str]:
+    """`GotoIf` lines that jump to `label` when ${SCID} (the caller's digits) matches the entry `d`.
+
+    "123*" is a prefix. Otherwise exact, and national and international forms of one number also match: when the
+    lengths differ, the shorter number must be at least 10 digits (a national number) and be the tail of the longer
+    one, so "+1 555 123 4567" and "5551234567" match while a short entry never blocks every number ending in it.
+    """
     if d.endswith("*"):
-        d = d[:-1]
-        return f'"${{SCID:0:{len(d)}}}"="{d}"'
-    if len(d) >= 7:
-        return f'"${{SCID:-{len(d)}}}"="{d}"'
-    return f'"${{SCID}}"="{d}"'
+        return [f' same => n,GotoIf($["${{SCID:0:{len(d) - 1}}}"="{d[:-1]}"]?{label})']
+    if len(d) < 10:
+        return [f' same => n,GotoIf($["${{SCID}}"="{d}"]?{label})']
+    lines = [f' same => n,GotoIf($["${{SCID:-{len(d)}}}"="{d}"]?{label})']  # same number, or caller has a longer form
+    if len(d) > 10:  # the caller dialled a shorter (national) form of the stored number
+        lines.append(f" same => n,Set(SCD{n}={d})")
+        lines.append(
+            f' same => n,GotoIf($[${{LEN(${{SCID}})}}>=10 & "${{SCD{n}:-${{LEN(${{SCID}})}}}}"="${{SCID}}"]?{label})'
+        )
+    return lines
 
 
 def _screening_block(p: ProfileConf) -> str:
@@ -335,7 +353,8 @@ def _screening_block(p: ProfileConf) -> str:
     if tz and not _TZ_OK.fullmatch(tz):
         raise ValueError("invalid time zone")
     lines = [" same => n,Set(SCID=${FILTER(0-9,${CALLERID(num)})})"]
-    lines += [f" same => n,GotoIf($[{_digit_test(d)}]?scblk)" for d in s.blocked]
+    for i, d in enumerate(s.blocked):
+        lines += _match_lines(d, "scblk", i)
     if s.anonymous != "allow":
         # name reduced to a-z first: nothing from the caller reaches an expression unfiltered
         lines.append(" same => n,Set(SCNAME=${FILTER(a-z,${TOLOWER(${CALLERID(name)})})})")
@@ -344,16 +363,17 @@ def _screening_block(p: ProfileConf) -> str:
             f' same => n,GotoIf($["${{SCNAME}}"="{w}"]?scanon)' for w in ("anonymous", "restricted", "unavailable")
         ]
     if s.quiet:
-        lines += [f" same => n,GotoIf($[{_digit_test(d)}]?scok)" for d in s.bypass]
+        for i, d in enumerate(s.bypass):
+            lines += _match_lines(d, "scok", 10000 + i)
         for day, start, end in s.quiet:
             if not (0 <= day <= 6 and _TIME_RE.fullmatch(start) and _TIME_RE.fullmatch(end)):
                 raise ValueError("invalid quiet hours")
             lines.append(f" same => n,GotoIfTime({start}-{end},{_DOW[day]},*,*{',' + tz if tz else ''}?scquiet)")
     lines.append(" same => n,Goto(scok)")
-    lines += [" same => n(scblk),NoOp(blocked)", _screen_event(p.id, "blocked"), " same => n,Hangup(21)"]  # 603
+    lines += [" same => n(scblk),NoOp(blocked)", _screen_event(p.id, "blocked"), " same => n,PJSIPHangup(603)"]
     if s.anonymous != "allow":
         lines += [" same => n(scanon),NoOp(anonymous)", _screen_event(p.id, "anonymous")]
-        lines.append(" same => n,Hangup(21)" if s.anonymous == "reject" else " same => n,Busy()")
+        lines.append(" same => n,PJSIPHangup(603)" if s.anonymous == "reject" else " same => n,Busy()")
     if s.quiet:
         # 486 Busy: the PBX's own voicemail can still answer
         lines += [" same => n(scquiet),NoOp(quiet hours)", _screen_event(p.id, "quiet"), " same => n,Busy()"]

@@ -42,25 +42,35 @@ def _split_unescaped(v: str, sep: str) -> list[str]:
     return out
 
 
+MAX_LINE = 100_000  # a logical (unfolded) line longer than this is cut off; keeps joining linear
+
+
 def _unfold(text: str) -> list[str]:
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    out: list[str] = []
+    out: list[list[str]] = []
+    sizes: list[int] = []
     for ln in lines:
-        if ln[:1] in (" ", "\t") and out:
-            out[-1] += ln[1:]
+        if ln[:1] in (" ", "\t") and out and sizes[-1] < MAX_LINE:
+            out[-1].append(ln[1:])
+            sizes[-1] += len(ln)
         else:
-            out.append(ln)
+            out.append([ln])
+            sizes.append(len(ln))
     # quoted-printable soft line breaks: a trailing "=" continues on the next physical line
     res: list[str] = []
     i = 0
     while i < len(out):
-        ln = out[i]
+        ln = "".join(out[i])
         i += 1
-        head = ln.split(":", 1)[0].upper()
-        if "QUOTED-PRINTABLE" in head:
-            while ln.endswith("=") and i < len(out):
-                ln = ln[:-1] + out[i]
+        if "QUOTED-PRINTABLE" in ln.split(":", 1)[0].upper() and ln.endswith("="):
+            parts, total = [ln], len(ln)
+            while parts[-1].endswith("=") and i < len(out) and total < MAX_LINE:
+                parts[-1] = parts[-1][:-1]
+                nxt = "".join(out[i])
+                parts.append(nxt)
+                total += len(nxt)
                 i += 1
+            ln = "".join(parts)
         res.append(ln)
     return res
 

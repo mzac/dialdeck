@@ -44,11 +44,12 @@ def test_blocked_digits_only_in_the_owners_contexts():
 
 def test_blocked_matching_rules_and_603():
     ctx = inbound(conf(1, screening=scr(blocked=["15551234567", "900*", "4242"])))["p1-in"]
-    assert '"${SCID:-11}"="15551234567"' in ctx  # >= 7 digits: suffix match
+    assert '"${SCID:-11}"="15551234567"' in ctx  # >= 10 digits: same number, or a longer international form
+    assert "Set(SCD0=15551234567)" in ctx and "${SCD0:-${LEN(${SCID})}}" in ctx  # caller dialled the national form
     assert '"${SCID:0:3}"="900"' in ctx  # prefix
     assert '"${SCID}"="4242"' in ctx  # short: exact
     blk = ctx.split("(scblk)")[1].split("(scok)")[0]
-    assert "Reason: blocked" in blk and "Hangup(21)" in blk and "Dial(" not in blk
+    assert "Reason: blocked" in blk and "PJSIPHangup(603)" in blk and "Dial(" not in blk
     # screening runs before the call is marked as recorded, so `h` does not log it as missed
     assert ctx.index("(scok)") < ctx.index("Set(DD_REC=1)")
     assert ctx.index("SCID") < ctx.index("Set(DD_REC=1)")
@@ -82,7 +83,7 @@ def test_anonymous_policies():
     rej = inbound(conf(1, screening=scr(anonymous="reject")))["p1-in"]
     assert '"${SCID}"=""]?scanon' in rej and '"${SCNAME}"="anonymous"' in rej and '"${SCNAME}"="restricted"' in rej
     assert "FILTER(a-z" in rej
-    assert "Reason: anonymous" in rej and "Hangup(21)" in rej.split("(scanon)")[1].split("(scok)")[0]
+    assert "Reason: anonymous" in rej and "PJSIPHangup(603)" in rej.split("(scanon)")[1].split("(scok)")[0]
     sil = inbound(conf(1, screening=scr(anonymous="silence")))["p1-in"]
     assert "Busy()" in sil.split("(scanon)")[1].split("(scok)")[0]
     assert "scanon" not in inbound(conf(1, screening=scr(blocked=["12345"])))["p1-in"]
@@ -96,10 +97,10 @@ def test_quiet_hours_use_timezone_overnight_split_and_486():
     )  # fmt: skip
     ctx = inbound(conf(1, screening=s))["p1-in"]
     assert "GotoIfTime(22:00-23:59,mon,*,*,America/New_York?scquiet)" in ctx
-    assert "GotoIfTime(00:00-07:00,tue,*,*,America/New_York?scquiet)" in ctx
+    assert "GotoIfTime(00:00-06:59,tue,*,*,America/New_York?scquiet)" in ctx
     assert "GotoIfTime(22:00-23:59,fri,*,*,America/New_York?scquiet)" in ctx
-    assert "GotoIfTime(00:00-07:00,sat,*,*,America/New_York?scquiet)" in ctx
-    assert "GotoIfTime(09:00-12:30,sat,*,*,America/New_York?scquiet)" in ctx
+    assert "GotoIfTime(00:00-06:59,sat,*,*,America/New_York?scquiet)" in ctx
+    assert "GotoIfTime(09:00-12:29,sat,*,*,America/New_York?scquiet)" in ctx
     q = ctx.split("(scquiet)")[1].split("(scok)")[0]
     assert "Reason: quiet" in q and "Busy()" in q
     # the bypass check precedes every time check
@@ -238,3 +239,36 @@ async def test_screened_calls_are_recorded_but_never_missed(admin):
     assert (await admin.get("/api/history/unseen?since=0")).json() == {"missed": 0}
     async with database.SessionLocal() as db:
         assert len((await db.scalars(select(CallRecord))).all()) == 3
+
+
+def test_short_entries_are_exact_only_and_long_ones_match_national_and_international():
+    ctx = inbound(conf(1, screening=scr(blocked=["5551234", "5551234567", "15551234567"])))["p1-in"]
+    assert '"${SCID}"="5551234"' in ctx and "${SCID:-7}" not in ctx  # a 7-digit entry never blocks by suffix
+    assert '"${SCID:-10}"="5551234567"' in ctx  # +1 555... also matches the national entry
+    assert "Set(SCD2=15551234567)" in ctx  # the national caller matches the +1 entry
+
+
+def test_quiet_window_ends_are_inclusive_and_midnight_is_handled():
+    s = scr(
+        quiet_enabled=True,
+        quiet=[{"days": [0], "start": "22:00", "end": "00:00"}, {"days": [1], "start": "00:00", "end": "00:01"}],
+    )
+    assert s.quiet == ((0, "22:00", "23:59"), (1, "00:00", "00:00"))
+
+
+async def test_load_screening_keeps_the_block_list_when_bypass_is_bad(admin):
+    from backend.models import Favorite
+
+    await admin.post("/api/screening/blocked", json={"number": "5550001111"})
+    await admin.put(
+        "/api/screening/prefs",
+        json={"quiet_enabled": True, "timezone": "UTC", "quiet": [{"days": [0], "start": "01:00", "end": "02:00"}]},
+    )
+    me = (await admin.get("/api/auth/me")).json()["id"]
+    async with database.SessionLocal() as db:
+        db.add_all([Favorite(owner_id=me, name="x", number="9" * 40, position=0)])
+        db.add_all([Favorite(owner_id=me, name=f"f{i}", number=f"555{i:07d}", position=i + 1) for i in range(1100)])
+        await db.commit()
+        out = await load_screening(db, {me})
+    s = out[me]  # not fail-open: the block list survives, bypass is trimmed to the budget, the 40-digit one dropped
+    assert s.blocked == ("5550001111",) and len(s.bypass) == 999 and "9" * 40 not in s.bypass

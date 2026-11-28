@@ -6,6 +6,7 @@
 Screening is enforced in bob's own pN-in dialplan context, so his browser never rings and no push is sent.
 """
 
+import re
 import time
 
 from playwright.sync_api import expect
@@ -40,6 +41,10 @@ def _hang_up(alice):
         alice.get_by_role("button", name="Hang up").click(timeout=2000)
     except Exception:  # noqa: BLE001
         pass
+    try:  # a call that failed (blocked, busy) leaves a "Call ended" screen until it is closed
+        alice.get_by_role("button", name="Close", exact=True).click(timeout=1500)
+    except Exception:  # noqa: BLE001
+        pass
     time.sleep(1)
 
 
@@ -57,7 +62,7 @@ def checks(browser, alice, bob, h) -> None:
         check("screening: blocked caller's call ends within 5 s", _ends_by_itself(alice, 5))
         _hang_up(alice)
         time.sleep(1)
-        bob.get_by_role("button", name="Recents", exact=True).click()
+        bob.get_by_role("button", name=re.compile("Recents")).click()  # the nav label carries a missed-call badge
         time.sleep(1)
         check("screening: bob's Recents shows a Blocked row", bob.get_by_text("Blocked", exact=True).first.is_visible())
         st, rows = api(bob, "GET", "/api/history?limit=5")
