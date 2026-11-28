@@ -44,6 +44,19 @@ def _grows(page, secs: float = 3) -> tuple[int, int]:
     return a, _recv(page)
 
 
+def _grows_within(page, timeout: float = 15) -> tuple[int, int]:
+    """Like _grows, but keeps sampling: resuming a held call takes a re-INVITE, slow on small CI runners."""
+    deadline = time.time() + timeout
+    a = b = _recv(page)
+    while time.time() < deadline:
+        time.sleep(1.5)
+        b = _recv(page)
+        if b > a > 0 or (a == 0 and b > 0 and _recv(page) > b):
+            break
+        a = b if a == 0 else a
+    return a, b
+
+
 def _answer(page):
     expect(page.get_by_role("dialog", name="Incoming call")).to_be_visible(timeout=15000)
     page.get_by_role("button", name="Answer", exact=True).click()
@@ -134,8 +147,7 @@ def checks(browser, alice, bob, mod) -> None:
         _answer(carol)
         bob.get_by_role("button", name="Cancel", exact=True).click()
         expect(carol.get_by_label("Number")).to_be_visible(timeout=10000)
-        time.sleep(2)
-        a, b = _grows(bob, 3)
+        a, b = _grows_within(bob)
         check("consult Cancel: consult call hung up, bob back on alice's call", b > a and bob.get_by_role("button", name="Hang up").count() == 1, f"{a}->{b}")
         _cleanup(bob, alice)
         expect(alice.get_by_label("Number")).to_be_visible(timeout=8000)

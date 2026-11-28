@@ -81,7 +81,7 @@ def _frames_flowing(h, page, timeout: float = 15) -> dict:
     v = _video(h, page)
     while time.time() < deadline:
         v = _video(h, page)
-        if v.get("framesDecoded", 0) > 10:
+        if v.get("framesDecoded", 0) > 40:
             break
         time.sleep(1)
     return v
