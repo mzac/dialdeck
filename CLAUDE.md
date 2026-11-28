@@ -28,6 +28,7 @@ docker exec dialdeck-demo-dialdeck-1 ast -rx "pjsip show registrations"
 - Special extensions (`h`, `i`, `t`) need exact matches in every generated context, or the catch-all pattern re-runs `Dial()`.
 - Pin `from_domain` on browser endpoints. Asterisk's default is the hostname (container ID), which SIP.js rejects when it starts with a digit.
 - `BASE_PATH` (sub-path hosting): never hard-code a leading "/" in frontend URLs; use `apiUrl()` / `wsUrl()` / `absUrl()` from `lib/base.ts`. The proxy forwards the prefix unchanged.
+- Server-side outbound connections (CardDAV, LDAP, anything that dials a user- or admin-supplied host) go only through `backend/netguard.py` (`fetch` / `check_host`). No `httpx`/`socket` to such hosts elsewhere.
 - Asterisk listens on 127.0.0.1 only (HTTP/WS, AMI). The app is the only way in.
 - Generated config with secrets lives in `ASTERISK_RUN_DIR` (/tmp), never in /data.
 - Users only ever see their own profiles. Return 404 (not 403) for other users' IDs.

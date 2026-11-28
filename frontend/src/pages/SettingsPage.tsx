@@ -1,4 +1,4 @@
-import { Activity, Ban, Bell, BellOff, ChevronRight, Download, KeyRound, LogOut, Monitor, Moon, Play, ScrollText, ShieldCheck, Stethoscope, Sun, Settings as SettingsIcon, Users as UsersIcon } from "lucide-react";
+import { Activity, Ban, Bell, BookUser, BellOff, ChevronRight, Download, KeyRound, LogOut, Monitor, Moon, Play, ScrollText, ShieldCheck, Stethoscope, Sun, Settings as SettingsIcon, Users as UsersIcon } from "lucide-react";
 import { type FormEvent, lazy, Suspense, useEffect, useState } from "react";
 import { api } from "../api";
 import { haptic, hapticsEnabled, hapticsSupported, setHapticsEnabled } from "../lib/haptics";
@@ -18,6 +18,8 @@ import PolicyNotice from "../components/PolicyNotice";
 import { SignInAnotherDevice } from "./Provision";
 import { apiUrl } from "../lib/base";
 import LanguageSection from "../components/settings/LanguageSection";
+import AddressBooksSection from "../components/settings/AddressBooksSection";
+import DirectorySection from "../components/settings/DirectorySection";
 import { useT } from "../lib/i18n";
 
 const Screening = lazy(() => import("./Screening"));
@@ -64,6 +66,7 @@ export default function SettingsPage() {
         {user?.role === "admin" && <Row icon={ScrollText} label="Logs" onClick={() => setPage("logs")} />}
         {user?.role === "admin" && <Row icon={SettingsIcon} label="Server settings (admin)" onClick={() => setPage("adminsettings")} />}
         {user?.role === "admin" && <Row icon={UsersIcon} label="Users" onClick={() => setPage("users")} />}
+        {user?.role === "admin" && <Row icon={BookUser} label={t("directory.admin.title")} onClick={() => setPage("directory")} />}
       </section>
 
       <PolicyNotice />
@@ -73,6 +76,10 @@ export default function SettingsPage() {
       {user?.role === "admin" && <Backup />}
       <Notifications />
       <LanguageSection />
+      <section className="card">
+        <AddressBooksSection />
+      </section>
+      <DirectorySection />
       <RingtoneSection />
       <RingSounds />
       <AudioDevices />

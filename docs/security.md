@@ -1,5 +1,9 @@
 # Security and operations
 
+## Outbound connections
+
+CardDAV and LDAP are the only features where the server dials a host chosen by a user or admin. They go only through `backend/netguard.py` (allowlist, vetted pinned IP, loopback/link-local always refused, bounded redirects and bodies). Details: [directories.md](directories.md).
+
 ## Browser protections
 
 Every response carries a strict Content-Security-Policy (`default-src 'self'`, scripts only from DialDeck itself,

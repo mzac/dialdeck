@@ -1,8 +1,12 @@
 import { blockNumber } from "../lib/screening";
-import { ArrowLeft, ShieldOff, Pencil, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Trash2 } from "lucide-react";
+import { ArrowLeft, Copy, GitMerge, ShieldOff, Pencil, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import { contactHasNumber } from "../lib/contacts";
+import { contactHasNumber, findDuplicates } from "../lib/contacts";
+import { toast } from "../lib/toast";
+import MergeSheet from "./MergeSheet";
+import { badgeLabel } from "../lib/badgeLabel";
+import { useT } from "../lib/i18n";
 import { type Contact, openEditContact, useContacts } from "../lib/contactsStore";
 import { phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
@@ -12,14 +16,37 @@ import { FavoriteStar } from "./FavoritesStrip";
 type Call = { id: number; direction: "in" | "out"; remote_number: string; started_at: number; seconds: number; disposition: string | null };
 
 export default function ContactDetail({ contact, onBack }: { contact: Contact; onBack: () => void }) {
+  const t = useT();
   const reg = usePhone((s) => s.reg);
   const profiles = useApp((s) => s.profiles);
   const remove = useContacts((s) => s.remove);
   const [calls, setCalls] = useState<Call[]>([]);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState("");
+  const [merging, setMerging] = useState<[Contact, Contact] | null>(null);
+  const ro = !!contact.readOnly; // household / user-directory / CardDAV entries: no edit, delete or merge
+  const personal = useContacts((s) => s.contacts);
+  const save = useContacts((s) => s.save);
+  const dup = ro ? undefined : findDuplicates(personal).find(([a, b]) => a.id === contact.id || b.id === contact.id);
+
+  const copy = async () => {
+    try {
+      await save(null, {
+        name: contact.name,
+        company: contact.company,
+        notes: contact.notes,
+        ringtone: "",
+        preferred_profile_id: null,
+        numbers: contact.numbers.map((n) => ({ label: n.label, number: n.number })),
+      });
+      toast(t("directory.detail.copied", { name: contact.name }), { tone: "success" });
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
 
   useEffect(() => {
+    if (ro) return;
     let live = true;
     api
       .get<Call[]>("/api/history?limit=100")
@@ -42,12 +69,20 @@ export default function ContactDetail({ contact, onBack }: { contact: Contact; o
           <ArrowLeft size={22} />
         </button>
         <div className="ml-auto flex gap-1">
-          <button aria-label="Edit contact" className="p-2 text-muted" onClick={() => openEditContact(contact)}>
-            <Pencil size={20} />
-          </button>
-          <button aria-label="Delete contact" className="p-2 text-danger" onClick={() => setConfirming(true)}>
-            <Trash2 size={20} />
-          </button>
+          {ro ? (
+            <button aria-label={t("directory.detail.copy")} className="btn-ghost flex items-center gap-1 text-sm" onClick={() => void copy()}>
+              <Copy size={18} /> {t("directory.detail.copy")}
+            </button>
+          ) : (
+            <>
+              <button aria-label="Edit contact" className="p-2 text-muted" onClick={() => openEditContact(contact)}>
+                <Pencil size={20} />
+              </button>
+              <button aria-label="Delete contact" className="p-2 text-danger" onClick={() => setConfirming(true)}>
+                <Trash2 size={20} />
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -55,6 +90,13 @@ export default function ContactDetail({ contact, onBack }: { contact: Contact; o
         <Avatar name={contact.name} size={80} />
         <h1 className="text-xl font-semibold">{contact.name}</h1>
         {contact.company && <div className="text-sm text-muted">{contact.company}</div>}
+        {ro && <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs text-muted">{badgeLabel(contact.badge ?? "")}</span>}
+        {dup && (
+          <button className="btn-ghost flex items-center gap-1 text-sm" onClick={() => setMerging(dup)}>
+            <GitMerge size={16} /> {t("directory.detail.mergeWith", { name: dup[0].id === contact.id ? dup[1].name : dup[0].name })}
+          </button>
+        )}
+        {merging && <MergeSheet a={merging[0]} b={merging[1]} onClose={() => (setMerging(null), onBack())} />}
         {line && <div className="text-xs text-muted">Calls go out on {line.label}</div>}
       </div>
 
@@ -87,9 +129,11 @@ export default function ContactDetail({ contact, onBack }: { contact: Contact; o
               <div className="truncate">{n.number}</div>
             </div>
             <FavoriteStar number={n.number} name={contact.name} />
-            <button aria-label={`Block ${n.number}`} title="Block number" className="p-2 text-muted" onClick={() => void blockNumber(n.number, contact.name)}>
-              <ShieldOff size={18} />
-            </button>
+            {!ro && (
+              <button aria-label={`Block ${n.number}`} title={t("directory.detail.block")} className="p-2 text-muted" onClick={() => void blockNumber(n.number, contact.name)}>
+                <ShieldOff size={18} />
+              </button>
+            )}
             <button
               aria-label={`Call ${n.label} ${n.number}`}
               disabled={reg !== "registered"}

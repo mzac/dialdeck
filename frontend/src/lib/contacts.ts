@@ -51,8 +51,24 @@ function indexOf(contacts: Contact[]): Index {
   return ix;
 }
 
-/** The contact (and which of its numbers) matching `number`; exact matches win over suffix matches. O(1) per lookup. */
-export function matchContact(number: string, contacts: Contact[] = useContacts.getState().contacts) {
+/**
+ * The contact (and which of its numbers) matching `number`. Personal contacts win; with no explicit list, registered
+ * read-only sources (household, users, CardDAV) are consulted next, in registration order.
+ */
+export function matchContact(number: string, contacts?: Contact[]) {
+  if (contacts) return matchIn(number, contacts);
+  const st = useContacts.getState();
+  const own = matchIn(number, st.contacts);
+  if (own) return own;
+  for (const s of st.sourceContacts) {
+    const hit = matchIn(number, s.contacts);
+    if (hit) return hit;
+  }
+  return undefined;
+}
+
+/** Exact matches win over suffix matches. O(1) per lookup. */
+function matchIn(number: string, contacts: Contact[]) {
   const n = norm(number);
   if (!n) return undefined;
   const ix = indexOf(contacts);
@@ -76,4 +92,24 @@ export function displayName(number: string, name = ""): string {
 /** Whether a call/history number belongs to this contact (same rule as matching). */
 export function contactHasNumber(c: Contact, number: string): boolean {
   return c.numbers.some((x) => sameNumber(x.number, number));
+}
+
+/** Pairs of personal contacts sharing a number (same digits, 3+ digits), each pair once, lower id first. */
+export function findDuplicates(contacts: Contact[]): [Contact, Contact][] {
+  const by = new Map<string, Contact[]>();
+  for (const c of contacts)
+    for (const k of new Set(c.numbers.map((n) => digits(n.number)).filter((d) => d.length >= 3))) by.set(k, [...(by.get(k) ?? []), c]);
+  const seen = new Set<string>();
+  const out: [Contact, Contact][] = [];
+  for (const list of by.values())
+    for (let i = 0; i < list.length; i++)
+      for (let j = i + 1; j < list.length; j++) {
+        const [a, b] = list[i].id < list[j].id ? [list[i], list[j]] : [list[j], list[i]];
+        const key = `${a.id}:${b.id}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          out.push([a, b]);
+        }
+      }
+  return out;
 }

@@ -2,6 +2,7 @@ import { ChevronLeft, Lock, ShieldAlert } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { type EnvOnly, type SettingItem, settingsApi, SettingsError, type SettingsBody, type SettingValue } from "../lib/settingsApi";
 import { useApp } from "../store";
+import LdapSection from "../components/settings/LdapSection";
 
 const APPLY_NOTE: Record<SettingItem["apply"], string> = {
   live: "",
@@ -428,6 +429,7 @@ export default function AdminSettings() {
                   <Field key={i.key} item={i} edit={edits[i.key]} error={errors[i.key]} onChange={(v) => change(i.key, v)} frozen={frozen} />
                 ))}
               </div>
+              {g.id === "ldap" && <LdapSection />}
             </section>
           );
         })}

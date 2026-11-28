@@ -460,6 +460,19 @@ def main() -> int:
 
         e2e_video.video_checks(browser, alice, bob, sys.modules[__name__])
 
+        import e2e_directory
+
+        e2e_directory.checks(browser, alice, bob, sys.modules[__name__])
+
+        if os.getenv("FIXTURES_CONTAINER"):  # the compose `fixtures` profile (CardDAV + LDAP) is up
+            import e2e_carddav
+            import e2e_ldap
+
+            e2e_carddav.checks(browser, alice, bob, sys.modules[__name__])
+            e2e_ldap.checks(browser, alice, bob, sys.modules[__name__])
+        else:
+            print("SKIP e2e_carddav / e2e_ldap: set FIXTURES_CONTAINER (see tools/docker-compose.fixtures.yml)")
+
         import e2e_calls
 
         e2e_calls.checks(browser, alice, bob, sys.modules[__name__])

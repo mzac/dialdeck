@@ -24,6 +24,7 @@ const Diagnostics = lazy(() => import("./pages/Diagnostics"));
 const StatusPage = lazy(() => import("./pages/Status"));
 const Users = lazy(() => import("./pages/Users"));
 const AdminSettings = lazy(() => import("./pages/AdminSettings"));
+const AdminDirectory = lazy(() => import("./pages/AdminDirectory"));
 const Logs = lazy(() => import("./pages/Logs"));
 import { loadRingtones } from "./lib/ringtones";
 import { takeDialParam } from "./lib/dialParam";
@@ -155,6 +156,7 @@ export default function App() {
       {page === "profiles" && <Profiles />}
       {page === "settings" && <SettingsPage />}
       {page === "users" && (user.role === "admin" ? <Users /> : <PhonePage />)}
+      {page === "directory" && (user.role === "admin" ? <AdminDirectory /> : <PhonePage />)}
       {page === "adminsettings" && (user.role === "admin" ? <AdminSettings /> : <PhonePage />)}
       {page === "logs" && (user.role === "admin" ? <Logs /> : <PhonePage />)}
       {page === "status" && <StatusPage />}

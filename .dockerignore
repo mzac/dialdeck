@@ -10,3 +10,4 @@ deploy
 demo
 *.md
 .env
+!demo/fixtures

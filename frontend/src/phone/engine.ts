@@ -20,6 +20,7 @@ import { type ConferenceHandle, startConference } from "./conference";
 import { api, ApiError, type WebRtcSession } from "../api";
 import { getDevice, micConstraints, onDeviceChange, sinkTo } from "../lib/audioDevices";
 import { displayName } from "../lib/contacts";
+import { ldapLookup } from "../lib/ldapApi";
 import {
   cameraConstraints,
   cameraMessage,
@@ -1084,6 +1085,13 @@ class PhoneEngine {
       },
     };
     e = this.track(inv, { direction: "in", remote, remoteName, state: "incoming" }, leg.profileId, !waiting);
+    if (!displayName(remote, remoteName)) {
+      // Last-resort name: the LDAP directory (server-cached, never blocks ringing). Unknown or LDAP off: nothing changes.
+      const id = e.id;
+      void ldapLookup(remote).then((n) => {
+        if (n && getCall(id)) patchCallId(id, { remoteName: n });
+      });
+    }
     if (sdpHasVideo(inv.request.body) && this.videoAvailable(leg.profileId)) patchCallId(e.id, { videoOffered: true });
     const headers = inviteHeaders((n) => inv.request.getHeaders(n) ?? []);
     const verdict = firstVerdict(incomingInterceptors.all(), getCall(e.id)!, headers);

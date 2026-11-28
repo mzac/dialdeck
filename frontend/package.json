@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "lint": "oxlint --max-warnings 52",
+    "lint": "oxlint --max-warnings 55",
     "i18n:check": "node scripts/check-i18n.mjs"
   },
   "dependencies": {

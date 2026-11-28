@@ -1,0 +1,14 @@
+# E2E-only overlay: lets the app reach the `fixtures` service (CardDAV + LDAP) and trust its generated CA.
+#   docker compose -p dialdeck-e2e --profile fixtures -f docker-compose.demo.yml -f tools/docker-compose.e2e.yml \
+#     -f tools/docker-compose.fixtures.yml up -d --build --wait
+#   FIXTURES_CONTAINER=dialdeck-e2e-fixtures-1 ... tools/e2e.sh
+# Never use it for a real deployment: it allows private-network targets.
+services:
+  dialdeck:
+    environment:
+      OUTBOUND_ALLOWED_HOSTS: fixtures
+      OUTBOUND_ALLOW_PRIVATE: "true"
+      CARDDAV_CA_PEM: /ca/ca.pem
+    volumes:
+      - fixtures-ca:/ca:ro
+    depends_on: [fixtures]
