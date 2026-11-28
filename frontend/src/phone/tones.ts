@@ -131,13 +131,185 @@ function startLoop(fn: () => void, everyMs: number) {
   loop = window.setInterval(fn, everyMs);
 }
 
-/** Incoming call: the region's ring cadence (louder), plus vibration on phones. */
-export function startRingtone() {
+// ---- ringtone files ------------------------------------------------------------------------
+
+const RING_VOL_KEY = "dialdeck.ringvol";
+let ringVolume = (() => {
+  try {
+    const v = parseFloat(localStorage.getItem(RING_VOL_KEY) ?? "");
+    return v >= 0.1 && v <= 1 ? v : 1;
+  } catch {
+    return 1;
+  }
+})();
+export const getRingVolume = () => ringVolume;
+/** Ring volume (0.1 to 1), separate from call volume. Saved on this device. */
+export function setRingVolume(v: number) {
+  ringVolume = Math.min(1, Math.max(0.1, v));
+  try {
+    localStorage.setItem(RING_VOL_KEY, String(ringVolume));
+  } catch {
+    /* ignore */
+  }
+  if (ringGain) ringGain.gain.value = ringVolume;
+}
+
+let defaultRingtone = "builtin:classic";
+let resolver: ((remote: string) => string | undefined) | null = null;
+/** The user's choice (or the admin default): "builtin:<id>" or "custom:<id>". Set by lib/ringtones. */
+export function setDefaultRingtone(id: string) {
+  defaultRingtone = id || "builtin:classic";
+}
+/** Per-contact ringtones (contacts batch): return "builtin:<id>"/"custom:<id>" for a remote number, or undefined. */
+export function setRingtoneResolver(fn: ((remote: string) => string | undefined) | null) {
+  resolver = fn;
+}
+export function resolveRingtone(remote?: string): string {
+  let id: string | undefined;
+  try {
+    id = remote && resolver ? resolver(remote) : undefined;
+  } catch {
+    /* ignore */
+  }
+  return id || defaultRingtone;
+}
+
+export function ringtoneUrl(id: string): string | undefined {
+  const m = /^(builtin|custom):([\w-]+)$/.exec(id);
+  if (!m) return undefined;
+  return m[1] === "builtin" ? `/ringtones/${m[2]}.mp3` : `/api/ringtones/${m[2]}/file`;
+}
+
+const buffers = new Map<string, AudioBuffer>();
+async function loadBuffer(id: string): Promise<AudioBuffer> {
+  const url = ringtoneUrl(id);
+  if (!url) throw new Error("bad ringtone id");
+  const hit = buffers.get(url);
+  if (hit) return hit;
+  const res = await fetch(url, { credentials: "same-origin" });
+  if (!res.ok) throw new Error(`ringtone ${res.status}`);
+  const buf = await audio().decodeAudioData(await res.arrayBuffer());
+  buffers.set(url, buf);
+  return buf;
+}
+/** Forget a decoded custom tone (after delete). */
+export function forgetRingtone(id: string) {
+  const url = ringtoneUrl(id);
+  if (url) buffers.delete(url);
+}
+
+async function runningContext(): Promise<AudioContext> {
+  const c = audio();
+  if (c.state !== "running") {
+    await Promise.race([c.resume().catch(() => {}), new Promise((r) => setTimeout(r, 400))]);
+    if ((c.state as string) !== "running") throw new Error("audio blocked");
+  }
+  return c;
+}
+
+let ringGain: GainNode | null = null;
+let ringSrc: AudioBufferSourceNode | null = null;
+let ringGen = 0;
+let lastRingId = "";
+
+function playBuffer(c: AudioContext, buf: AudioBuffer, onEnd?: () => void): AudioBufferSourceNode {
+  const g = c.createGain();
+  g.gain.value = ringVolume;
+  g.connect(ringerNode(c));
+  const src = c.createBufferSource();
+  src.buffer = buf;
+  src.connect(g);
+  src.onended = () => {
+    src.disconnect();
+    g.disconnect();
+    if (ringGain === g) ringGain = null;
+    onEnd?.();
+  };
+  ringGain = g;
+  src.start();
+  return src;
+}
+
+function startSynthRing() {
   const ms = REGIONS[region].cadence.reduce((a, b) => a + b, 0) * 1000;
   startLoop(() => {
-    playCadence(region, 0.12);
+    playCadence(region, 0.12 * ringVolume);
     navigator.vibrate?.([400, 200, 400]);
   }, Math.max(ms, 2500));
+}
+
+/** Incoming call: the chosen ringtone file looped with a 1 s gap (plus vibration); the synthesized ring if it can't play. */
+export function startRingtone(remote?: string) {
+  stopTones();
+  stopPreview();
+  const gen = ++ringGen;
+  const id = resolveRingtone(remote);
+  lastRingId = id;
+  navigator.vibrate?.([400, 200, 400]);
+  void (async () => {
+    try {
+      const [c, buf] = await Promise.all([runningContext(), loadBuffer(id)]);
+      if (gen !== ringGen) return;
+      const cycle = () => {
+        ringSrc = playBuffer(c, buf);
+        navigator.vibrate?.([400, 200, 400]);
+      };
+      cycle();
+      loop = window.setInterval(cycle, (buf.duration + 1) * 1000);
+    } catch {
+      if (gen === ringGen) startSynthRing();
+    }
+  })();
+}
+
+// ---- preview (ringtone picker) -------------------------------------------------------------
+
+let previewSrc: AudioBufferSourceNode | null = null;
+let previewing = "";
+const previewListeners = new Set<() => void>();
+export const previewingId = () => previewing;
+export function onPreviewChange(fn: () => void) {
+  previewListeners.add(fn);
+  return () => previewListeners.delete(fn);
+}
+function setPreviewing(id: string) {
+  previewing = id;
+  previewListeners.forEach((fn) => fn());
+}
+
+export function stopPreview() {
+  const src = previewSrc;
+  previewSrc = null;
+  try {
+    src?.stop();
+  } catch {
+    /* ignore */
+  }
+  if (previewing) setPreviewing("");
+}
+
+/** Tap to play, tap again to stop. Plays once, through the chosen ringer output device. */
+export async function togglePreview(id: string) {
+  if (previewing === id) return stopPreview();
+  stopTones();
+  stopPreview();
+  setPreviewing(id);
+  try {
+    const [c, buf] = await Promise.all([runningContext(), loadBuffer(id)]);
+    if (previewing !== id) return;
+    previewSrc = playBuffer(c, buf, () => {
+      if (previewing === id) setPreviewing("");
+    });
+  } catch {
+    if (previewing === id) setPreviewing("");
+    throw new Error("Couldn't play that sound");
+  }
+}
+
+// Debug/E2E hook: the ringtone id used for the current (or last) incoming ring.
+{
+  const w = window as unknown as { dialdeck?: Record<string, unknown> };
+  w.dialdeck = Object.assign(w.dialdeck ?? {}, { ringtone: () => lastRingId });
 }
 
 /** Outgoing call before the other side answers (only if the network sends no early media). */
@@ -147,6 +319,15 @@ export function startRingback() {
 }
 
 export function stopTones() {
+  ringGen++;
+  if (ringSrc) {
+    try {
+      ringSrc.stop();
+    } catch {
+      /* ignore */
+    }
+    ringSrc = null;
+  }
   if (loop !== null) {
     clearInterval(loop);
     loop = null;

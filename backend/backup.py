@@ -5,6 +5,7 @@ import fcntl
 import json
 import logging
 import os
+import re
 import shutil
 import sqlite3
 import tarfile
@@ -24,6 +25,8 @@ log = logging.getLogger("dialdeck.backup")
 DB_NAME = "dialdeck.db"
 FILES = ("secret.key", "vapid_private.pem")
 MANIFEST = "manifest.json"
+RINGTONES_DIR = "ringtones"  # DATA_DIR/ringtones/<user_id>/<uuid>.<ext>, custom ringtones
+RINGTONE_RE = re.compile(r"ringtones/[0-9]{1,9}/[0-9a-f]{32}\.(mp3|m4a|wav|ogg)")
 FORMAT = 1
 
 
@@ -69,12 +72,18 @@ def create_backup(dest: Path | str, db_path: Path | None = None, passphrase: str
                 )
             else:
                 warnings.append("no secret.key found: saved SIP passwords may not be recoverable")
+        ringtones = sorted(
+            p.relative_to(data).as_posix()
+            for p in (data / RINGTONES_DIR).glob("*/*")
+            if p.is_file() and RINGTONE_RE.fullmatch(p.relative_to(data).as_posix())
+        )
         manifest = {
             "format": FORMAT,
             "app": "dialdeck",
             "version": config.VERSION,
             "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "files": included,
+            "ringtones": ringtones,
             "warnings": warnings,
         }
         raw = json.dumps(manifest, indent=2).encode()
@@ -84,6 +93,8 @@ def create_backup(dest: Path | str, db_path: Path | None = None, passphrase: str
             tar.addfile(info, io.BytesIO(raw))
             tar.add(snap, arcname=DB_NAME, filter=_private)
             for name in included[1:]:
+                tar.add(data / name, arcname=name, filter=_private)
+            for name in ringtones:
                 tar.add(data / name, arcname=name, filter=_private)
     Path(dest).chmod(0o600)
     return manifest
@@ -248,8 +259,10 @@ def restore_backup(archive: Path | str, passphrase: str | None = None) -> dict:
 def _restore_plain(archive: Path | str, data: Path) -> dict:
     manifest = read_manifest(archive)
     names = [n for n in manifest["files"] if n == DB_NAME or n in FILES]
-    allowed = set(names) | {MANIFEST}
+    rt_names = [n for n in manifest.get("ringtones", []) if isinstance(n, str) and RINGTONE_RE.fullmatch(n)]
+    allowed = set(names) | {MANIFEST} | set(rt_names)
     staged: dict[str, Path] = {}
+    rt_stage = Path(tempfile.mkdtemp(dir=data, prefix=".restore-ringtones."))
     try:
         total = 0
         try:
@@ -269,6 +282,14 @@ def _restore_plain(archive: Path | str, data: Path) -> dict:
                     f = tar.extractfile(member)
                     if f is None:
                         raise ValueError(f"backup is missing {member.name}")
+                    if member.name in rt_names:
+                        dest = rt_stage / member.name
+                        dest.parent.mkdir(parents=True, exist_ok=True)
+                        with open(dest, "wb") as out:
+                            while chunk := f.read(1 << 20):
+                                out.write(chunk)
+                        os.chmod(dest, 0o600)
+                        continue
                     fd, tmp = tempfile.mkstemp(dir=data, prefix=f".restore-{member.name}.")
                     staged[member.name] = Path(tmp)
                     with os.fdopen(fd, "wb") as out:
@@ -291,10 +312,24 @@ def _restore_plain(archive: Path | str, data: Path) -> dict:
         if not ok:
             raise ValueError("database in backup failed its integrity check")
         _swap(staged, data)
+        _swap_ringtones(rt_stage / RINGTONES_DIR, data)
     finally:
         for tmp in staged.values():
             tmp.unlink(missing_ok=True)
+        shutil.rmtree(rt_stage, ignore_errors=True)
     return manifest
+
+
+def _swap_ringtones(new: Path, data: Path) -> None:
+    """Replace DATA_DIR/ringtones with the restored tree (an empty one when the backup had none)."""
+    live = data / RINGTONES_DIR
+    old = data / f".restore-old-{RINGTONES_DIR}"
+    shutil.rmtree(old, ignore_errors=True)
+    if live.exists():
+        os.replace(live, old)
+    if new.is_dir():
+        os.replace(new, live)
+    shutil.rmtree(old, ignore_errors=True)
 
 
 def _swap(staged: dict[str, Path], data: Path) -> None:

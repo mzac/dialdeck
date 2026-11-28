@@ -4,7 +4,9 @@ import { api } from "../api";
 import { canPickOutput, type DeviceKind, getDevice, setDevice } from "../lib/audioDevices";
 import { disablePush, enablePush, pushEnabled, pushSupport } from "../lib/push";
 import { phone, usePhone } from "../phone/engine";
-import { getRegion, previewRingback, REGIONS, type Region, setRegion } from "../phone/tones";
+import RingtonePicker from "../components/RingtonePicker";
+import { chooseRingtone, saveRegion, useRingtones } from "../lib/ringtones";
+import { getRegion, getRingVolume, previewRingback, REGIONS, type Region, setRingVolume } from "../phone/tones";
 import { useApp } from "../store";
 import TotpSetup from "../components/TotpSetup";
 import ChangePassword from "./ChangePassword";
@@ -44,6 +46,7 @@ export default function More() {
       <AccountSecurity />
       {user?.role === "admin" && <Backup />}
       <Notifications />
+      <RingtoneSection />
       <RingSounds />
       <AudioDevices />
 
@@ -327,7 +330,7 @@ function RingSounds() {
           value={region}
           onChange={(e) => {
             const r = e.target.value as Region;
-            setRegion(r);
+            void saveRegion(r);
             setR(r);
             previewRingback(r);
           }}
@@ -342,7 +345,48 @@ function RingSounds() {
           <Play size={18} />
         </button>
       </div>
-      <p className="text-xs text-muted">The ringing you hear while calling, and the ring for incoming calls. Saved on this device.</p>
+      <p className="text-xs text-muted">The ringing you hear while calling (regional tone). Synced to your account.</p>
+    </section>
+  );
+}
+
+function RingtoneSection() {
+  const { choice } = useRingtones();
+  const [vol, setVol] = useState(getRingVolume());
+  const [err, setErr] = useState("");
+  return (
+    <section className="card space-y-3 p-4">
+      <div className="font-medium">Ringtone</div>
+      <RingtonePicker
+        value={choice}
+        onChange={(id) => {
+          setErr("");
+          chooseRingtone(id).catch((e) => setErr((e as Error).message));
+        }}
+        noneLabel="Default"
+      />
+      <div>
+        <label className="label" htmlFor="ring-volume">
+          Ring volume
+        </label>
+        <input
+          id="ring-volume"
+          type="range"
+          min={10}
+          max={100}
+          step={5}
+          className="w-full"
+          aria-label="Ring volume"
+          value={Math.round(vol * 100)}
+          onChange={(e) => {
+            const v = Number(e.target.value) / 100;
+            setVol(v);
+            setRingVolume(v);
+          }}
+        />
+        <p className="text-xs text-muted">Separate from call volume. Saved on this device. The ring plays on the Ringer device below.</p>
+      </div>
+      {err && <p className="text-sm text-danger">{err}</p>}
     </section>
   );
 }
