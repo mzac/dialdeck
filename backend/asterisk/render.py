@@ -188,8 +188,22 @@ def _pol_alt(entries: tuple[str, ...], end: str) -> str:
     return esc("^(" + "|".join(parts) + ")" + end)
 
 
-def _policy_checks(pol: OutboundPolicy, var: str, final: bool) -> str:
-    """Dialplan lines that jump to `deny` when ${var} breaks the policy. `final` = checking the post-rules number."""
+def _policy_checks(pol: OutboundPolicy, var: str, final: bool, pv_prefix: str = "") -> str:
+    """Dialplan lines that jump to `deny` when ${var} breaks the policy. `final` = checking the number that will really
+    be dialled (after dial rules AND the caller-ID privacy prefix). In allowlist mode the final number must match an
+    allow entry, or be unchanged from the number as dialled (already allowed), or be that number behind the owner's
+    `*` privacy feature code. Anything else a user setting made of it is refused."""
+    if pol.mode == "allowlist" and final:
+        if not pol.allow_numbers:
+            return " same => n,Goto(deny)\n"
+        lines = ' same => n,GotoIf($["${NUMBER}"="${DIALNUM}"]?fok)\n'
+        if pv_prefix.startswith("*"):
+            lines += f' same => n,GotoIf($["{pv_prefix}${{NUMBER}}"="${{DIALNUM}}"]?fok)\n'
+        return (
+            lines
+            + f' same => n,GotoIf($[${{REGEX("{_pol_alt(pol.allow_numbers, "$")}" ${{{var}}})}}]?fok:deny)\n'
+            + " same => n(fok),NoOp()\n"
+        )
     if pol.mode == "allowlist" and not final:
         if not pol.allow_numbers:
             return " same => n,Goto(deny)\n"
@@ -233,6 +247,7 @@ class ProfileConf:
     cid_privacy: str = "none"  # none | header | prefix: how "hide my number" is done on outbound calls
     cid_prefix: str = ""  # e.g. "*67", dialled in front of the number in `prefix` mode
     port_explicit: bool = True  # False: the user left the port empty (DNS SRV may decide it)
+    upstream_nets: tuple[str, ...] | None = None  # ACL for inbound requests (CIDRs); None = unrestricted, () = nobody
     srv: SrvTarget | None = None  # set only when SRV was found for a domain server without an explicit port
 
 
@@ -267,6 +282,14 @@ HEADER_FILTER = "-A-Za-z0-9<>:;=._/@"
 HEADER_MAX = 128
 
 
+# The caller's number and name come straight from the From header of a request that anyone with the line token can
+# send (pjsip percent-decodes the user part, so a CR/LF could be smuggled in). Asterisk writes them unescaped into AMI
+# event headers, so they are cut down before anything else in `pN-in` runs: number to a dial-string alphabet, name to
+# printable ASCII (space..tilde; no control characters).
+CID_NUM_FILTER = "0-9A-Za-z+*#._-"
+CID_NAME_FILTER = " -~"
+
+
 def esc(value: str) -> str:
     """Escape a value for an Asterisk .conf line. Rejects anything that could start a new line/section."""
     if any(c in value for c in "\r\n\0"):
@@ -278,8 +301,23 @@ def endpoint_names(pid: int) -> dict[str, str]:
     return {"up": f"p{pid}-up", "web": f"p{pid}-web", "out": f"p{pid}-out", "in": f"p{pid}-in"}
 
 
+def uri_host(host: str) -> str:
+    """A host for a SIP URI: IPv6 literals need brackets."""
+    return f"[{host}]" if ":" in host and not host.startswith("[") else host
+
+
 def _host_port(host: str, port: int) -> str:
-    return f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+    return f"{uri_host(host)}:{port}"
+
+
+def acl_lines(nets: tuple[str, ...], prefix: str = "") -> str:
+    """Endpoint ACL: deny everything, permit `nets` (CIDR or address). Values are re-validated: they come from DNS or
+    admin settings."""
+    out = f"{prefix}deny=0.0.0.0/0.0.0.0\n{prefix}deny=::/0\n"
+    for net in nets:
+        n = ipaddress.ip_network(net, strict=False)
+        out += f"{prefix}permit={n.with_prefixlen if n.version == 6 else f'{n.network_address}/{n.netmask}'}\n"
+    return out
 
 
 def _srv_proxy(srv: SrvTarget, transport: str) -> str:
@@ -293,12 +331,12 @@ def _srv_proxy(srv: SrvTarget, transport: str) -> str:
 
 def render_profile_pjsip(p: ProfileConf) -> str:
     n = endpoint_names(p.id)
-    domain = p.domain or p.server_host
+    domain = uri_host(p.domain or p.server_host)
     auth_user = p.auth_username or p.username
     if p.srv:
         # SRV found: the URIs keep the bare domain (no port, so a proxy that does SRV itself stays happy) and every
         # request is sent to the SRV target through the outbound proxy.
-        server = esc(p.server_host)
+        server = esc(uri_host(p.server_host))
         proxy = f"outbound_proxy={_srv_proxy(p.srv, p.transport)}\n"
     else:
         server = esc(_host_port(p.server_host, p.server_port))
@@ -310,6 +348,7 @@ def render_profile_pjsip(p: ProfileConf) -> str:
         raise ValueError("invalid caller ID privacy mode")
     # "Privacy: id" is only sent next to a P-Asserted-Identity (RPID alone carries privacy=full in its own header)
     trust_id = "trust_id_outbound=yes\nsend_pai=yes\n" if p.cid_privacy == "header" else ""
+    acl_up = acl_lines(tuple(p.upstream_nets)) if p.upstream_nets is not None else ""
     codecs = ",".join(p.codecs + (list(VIDEO_CODECS) if p.video else []))
     web_codecs = "opus,ulaw,alaw" + ("," + ",".join(VIDEO_CODECS) if p.video else "")
     video_opt = "max_video_streams=1\n" if p.video else ""
@@ -342,7 +381,8 @@ aors={n['up']}
 from_user={esc(p.username)}
 from_domain={esc(domain)}
 {proxy}direct_media=no
-rtp_symmetric=yes
+send_diversion=no
+{acl_up}rtp_symmetric=yes
 force_rport=yes
 rewrite_contact=yes
 dtmf_mode=rfc4733
@@ -385,6 +425,10 @@ type=endpoint
 transport=transport-ws
 webrtc=yes
 dtls_auto_generate_cert=yes
+; Registration and calls for this endpoint are only accepted from the local app proxy (127.0.0.1). transport=
+; only constrains outgoing requests, so without this ACL anyone could REGISTER over the public UDP/TCP transport.
+{acl_lines(("127.0.0.1/32",))}{acl_lines(("127.0.0.1/32",), "contact_")}allow_subscribe=no
+direct_media=no
 context={n['out']}
 disallow=all
 allow={web_codecs}
@@ -533,9 +577,8 @@ def _privacy_block(p: ProfileConf, web: str) -> str:
     return (
         f' same => n,GotoIf($[${{REGEX("{emerg}" ${{NUMBER}})}} | ${{REGEX("{emerg}" ${{DIALNUM}})}}]?pvend)\n'
         f' same => n,GotoIf($[${{REGEX("^PJSIP/{web}-" ${{CHANNEL(name)}})}}=0]?pvend)\n'
-        ' same => n,GotoIf($["${PJSIP_HEADER(read,X-DialDeck-Privacy)}"!="1"]?pvend)\n'
-        + act
-        + " same => n(pvend),NoOp()\n"
+        " same => n,Set(PVH=${FILTER(01,${PJSIP_HEADER(read,X-DialDeck-Privacy)})})\n"
+        ' same => n,GotoIf($["${PVH}"!="1"]?pvend)\n' + act + " same => n(pvend),NoOp()\n"
     )
 
 
@@ -568,7 +611,7 @@ def _alert_info_blocks(p: ProfileConf) -> tuple[str, str, str]:
         " same => n,Set(PJSIP_HEADER(add,X-DialDeck-Call-Info)=${CI})\n"
         " same => n(done),Return()\n"
     )
-    return sets, pre, f",b({n['in']}^ddpre^1)"
+    return sets, pre, f"b({n['in']}^ddpre^1)"
 
 
 def render_profile_dialplan(p: ProfileConf) -> str:
@@ -580,7 +623,7 @@ def render_profile_dialplan(p: ProfileConf) -> str:
         'exten => h,1,GotoIf($["${DD_REC}"!="1"]?skip)\n'
         f" same => n,UserEvent(DialDeckCallEnd,Profile: {p.id},Uniqueid: ${{UNIQUEID}},Direction: ${{DD_DIR}},"
         "Number: ${DD_NUM},Name: ${DD_NAME},Status: ${DIALSTATUS},Answered: ${ANSWEREDTIME},Cause: ${HANGUPCAUSE})\n"
-        " same => n(skip),NoOp()\n"
+        " same => n(skip),Hangup()\n"  # must end here: a later priority would be answered by the catch-all pattern
         "exten => i,1,Hangup()\nexten => t,1,Hangup()\n"
     )
     pol = p.policy
@@ -595,7 +638,9 @@ def render_profile_dialplan(p: ProfileConf) -> str:
             + " same => n,Goto(okpol)\n same => n(emerg),Set(DD_EMERG=1)\n same => n(okpol),NoOp()\n"
         )
         pre = ' same => n,GotoIf($["${DD_EMERG}"="1"]?go)\n'
-        post = _policy_checks(pol, "DIALNUM", True)
+        post = _policy_checks(
+            pol, "DIALNUM", True, esc(p.cid_prefix) if p.cid_privacy == "prefix" and p.cid_prefix else ""
+        )
     if pol.enforcing:
         deny = (
             f" same => n(deny),NoOp(DialDeck profile {p.id}: outbound refused by policy: ${{NUMBER}})\n"
@@ -612,7 +657,7 @@ exten => {ECHO_TEST_EXTEN},1,Answer()
  same => n,Hangup()
 exten => {pattern},1,NoOp(DialDeck profile {p.id}: outbound to ${{EXTEN}})
  same => n,Set(NUMBER=${{FILTER(0-9A-Za-z+*#,${{EXTEN}})}})
- same => n,GotoIf($["${{NUMBER}}"!="${{EXTEN}}"]?bad)
+ same => n,GotoIf($[${{LEN(${{NUMBER}})}}!=${{LEN(${{EXTEN}})}}]?bad)
 {guard} ; Record only calls that start on the browser leg; a party transferred away re-enters this context.
  same => n,GotoIf($[${{REGEX("^PJSIP/{n['web']}-" ${{CHANNEL(name)}})}}]?rec:xfer)
  same => n(rec),Set(DD_REC=1)
@@ -627,12 +672,14 @@ exten => {pattern},1,NoOp(DialDeck profile {p.id}: outbound to ${{EXTEN}})
  same => n,UserEvent(DialDeckCallEnd,Profile: {p.id},Uniqueid: ${{UNIQUEID}},Direction: ${{DD_DIR}},Number: ${{DD_NUM}},Name: ${{DD_NAME}},Status: ANSWER,Answered: ${{ANSWEREDTIME}},Cause: 16)
  same => n,Set(DD_REC=)
  same => n(dial),Set(DIALNUM=${{NUMBER}})
-{pre}{rules}{post}{privacy} same => n(go),Dial(PJSIP/${{DIALNUM}}@{n['up']},120)
+{pre}{rules}{privacy}{post} same => n(go),Dial(PJSIP/${{DIALNUM}}@{n['up']},120,i)
  same => n,Hangup()
 {deny} same => n(bad),Hangup(28)
 
 [{n['in']}]
-{specials}exten => {pattern},1,NoOp(DialDeck profile {p.id}: inbound from ${{CALLERID(all)}})
+{specials}exten => {pattern},1,Set(CALLERID(num)=${{FILTER({CID_NUM_FILTER},${{CALLERID(num)}})}})
+ same => n,Set(CALLERID(name)=${{FILTER({CID_NAME_FILTER},${{CALLERID(name)}})}})
+ same => n,NoOp(DialDeck profile {p.id}: inbound from ${{CALLERID(all)}})
 {_screening_block(p)} same => n,Set(DD_REC=1)
  same => n,Set(DD_DIR=in)
  same => n,Set(DD_NUM=${{URIENCODE(${{CALLERID(num)}})}})
@@ -652,7 +699,7 @@ exten => {pattern},1,NoOp(DialDeck profile {p.id}: outbound to ${{EXTEN}})
  same => n,Set(WAITED=$[${{WAITED}} + 1])
  same => n,GotoIf($[${{WAITED}} < {WAKE_SECONDS}]?wait)
  same => n,Hangup(20)
- same => n(dial),Dial(${{TARGETS}},45{ai_dial})
+ same => n(dial),Dial(${{TARGETS}},45,i{ai_dial})
  same => n,Hangup()
 {ai_pre}"""
 
