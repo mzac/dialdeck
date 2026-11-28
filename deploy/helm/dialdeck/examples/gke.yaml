@@ -1,0 +1,27 @@
+# Google GKE (Standard or Autopilot). 1) Reserve a REGIONAL static external IP:
+#      gcloud compute addresses create dialdeck --region europe-west1
+#      gcloud compute addresses describe dialdeck --region europe-west1 --format='value(address)'
+# 2) Put it below in both places. 3) helm install dialdeck ./dialdeck -f examples/gke.yaml
+# The default external passthrough Network Load Balancer supports UDP and TCP together.
+networking:
+  mode: loadBalancer
+  service:
+    loadBalancerIP: "34.0.0.10"
+    # or by reserved-address name:
+    # annotations:
+    #   networking.gke.io/load-balancer-ip-addresses: dialdeck
+externalIP: "34.0.0.10"
+rtp: { start: 10000, end: 10039 }
+cookieSecure: true
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    cert-manager.io/cluster-issuer: letsencrypt
+  hosts:
+    - host: phone.example.com
+  tls:
+    - secretName: dialdeck-tls
+      hosts: [phone.example.com]

@@ -124,26 +124,57 @@ shows details.
 
 ## Kubernetes
 
-Call audio uses a *range* of UDP ports, and Kubernetes Services can't expose port ranges. Two options:
+Use the **Helm chart** in `deploy/helm/dialdeck` (recommended; details in its [README](../deploy/helm/dialdeck/README.md)).
+It runs on Talos, AKS, EKS, GKE, k3s and bare metal with only values changed; per-platform files are in
+`deploy/helm/dialdeck/examples/`.
 
-**1. `hostNetwork` (default, `deploy/kubernetes`).** The pod uses the node's network directly, which is the usual way
-to run VoIP on Kubernetes. Browsers reach audio on the node's IP. Pin the pod to a node (nodeSelector) if you
-forward ports from a router.
+**Why a load balancer IP?** The web UI (HTTPS and the `/ws-sip` WebSocket) goes through an Ingress. Call audio does
+not: browsers send RTP straight to a *range* of UDP ports on DialDeck, and SIP must reach the pod directly. Kubernetes
+Services can't expose port ranges, so the chart lists every port in a **LoadBalancer** Service, and DialDeck must tell
+browsers that Service's IP (`EXTERNAL_IP`). The default `networking.mode: loadBalancer` also runs under Pod Security
+`restricted` (Talos enforces `baseline` by default, which forbids `hostNetwork`).
+
+1. **Reserve a static IP** on your platform (AKS static public IP, EKS Elastic IP, GKE regional static IP, a free
+   address in your MetalLB/Cilium pool).
+2. **Put it in values**: the platform annotation or `loadBalancerIP` under `networking.service`, plus the same address
+   as `externalIP`. Or leave `externalIP` empty and set `networking.autoDiscoverExternalIP: true`: an init container
+   reads the Service's address and starts the app with `EXTERNAL_IP` set (a small namespaced Role allows it).
+3. **Install**:
 
 ```bash
-kubectl apply -k deploy/kubernetes
-kubectl -n dialdeck create secret generic dialdeck --from-literal=SECRET_KEY="$(openssl rand -base64 48)"
+helm install dialdeck ./deploy/helm/dialdeck -n dialdeck --create-namespace \
+  -f deploy/helm/dialdeck/examples/talos-metallb.yaml      # or aks / eks / gke / k3s / nodeport / hostnetwork
+kubectl -n dialdeck get svc dialdeck-rtp                   # wait for EXTERNAL-IP
 ```
 
-**2. LoadBalancer (`deploy/kubernetes-loadbalancer`).** No hostNetwork. A LoadBalancer Service (e.g. MetalLB) lists
-all 100 RTP ports. Set `EXTERNAL_IP` in the ConfigMap to the Service's external IP.
+| Platform | Static IP via | Notes |
+|---|---|---|
+| AKS | `service.beta.kubernetes.io/azure-load-balancer-ipv4` | UDP and mixed TCP/UDP fine |
+| EKS | AWS Load Balancer Controller NLB, `aws-load-balancer-eip-allocations` | NLB quota is 50 listeners: the default RTP range is 40 ports (about 20 calls); raise the quota before widening |
+| GKE | `loadBalancerIP` (regional static IP) | passthrough Network LB |
+| Talos / bare metal | MetalLB `metallb.universe.tf/loadBalancerIPs`, or Cilium LB IPAM | no listener limit: use 100 ports |
+| k3s | ServiceLB gives the node IP (autodiscovery finds it), or MetalLB | ServiceLB opens a host port per entry |
+| no LB at all | `networking.mode: nodePort`, RTP range inside 30000-32767 | `externalIP` = a node IP |
+| single host/LAN | `networking.mode: hostNetwork` | **needs a namespace labelled `pod-security.kubernetes.io/enforce=privileged`; not for Talos defaults** |
 
-```bash
-kubectl apply -k deploy/kubernetes-loadbalancer
-```
+Details worth knowing:
 
-Either way: **one replica only** (`strategy: Recreate`). SQLite and the SIP registrations live in that pod. Edit the
-Ingress host and TLS before applying. The manifests run as non-root with a read-only root filesystem.
+- `externalTrafficPolicy: Local` (default) preserves client source IPs for ICE/RTP; cloud health checks then use the
+  Service's health-check node port, so only the node running the pod is healthy. That is expected with one replica.
+- RTP range: `rtp.start`/`rtp.end` default to 10000-10039 (about 20 simultaneous calls). Rendering fails above
+  `networking.maxRtpPorts` (500).
+- Some platforms won't mix TCP and UDP in one load balancer: set `networking.split: true` for separate `-sip` and
+  `-rtp` Services. Both **must** end up on the same IP (MetalLB `allow-shared-ip`, the same Azure/GCP static IP).
+- Ingress: enable `ingress` with TLS (cert-manager `cert-manager.io/cluster-issuer`). Browsers allow the microphone
+  only over HTTPS. Raise proxy timeouts for `/ws-sip` (ingress-nginx `proxy-read-timeout: "3600"`) and set
+  `forwardedAllowIPs` to the ingress controller's pod CIDR.
+- **One replica only** (`Recreate` strategy): SQLite and the SIP registrations live in the pod. The chart has no
+  `replicaCount`.
+- `SECRET_KEY` is generated on first install and kept across upgrades; back it up (see the chart README and below).
+
+The older kustomize manifests are still available: `kubectl apply -k deploy/kubernetes` (hostNetwork) or
+`deploy/kubernetes-loadbalancer` (LoadBalancer with the RTP ports listed); create the `dialdeck` Secret yourself.
+They suit clusters that allow `hostNetwork`. Edit the Ingress host and TLS before applying.
 
 ## Backup
 

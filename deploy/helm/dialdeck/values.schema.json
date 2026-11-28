@@ -1,0 +1,117 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "image": {
+      "type": "object",
+      "properties": {
+        "repository": { "type": "string", "minLength": 1 },
+        "tag": { "type": "string" },
+        "pullPolicy": { "enum": ["Always", "IfNotPresent", "Never"] }
+      }
+    },
+    "networking": {
+      "type": "object",
+      "properties": {
+        "mode": { "enum": ["loadBalancer", "nodePort", "hostNetwork"] },
+        "autoDiscoverExternalIP": { "type": "boolean" },
+        "discoverTimeoutSeconds": { "type": "integer", "minimum": 10 },
+        "maxRtpPorts": { "type": "integer", "minimum": 1 },
+        "externalTrafficPolicy": { "enum": ["Local", "Cluster"] },
+        "split": { "type": "boolean" },
+        "sipNodePort": { "type": "integer", "minimum": 0, "maximum": 65535 },
+        "nodePortRange": {
+          "type": "object",
+          "properties": {
+            "min": { "type": "integer", "minimum": 1, "maximum": 65535 },
+            "max": { "type": "integer", "minimum": 1, "maximum": 65535 }
+          }
+        },
+        "service": { "$ref": "#/definitions/lb" },
+        "sipService": { "$ref": "#/definitions/lb" },
+        "rtpService": { "$ref": "#/definitions/lb" }
+      }
+    },
+    "sip": {
+      "type": "object",
+      "properties": { "port": { "type": "integer", "minimum": 1, "maximum": 65535 } }
+    },
+    "rtp": {
+      "type": "object",
+      "properties": {
+        "start": { "type": "integer", "minimum": 1024, "maximum": 65535 },
+        "end": { "type": "integer", "minimum": 1024, "maximum": 65535 }
+      }
+    },
+    "externalIP": { "type": "string" },
+    "cookieSecure": { "type": "boolean" },
+    "forwardedAllowIPs": { "type": "string" },
+    "env": { "type": "object", "additionalProperties": { "type": ["string", "number", "boolean"] } },
+    "envFrom": { "type": "array" },
+    "secret": {
+      "type": "object",
+      "properties": {
+        "create": { "type": "boolean" },
+        "existingSecret": { "type": "string" },
+        "secretKey": { "type": "string" },
+        "adminPassword": { "type": "string" }
+      }
+    },
+    "persistence": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "size": { "type": "string" },
+        "storageClass": { "type": "string" },
+        "accessModes": { "type": "array", "items": { "enum": ["ReadWriteOnce", "ReadWriteOncePod"] } },
+        "existingClaim": { "type": "string" }
+      }
+    },
+    "service": {
+      "type": "object",
+      "properties": {
+        "type": { "enum": ["ClusterIP", "NodePort", "LoadBalancer"] },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 }
+      }
+    },
+    "ingress": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "className": { "type": "string" },
+        "hosts": { "type": "array" },
+        "tls": { "type": "array" }
+      }
+    },
+    "networkPolicy": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "ingressNamespace": { "type": "string" },
+        "mediaCIDRs": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "serviceAccount": {
+      "type": "object",
+      "properties": { "create": { "type": "boolean" }, "name": { "type": "string" } }
+    },
+    "tmpSizeLimit": { "type": "string" },
+    "command": { "type": "array", "items": { "type": "string" } },
+    "resources": { "type": "object" },
+    "nodeSelector": { "type": "object" },
+    "tolerations": { "type": "array" },
+    "affinity": { "type": "object" }
+  },
+  "definitions": {
+    "lb": {
+      "type": "object",
+      "properties": {
+        "annotations": { "type": "object" },
+        "loadBalancerIP": { "type": "string" },
+        "loadBalancerClass": { "type": "string" },
+        "loadBalancerSourceRanges": { "type": "array", "items": { "type": "string" } },
+        "sipProtocols": { "type": "array", "items": { "enum": ["UDP", "TCP"] } }
+      }
+    }
+  }
+}

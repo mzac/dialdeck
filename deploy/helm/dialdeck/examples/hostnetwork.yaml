@@ -1,0 +1,29 @@
+# hostNetwork: the pod uses the node's network. Opt-in. FORBIDDEN under Pod Security baseline and
+# restricted, so the namespace must allow it:
+#   kubectl create namespace dialdeck
+#   kubectl label namespace dialdeck pod-security.kubernetes.io/enforce=privileged
+#   helm install dialdeck ./dialdeck -n dialdeck -f examples/hostnetwork.yaml
+# Not for Talos defaults or managed clusters that enforce restricted.
+networking:
+  mode: hostNetwork
+rtp: { start: 10000, end: 10099 }
+# externalIP: ""            # on a simple LAN the node IP is used automatically
+cookieSecure: true
+nodeSelector:
+  kubernetes.io/hostname: node-1
+# Next to a PBX on the same node (see docs/deployment.md, "same host as a PBX"):
+# sip: { port: 5070 }
+# rtp: { start: 30000, end: 30099 }
+# env: { ASTERISK_HTTP_PORT: "18088", ASTERISK_AMI_PORT: "15038" }
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    cert-manager.io/cluster-issuer: letsencrypt
+  hosts:
+    - host: phone.example.com
+  tls:
+    - secretName: dialdeck-tls
+      hosts: [phone.example.com]

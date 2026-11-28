@@ -1,0 +1,11 @@
+apiVersion: v2
+name: dialdeck
+description: DialDeck, a self-hosted SIP phone in the browser (FastAPI + React + a hidden Asterisk gateway) in one container
+type: application
+version: 0.1.0
+appVersion: "latest"
+kubeVersion: ">=1.27.0-0"
+home: https://github.com/mzac/dialdeck
+sources:
+  - https://github.com/mzac/dialdeck
+keywords: [sip, voip, webrtc, softphone, asterisk]

@@ -1,0 +1,22 @@
+# k3s. By default k3s ships ServiceLB (klipper): the LoadBalancer IP is the NODE's IP, and the
+# ports are opened as host ports on that node. Pod Security is not enforced by default in k3s, but
+# this chart is restricted-compliant anyway.
+# For a stable address install MetalLB (start k3s with --disable servicelb) and use
+# talos-metallb.yaml. With ServiceLB, the IP is the node's: autodiscovery finds it.
+networking:
+  mode: loadBalancer
+  autoDiscoverExternalIP: true
+rtp: { start: 10000, end: 10039 }   # klipper creates one host port per entry: keep it small
+cookieSecure: true
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    cert-manager.io/cluster-issuer: letsencrypt
+  hosts:
+    - host: phone.example.com
+  tls:
+    - secretName: dialdeck-tls
+      hosts: [phone.example.com]

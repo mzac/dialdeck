@@ -1,0 +1,45 @@
+DialDeck {{ .Values.image.tag | default .Chart.AppVersion }} installed as "{{ include "dialdeck.fullname" . }}" in namespace {{ .Release.Namespace }}.
+
+1. Open the web UI
+{{- if .Values.ingress.enabled }}
+{{- range .Values.ingress.hosts }}
+   https://{{ .host }}
+{{- end }}
+{{- else }}
+   No Ingress is enabled. Try it with a port-forward:
+     kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "dialdeck.fullname" . }} 8080:{{ .Values.service.port }}
+   then http://localhost:8080 (localhost counts as secure for the microphone).
+{{- end }}
+   Browsers only allow the microphone on https:// (or localhost): put TLS in front of it.
+   The /ws-sip WebSocket must pass through your proxy (raise its read/send timeouts for long calls).
+   Sign in as {{ "admin" }} / {{ if .Values.secret.adminPassword }}the ADMIN_PASSWORD you set{{ else }}admin (you must change it at first login){{ end }}.
+
+2. Call audio ({{ .Values.networking.mode }})
+{{- if eq .Values.networking.mode "hostNetwork" }}
+   The pod uses the node's network: SIP {{ .Values.sip.port }}/udp+tcp and RTP {{ .Values.rtp.start }}-{{ .Values.rtp.end }}/udp are open on the node.
+   hostNetwork needs a namespace labelled pod-security.kubernetes.io/enforce=privileged.
+   Find the node:  kubectl -n {{ .Release.Namespace }} get pod -l app.kubernetes.io/instance={{ .Release.Name }} -o wide
+{{- else }}
+   Service {{ include "dialdeck.mediaServiceName" . }} carries RTP {{ .Values.rtp.start }}-{{ .Values.rtp.end }} (UDP){{ if not .Values.networking.split }} and SIP {{ .Values.sip.port }}{{ end }}.
+   kubectl -n {{ .Release.Namespace }} get svc {{ include "dialdeck.mediaServiceName" . }}   # wait for EXTERNAL-IP
+{{- end }}
+{{- if and (not .Values.externalIP) (not .Values.networking.autoDiscoverExternalIP) (ne .Values.networking.mode "hostNetwork") }}
+   WARNING: externalIP is not set, so browsers are told the wrong media address. EXTERNAL_IP must equal
+   {{ if eq .Values.networking.mode "loadBalancer" }}the Service's external IP (use a static IP): helm upgrade --reuse-values --set externalIP=<ip>,
+   or set networking.autoDiscoverExternalIP=true{{ else }}a node IP that browsers can reach{{ end }}.
+{{- else if and (not .Values.externalIP) .Values.networking.autoDiscoverExternalIP }}
+   EXTERNAL_IP is discovered at pod start from the Service's address (see the init container log).
+{{- end }}
+   In the DialDeck account use the PBX's real address as SIP server.
+
+{{- if and .Values.secret.create (not .Values.secret.existingSecret) }}
+
+3. Back up the generated SECRET_KEY (without it saved SIP passwords cannot be decrypted)
+   kubectl -n {{ .Release.Namespace }} get secret {{ include "dialdeck.fullname" . }} -o jsonpath='{.data.SECRET_KEY}' | base64 -d; echo
+   It is kept across upgrades and even `helm uninstall`. Also back up the /data volume
+   (kubectl exec deploy/{{ include "dialdeck.fullname" . }} -- python -m backend.cli backup --out /data/backup.tar.gz).
+{{- end }}
+{{- if and (eq .Values.networking.mode "hostNetwork") (not .Values.nodeSelector) }}
+
+Tip: with hostNetwork, pin the pod to one node (nodeSelector) so the IP browsers and the PBX use stays stable.
+{{- end }}

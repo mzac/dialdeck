@@ -86,6 +86,8 @@ and call between them.
 <details>
 <summary><b>Kubernetes</b></summary>
 
+Recommended: the Helm chart (`helm install dialdeck ./deploy/helm/dialdeck -f deploy/helm/dialdeck/examples/<platform>.yaml`, works on Talos/AKS/EKS/GKE/k3s; see [its README](deploy/helm/dialdeck/README.md)). Plain manifests:
+
 ```bash
 kubectl apply -k deploy/kubernetes          # hostNetwork (simplest for VoIP)
 # or

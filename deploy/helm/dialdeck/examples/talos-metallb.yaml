@@ -1,0 +1,27 @@
+# Talos Linux (default Pod Security "baseline") or any bare-metal cluster with MetalLB.
+# 1) Install MetalLB and give it an address pool with a free LAN IP (IPAddressPool + L2Advertisement).
+# 2) Put a free IP from that pool below in BOTH places.
+# 3) helm install dialdeck ./dialdeck -f examples/talos-metallb.yaml
+# Cilium LB IPAM instead: use  annotations: { lbipam.cilium.io/ips: "192.168.1.50" }  (or loadBalancerIP)
+# in place of the MetalLB annotation.
+networking:
+  mode: loadBalancer
+  service:
+    annotations:
+      metallb.universe.tf/loadBalancerIPs: 192.168.1.50
+externalIP: "192.168.1.50"
+# Or let the chart discover it: leave externalIP empty and set  networking.autoDiscoverExternalIP: true
+rtp: { start: 10000, end: 10099 }   # MetalLB has no listener limit: use the full 100 ports
+cookieSecure: true
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    cert-manager.io/cluster-issuer: letsencrypt
+  hosts:
+    - host: phone.example.com
+  tls:
+    - secretName: dialdeck-tls
+      hosts: [phone.example.com]

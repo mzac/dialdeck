@@ -1,0 +1,222 @@
+# DialDeck Helm chart values. Everything has a working default except the Ingress host.
+#
+# There is deliberately no replicaCount: DialDeck is single-replica only. SQLite and the SIP
+# registrations live in the pod, and the Deployment uses the Recreate strategy so two pods never
+# register the same SIP accounts during a rollout.
+
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  repository: ghcr.io/mzac/dialdeck
+  # Defaults to the chart appVersion ("latest"). Pin an exact release (e.g. "1.4.0") for production.
+  tag: ""
+  pullPolicy: IfNotPresent   # use Always with the moving "latest"/"edge" tags
+imagePullSecrets: []
+
+# --- Network ---------------------------------------------------------------------------------
+# Browsers reach the web UI through an Ingress (HTTPS + the /ws-sip WebSocket). Call audio is
+# different: it is a RANGE of UDP ports (RTP) plus SIP to your PBX, and it must reach the pod
+# directly. Kubernetes Services cannot expose port ranges, so the chart lists every port.
+#
+#   loadBalancer (default) Service of type LoadBalancer with SIP + every RTP port. Works under
+#                Pod Security "baseline"/"restricted" (Talos, AKS, EKS, GKE, k3s). You need a
+#                STABLE external IP (see examples/*.yaml per platform) and externalIP must equal
+#                it (or turn on autoDiscoverExternalIP).
+#   nodePort     NodePort Service. The node port is set EQUAL to the RTP port (Asterisk
+#                advertises its own port), so rtp.start..rtp.end must lie inside the cluster
+#                NodePort range (default 30000-32767), e.g. 30000-30039. Set externalIP to a node
+#                IP browsers can reach.
+#   hostNetwork  The pod uses the node's network directly. Opt-in: it REQUIRES a namespace with
+#                pod-security.kubernetes.io/enforce=privileged; it is NOT for Talos or other
+#                clusters with the default baseline/restricted policy. Ports 8000, sip.port and the
+#                RTP range (and Asterisk's internal 8088/5038) open on the node: check for clashes
+#                (docs/deployment.md, "same host as a PBX"). Pin the pod with nodeSelector.
+networking:
+  mode: loadBalancer
+  # Fill in externalIP automatically (loadBalancer mode only): when externalIP is empty, an init
+  # container waits for this release's LoadBalancer Service to get an address and the app starts
+  # with EXTERNAL_IP set to it. Adds a namespaced Role (get on that one Service). Hostnames
+  # (e.g. AWS NLB) are resolved to an IP once, at pod start; prefer a static IP / Elastic IP.
+  autoDiscoverExternalIP: false
+  discoverTimeoutSeconds: 300
+  # Safety limit for loadBalancer/nodePort: every port becomes a Service port entry, and cloud
+  # load balancers have listener quotas (AWS NLB: 50 listeners by default). Rendering fails above this.
+  maxRtpPorts: 500
+  # "Local" keeps the client's source IP, which ICE/RTP needs. It also means only nodes that run
+  # the pod pass the cloud health check (via the Service's healthCheckNodePort); with one
+  # replica that is expected and fine.
+  externalTrafficPolicy: Local
+  # nodePort only
+  nodePortRange: { min: 30000, max: 32767 }   # match the API server's --service-node-port-range
+  sipNodePort: 0                              # optional fixed NodePort for SIP (0 = auto)
+
+  # One Service for SIP + RTP (default): one load balancer, one external IP.
+  service:
+    annotations: {}
+    # Static IP. Prefer the annotation for your platform when it has one (see examples/).
+    loadBalancerIP: ""
+    loadBalancerClass: ""          # e.g. service.k8s.aws/nlb, io.cilium/l2-announcer
+    loadBalancerSourceRanges: []
+    sipProtocols: [UDP, TCP]       # use [UDP] to publish SIP over UDP only
+
+  # Split into two Services (e.g. because a platform won't mix TCP and UDP in one load balancer).
+  # BOTH must end up on the SAME external IP, because EXTERNAL_IP is a single address: share one
+  # static IP (MetalLB: metallb.universe.tf/allow-shared-ip; Azure/GKE: the same static IP). On AWS an
+  # Elastic IP can't be shared by two NLBs, so use the combined Service there.
+  # autoDiscoverExternalIP reads the RTP Service, so keep externalIP explicit when splitting.
+  split: false
+  sipService:
+    annotations: {}
+    loadBalancerIP: ""
+    loadBalancerClass: ""
+    loadBalancerSourceRanges: []
+    sipProtocols: [UDP, TCP]
+  rtpService:
+    annotations: {}
+    loadBalancerIP: ""
+    loadBalancerClass: ""
+    loadBalancerSourceRanges: []
+
+sip:
+  port: 5060          # SIP_PORT (UDP+TCP to the PBX). Use another port if the node already runs a PBX.
+
+# RTP_START..RTP_END: UDP ports for call audio, about 2 per call (RTP+RTCP, 4 to be safe).
+# The default 10000-10039 (40 ports, ~20 simultaneous calls) fits the strictest common limit
+# (AWS NLB: 50 listeners per load balancer, SIP uses 2 of them). Raise it for more calls, e.g.
+# 10000-10099 for 100 ports (needs a listener quota increase on AWS; fine on MetalLB/AKS/GKE).
+rtp:
+  start: 10000
+  end: 10039
+
+# EXTERNAL_IP: the public/LAN IP browsers use to reach the audio ports. It must be the IP of the
+# load balancer (loadBalancer), a node (nodePort) or the host (hostNetwork behind NAT). Leave empty
+# only if autoDiscoverExternalIP is on, or in hostNetwork on a simple LAN.
+externalIP: ""
+
+# Whether the session cookie is HTTPS-only. Leave true: the phone must be served over HTTPS anyway
+# (browsers only allow the microphone on https:// or localhost). Set false only for plain-HTTP tests.
+cookieSecure: true
+
+# FORWARDED_ALLOW_IPS: proxies whose X-Forwarded-* headers are believed. Behind an Ingress set this
+# to the ingress controller's pod IP/CIDR (e.g. "10.42.0.0/16"); never "*" unless NetworkPolicy
+# restricts who can reach port 8000. Empty = DialDeck's default (127.0.0.1).
+forwardedAllowIPs: ""
+
+# Extra environment variables, e.g. LOG_LEVEL, SESSION_HOURS, STUN_URL, TURN_URL.
+# Many settings are editable in the GUI (More > Server settings); an env var here LOCKS that field.
+# Chart-managed values above (SIP_PORT, RTP_*, COOKIE_SECURE, EXTERNAL_IP) are always locked.
+env:
+  LOG_LEVEL: INFO
+
+# Extra envFrom sources (existing Secret/ConfigMap), e.g. for TURN_PASSWORD or OIDC settings.
+envFrom: []
+#  - secretRef: { name: dialdeck-extra }
+#  - configMapRef: { name: dialdeck-config }
+
+# --- Secrets ---------------------------------------------------------------------------------
+# SECRET_KEY encrypts the saved SIP passwords. Lose it and they cannot be decrypted: back it up.
+secret:
+  create: true
+  # Use your own Secret instead (must contain SECRET_KEY, optionally ADMIN_PASSWORD).
+  existingSecret: ""
+  # If empty, a 48-char key is generated on first install and PRESERVED on upgrade (via `lookup`).
+  # Note: `helm template` and `--dry-run` cannot see the cluster, so they show a throwaway key.
+  # The Secret is kept on `helm uninstall` (helm.sh/resource-policy: keep).
+  secretKey: ""
+  adminPassword: ""   # first-start admin password (empty: "admin", must be changed at first login)
+
+# --- Storage ---------------------------------------------------------------------------------
+persistence:
+  enabled: true        # false = emptyDir: data (accounts, keys) is lost when the pod restarts
+  size: 1Gi
+  storageClass: ""     # "" = cluster default, "-" = no storage class
+  accessModes: [ReadWriteOnce]
+  existingClaim: ""
+  annotations: {}
+
+# --- HTTP ------------------------------------------------------------------------------------
+service:
+  type: ClusterIP
+  port: 80             # -> container 8000
+  annotations: {}
+
+# HTTPS is REQUIRED for the microphone. The phone uses a WebSocket at /ws-sip that must pass
+# through the proxy and stay open for long calls (raise the read/send timeouts).
+ingress:
+  enabled: false
+  className: ""        # e.g. nginx
+  annotations: {}
+    # ingress-nginx:
+    # nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    # nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    # cert-manager.io/cluster-issuer: letsencrypt
+  hosts:
+    - host: phone.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+  #  - secretName: dialdeck-tls
+  #    hosts: [phone.example.com]
+
+# Optional. Restricts who can reach the pod. Needs a CNI that enforces NetworkPolicy.
+# With hostNetwork most CNIs do NOT apply policies to the pod, so this mainly helps in
+# loadBalancer/nodePort mode.
+networkPolicy:
+  enabled: false
+  ingressNamespace: ingress-nginx   # namespace of your ingress controller (HTTP to 8000)
+  # CIDRs allowed to reach SIP and the RTP range (browsers, the PBX). Empty = no SIP/RTP rule.
+  mediaCIDRs: []
+  #  - 192.168.0.0/16
+
+# --- Pod -------------------------------------------------------------------------------------
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+podAnnotations: {}
+
+podSecurityContext:
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+# Asterisk's runtime config (holds decrypted SIP secrets) lives in /tmp: RAM-backed, never on disk.
+tmpSizeLimit: 64Mi
+
+resources:
+  requests: { cpu: 100m, memory: 128Mi }
+  limits: { memory: 512Mi }
+
+# /ready checks SQLite and Asterisk; /health is plain liveness. The startup probe gives Asterisk
+# up to 60s (30 x 2s) to come up before liveness starts counting.
+startupProbe:
+  httpGet: { path: /ready, port: http }
+  periodSeconds: 2
+  failureThreshold: 30
+readinessProbe:
+  httpGet: { path: /ready, port: http }
+  periodSeconds: 10
+  failureThreshold: 6
+livenessProbe:
+  httpGet: { path: /health, port: http }
+  periodSeconds: 30
+  failureThreshold: 3
+
+# The image's normal command. Only used when autoDiscoverExternalIP wraps it (keep in sync with the image).
+command: [uvicorn, backend.main:app, --host, 0.0.0.0, --port, "8000", --proxy-headers]
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

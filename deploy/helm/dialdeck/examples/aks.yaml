@@ -1,0 +1,31 @@
+# Azure AKS. 1) Reserve a static public IP (Standard SKU) in the cluster's node resource group:
+#      az network public-ip create -g MC_myrg_mycluster_westeurope -n dialdeck --sku Standard --allocation-method Static
+#      az network public-ip show -g MC_myrg_mycluster_westeurope -n dialdeck --query ipAddress -o tsv
+#    (If the IP lives in another resource group, grant the cluster identity Network Contributor on it
+#     and add the azure-load-balancer-resource-group annotation.)
+# 2) Put that IP below in BOTH places. 3) helm install dialdeck ./dialdeck -f examples/aks.yaml
+# Azure Load Balancer supports UDP and mixed TCP/UDP. Runs under Pod Security "restricted".
+networking:
+  mode: loadBalancer
+  service:
+    annotations:
+      service.beta.kubernetes.io/azure-load-balancer-ipv4: "20.0.0.10"
+      # service.beta.kubernetes.io/azure-pip-name: dialdeck
+      # service.beta.kubernetes.io/azure-load-balancer-resource-group: my-ip-rg
+externalIP: "20.0.0.10"
+rtp: { start: 10000, end: 10039 }
+cookieSecure: true
+# Set to the AKS ingress controller's pod CIDR so X-Forwarded-* is trusted:
+# forwardedAllowIPs: "10.244.0.0/16"
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    cert-manager.io/cluster-issuer: letsencrypt
+  hosts:
+    - host: phone.example.com
+  tls:
+    - secretName: dialdeck-tls
+      hosts: [phone.example.com]

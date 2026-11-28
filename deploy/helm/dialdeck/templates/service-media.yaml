@@ -1,0 +1,71 @@
+{{- /*
+SIP and call audio. Kubernetes has no port ranges, so every RTP port is listed.
+Combined (default): one Service "<fullname>-rtp" with SIP + RTP, so there is one external IP.
+Split (networking.split=true): "<fullname>-sip" and "<fullname>-rtp"; BOTH must resolve to the same IP.
+*/ -}}
+{{- define "dialdeck.mediaService" -}}
+{{- $root := .root -}}
+{{- $cfg := .cfg -}}
+{{- $np := eq $root.Values.networking.mode "nodePort" -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "dialdeck.labels" $root | nindent 4 }}
+  {{- with $cfg.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ if $np }}NodePort{{ else }}LoadBalancer{{ end }}
+  externalTrafficPolicy: {{ $root.Values.networking.externalTrafficPolicy }}
+  {{- if not $np }}
+  {{- with $cfg.loadBalancerClass }}
+  loadBalancerClass: {{ . | quote }}
+  {{- end }}
+  {{- with $cfg.loadBalancerIP }}
+  loadBalancerIP: {{ . | quote }}
+  {{- end }}
+  {{- with $cfg.loadBalancerSourceRanges }}
+  loadBalancerSourceRanges:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- end }}
+  selector:
+    {{- include "dialdeck.selectorLabels" $root | nindent 4 }}
+  ports:
+    {{- if .sip }}
+    {{- $sip := int $root.Values.sip.port }}
+    {{- range $proto := $cfg.sipProtocols | default (list "UDP" "TCP") }}
+    - name: sip-{{ lower $proto }}
+      port: {{ $sip }}
+      targetPort: {{ $sip }}
+      protocol: {{ $proto }}
+      {{- if and $np $root.Values.networking.sipNodePort }}
+      nodePort: {{ $root.Values.networking.sipNodePort }}
+      {{- end }}
+    {{- end }}
+    {{- end }}
+    {{- if .rtp }}
+    {{- range $p := untilStep (int $root.Values.rtp.start) (int (add $root.Values.rtp.end 1)) 1 }}
+    - name: rtp-{{ $p }}
+      port: {{ $p }}
+      targetPort: {{ $p }}
+      protocol: UDP
+      {{- if $np }}
+      nodePort: {{ $p }}
+      {{- end }}
+    {{- end }}
+    {{- end }}
+{{- end -}}
+
+{{- if ne .Values.networking.mode "hostNetwork" }}
+{{- if .Values.networking.split }}
+{{ include "dialdeck.mediaService" (dict "root" . "name" (printf "%s-sip" (include "dialdeck.fullname" .)) "cfg" .Values.networking.sipService "sip" true "rtp" false) }}
+---
+{{ include "dialdeck.mediaService" (dict "root" . "name" (include "dialdeck.mediaServiceName" .) "cfg" .Values.networking.rtpService "sip" false "rtp" true) }}
+{{- else }}
+{{ include "dialdeck.mediaService" (dict "root" . "name" (include "dialdeck.mediaServiceName" .) "cfg" .Values.networking.service "sip" true "rtp" true) }}
+{{- end }}
+{{- end }}

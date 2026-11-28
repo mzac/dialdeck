@@ -1,0 +1,24 @@
+# Fallback without a load balancer: NodePort. Browsers and the PBX use a node's IP.
+# The RTP range must lie inside the cluster NodePort range (default 30000-32767); the node port
+# equals the RTP port. The API server's --service-node-port-range must include it.
+networking:
+  mode: nodePort
+  sipNodePort: 30060          # optional, fixed NodePort for SIP (UDP+TCP)
+  nodePortRange: { min: 30000, max: 32767 }
+rtp: { start: 30000, end: 30039 }
+externalIP: "192.168.1.20"    # LAN/public IP of the node that runs the pod
+cookieSecure: true
+nodeSelector:
+  kubernetes.io/hostname: node-1   # keep the pod on the node you advertise (externalTrafficPolicy Local)
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    cert-manager.io/cluster-issuer: letsencrypt
+  hosts:
+    - host: phone.example.com
+  tls:
+    - secretName: dialdeck-tls
+      hosts: [phone.example.com]
