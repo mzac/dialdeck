@@ -170,7 +170,7 @@ published images).
 ## What's tested
 
 `tools/e2e.sh` runs two headless Chromium "phones" (fake microphone, iPhone-sized) against DialDeck and the demo
-PBX. It runs in CI on every push. Last local run:
+PBX. It runs in CI on every pull request and every push to `main` (233/233 on GitHub at the last run); see [Testing & CI](docs/testing.md) for every check. An older local run:
 
 ```
 PASS  first-run login + forced password change
