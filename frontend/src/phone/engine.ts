@@ -228,8 +228,16 @@ const micMessage = (e: unknown) => {
 };
 
 /** The default SIP.js media handler, with video SDPs trimmed to fit Asterisk's 4000-byte WebSocket message limit. */
+// Set while an auto-answer-muted accept() is in flight: the mic track is created disabled, so no audio can leave
+// between the 200 OK and the moment the engine would otherwise mute it.
+let muteNextMic = false;
+const mutedMediaStreamFactory = async (c: MediaStreamConstraints, sdh: Web.SessionDescriptionHandler) => {
+  const st = await Web.defaultMediaStreamFactory()(c, sdh);
+  if (muteNextMic) st.getAudioTracks().forEach((t) => (t.enabled = false));
+  return st;
+};
 const slimFactory: SessionDescriptionHandlerFactory = (session, options) => {
-  const sdh = Web.defaultSessionDescriptionHandlerFactory()(session, options);
+  const sdh = Web.defaultSessionDescriptionHandlerFactory(mutedMediaStreamFactory)(session, options);
   const getDescription = sdh.getDescription.bind(sdh);
   sdh.getDescription = async (o, m) => {
     const d = await getDescription(o, m);
@@ -1107,7 +1115,14 @@ class PhoneEngine {
     const auto = verdict?.autoAnswer;
     if (auto && !waiting) {
       const answerIt = () => {
-        if (this.entries.get(e.id) === e && inv.state === SessionState.Initial) void this.answer(e.id, { muted: auto.muted });
+        if (this.entries.get(e.id) !== e || inv.state !== SessionState.Initial) return;
+        // DND, quiet hours or another call may have started during the chime/delay: then it just rings
+        const busy = [...this.entries.values()].some((x) => x !== e);
+        if (busy || (auto.stillOk && !auto.stillOk())) {
+          if (verdict?.silent) startRingtone(remote);
+          return;
+        }
+        void this.answer(e.id, { muted: auto.muted || document.visibilityState !== "visible" });
       };
       if (auto.afterMs > 0) window.setTimeout(answerIt, auto.afterMs);
       else {
@@ -1154,6 +1169,7 @@ class PhoneEngine {
       const o = this.mediaOptions(video);
       if (video) patchCallId(e.id, { camera: true });
       this.wantedVideo = video;
+      muteNextMic = !!opts?.muted;
       await s.accept({ sessionDescriptionHandlerOptions: o, ...(o.sessionDescriptionHandlerModifiers ? { sessionDescriptionHandlerModifiers: o.sessionDescriptionHandlerModifiers } : {}) });
       if (opts?.muted) {
         // answered muted (intercom/auto-answer): the mic stays closed until the user unmutes
@@ -1162,6 +1178,8 @@ class PhoneEngine {
       }
     } catch (err) {
       patchCallId(e.id, { endReason: `Couldn't answer: ${micMessage(err)}` });
+    } finally {
+      muteNextMic = false;
     }
   }
 

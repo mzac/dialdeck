@@ -261,8 +261,9 @@ ALERT_INFO_MODES = ("off", "ring", "intercom")
 CID_PRIVACY_MODES = ("none", "header", "prefix")
 CID_PREFIX_RE = re.compile(r"[*#0-9]{1,6}")
 # Alert-Info / Call-Info values from the caller reach the dialplan only through FILTER() with this whitelist (no `,`,
-# `$`, `{`, `}`, `[`, `]`, backslash, quotes or whitespace) and are cut to HEADER_MAX characters.
-HEADER_FILTER = "A-Za-z0-9<>:;=._/@-"
+# `$`, `{`, `}`, `[`, `]`, backslash, quotes or whitespace) and are cut to HEADER_MAX characters. The `-` comes first
+# so FILTER() reads it literally (a trailing or middle `-` can be parsed as a range).
+HEADER_FILTER = "-A-Za-z0-9<>:;=._/@"
 HEADER_MAX = 128
 
 
@@ -509,10 +510,12 @@ def _screening_block(p: ProfileConf) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _privacy_block(p: ProfileConf) -> str:
+def _privacy_block(p: ProfileConf, web: str) -> str:
     """Per-call "hide my number" in `pN-out`, driven by the browser's `X-DialDeck-Privacy: 1` header. Empty when off.
-    It sits after the dial rules and before `go`, so emergency numbers (which jump straight to `go`) never hide the
-    caller. The prefix is validated (schemas.validate_cid_prefix) and goes through esc() as well."""
+    It sits after the dial rules and before `go`. It has its own emergency check (the owner's list, as dialled and as
+    finally dialled), independent of the policy guard, so emergency numbers never hide the caller even with the open
+    policy and no dial rules. It only runs on the browser leg: an upstream caller that re-enters `pN-out` after a
+    transfer cannot trigger it with a header. The prefix is validated (schemas.validate_cid_prefix) and esc()'d."""
     mode = p.cid_privacy
     if mode not in CID_PRIVACY_MODES:
         raise ValueError("invalid caller ID privacy mode")
@@ -526,7 +529,10 @@ def _privacy_block(p: ProfileConf) -> str:
         if not CID_PREFIX_RE.fullmatch(p.cid_prefix):
             raise ValueError("invalid caller ID prefix")
         act = f" same => n,Set(DIALNUM={esc(p.cid_prefix)}${{DIALNUM}})\n"
+    emerg = _pol_alt(p.policy.emergency_numbers, "$")
     return (
+        f' same => n,GotoIf($[${{REGEX("{emerg}" ${{NUMBER}})}} | ${{REGEX("{emerg}" ${{DIALNUM}})}}]?pvend)\n'
+        f' same => n,GotoIf($[${{REGEX("^PJSIP/{web}-" ${{CHANNEL(name)}})}}=0]?pvend)\n'
         ' same => n,GotoIf($["${PJSIP_HEADER(read,X-DialDeck-Privacy)}"!="1"]?pvend)\n'
         + act
         + " same => n(pvend),NoOp()\n"
@@ -596,7 +602,7 @@ def render_profile_dialplan(p: ProfileConf) -> str:
             " same => n,PJSIPHangup(403)\n"  # SIP 403: the policy (call screening uses 603 for blocked callers)
             " same => n,Hangup(21)\n"  # fallback if the app is missing
         )
-    privacy = _privacy_block(p)
+    privacy = _privacy_block(p, n["web"])
     ai_set, ai_pre, ai_dial = _alert_info_blocks(p)
     return f"""
 [{n['out']}]

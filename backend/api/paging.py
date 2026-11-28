@@ -2,6 +2,7 @@
 The button only stores a label and a target: the browser dials it through the line's own pN-up path like any call
 (outbound policy and history apply). Other users' ids answer 404."""
 
+import json
 import re
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -9,14 +10,48 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..asterisk.render import DEFAULT_EMERGENCY
 from ..database import get_db
 from ..deps import current_user, require_admin
 from ..models import SipProfile, User
 from ..models_paging import PageButton
+from ..models_policy import OutboundPolicy as PolicyRow
 
 router = APIRouter(prefix="/api/paging", tags=["paging"])
 MAX_PER_LINE = 8
 MAX_HOUSEHOLD = 8
+# Page buttons are one-press "walkie-talkie" calls; they must never be an emergency call. Besides the owner's own
+# policy list, a conservative built-in set is refused for everybody (household buttons: also every user's list). A
+# leading "+" or *NN / #NN service code and trailing "#" / "*" do not hide a number.
+BUILTIN_EMERGENCY = frozenset(DEFAULT_EMERGENCY) | {"110", "119"}
+_PREFIX = re.compile(r"(?:\+|[*#][0-9]{1,3}#?)")
+
+
+def is_emergency_target(target: str, extra: set[str] | frozenset[str] = frozenset()) -> bool:
+    bad = BUILTIN_EMERGENCY | extra
+    t = target.rstrip("#*")
+    # every way a service code can be cut off the front ("*67911" is *67 + 911; "*679" + "11" is not a code)
+    starts = {t} | {t[i:] for i in range(1, min(len(t), 6)) if _PREFIX.fullmatch(t[:i])}
+    return any(x in bad for x in starts) or target in extra
+
+
+async def _emergency_for(db: AsyncSession, user: User | None) -> set[str]:
+    """The emergency numbers an admin configured: one user's list, or (user None) everybody's."""
+    q = select(PolicyRow.emergency_numbers)
+    if user is not None:
+        q = q.where(PolicyRow.user_id == user.id)
+    out: set[str] = set()
+    for raw in await db.scalars(q):
+        try:
+            out |= {str(x) for x in json.loads(raw or "[]")}
+        except (ValueError, TypeError):
+            pass
+    return out
+
+
+async def _refuse_emergency(db: AsyncSession, user: User | None, target: str) -> None:
+    if is_emergency_target(target, await _emergency_for(db, user)):
+        raise HTTPException(422, "Emergency numbers can't be page targets")
 
 
 class PageIn(BaseModel):
@@ -91,6 +126,7 @@ async def create_button(body: PageCreate, user: User = Depends(current_user), db
     p = await db.get(SipProfile, body.profile_id)
     if not p or p.owner_id != user.id:
         raise HTTPException(404, "Profile not found")
+    await _refuse_emergency(db, user, body.target)
     n = await db.scalar(select(func.count(PageButton.id)).where(PageButton.profile_id == p.id))
     if (n or 0) >= MAX_PER_LINE:
         raise HTTPException(409, f"At most {MAX_PER_LINE} page buttons per line")
@@ -105,6 +141,7 @@ async def create_button(body: PageCreate, user: User = Depends(current_user), db
 
 @router.post("/household", response_model=PageOut, status_code=201)
 async def create_household(body: PageIn, _: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
+    await _refuse_emergency(db, None, body.target)
     if len(await _household(db)) >= MAX_HOUSEHOLD:
         raise HTTPException(409, f"At most {MAX_HOUSEHOLD} household page buttons")
     b = PageButton(owner_id=None, profile_id=None, label=body.label, target=body.target)
@@ -118,6 +155,7 @@ async def update_household(
     button_id: int, body: PageIn, _: User = Depends(require_admin), db: AsyncSession = Depends(get_db)
 ):
     b = await _household_button(button_id, db)
+    await _refuse_emergency(db, None, body.target)
     b.label, b.target = body.label, body.target
     await db.commit()
     return _out(b)
@@ -134,6 +172,7 @@ async def update_button(
     button_id: int, body: PageIn, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)
 ):
     b = await _own_button(button_id, user, db)
+    await _refuse_emergency(db, user, body.target)
     b.label, b.target = body.label, body.target
     await db.commit()
     return _out(b)

@@ -61,6 +61,7 @@ const base: DecideInput = {
   dnd: false,
   quiet: false,
   blocked: false,
+  visible: true,
 };
 
 describe("decideAutoAnswer", () => {
@@ -87,10 +88,24 @@ describe("decideAutoAnswer", () => {
     expect(decideAutoAnswer({ ...base, settings: { ...listed, contacts: true }, number: "1002", isContact: true }).kind).toBe("intercom");
   });
   it("answers a contact flagged for auto-answer, open only when asked", () => {
-    const plain = { ...base, hints: parseAlertInfo([]), lineMode: "off" as const };
-    expect(decideAutoAnswer({ ...plain, contactFlag: "muted" })).toMatchObject({ kind: "contact", muted: true });
+    const plain = { ...base, hints: parseAlertInfo([]), contactFlag: "muted" as const };
+    expect(decideAutoAnswer(plain)).toMatchObject({ kind: "contact", muted: true });
     expect(decideAutoAnswer({ ...plain, contactFlag: "open" })).toMatchObject({ kind: "contact", muted: false });
-    expect(decideAutoAnswer(plain).kind).toBeNull();
+    expect(decideAutoAnswer({ ...plain, contactFlag: "off" }).kind).toBeNull();
+  });
+  it("the contact route needs the line on intercom and the user's intercom setting not nobody", () => {
+    const plain = { ...base, hints: parseAlertInfo([]), contactFlag: "open" as const };
+    for (const lineMode of ["off", "ring"] as const) expect(decideAutoAnswer({ ...plain, lineMode }).kind, lineMode).toBeNull();
+    expect(decideAutoAnswer({ ...plain, settings: { ...base.settings, mode: "nobody" } }).kind).toBeNull();
+    for (const mode of ["all", "listed"] as const) {
+      expect(decideAutoAnswer({ ...plain, settings: { ...base.settings, mode } }).kind, mode).toBe("contact");
+    }
+  });
+  it("never opens the mic while the app is not in the foreground", () => {
+    const hidden = { ...base, visible: false, settings: { ...base.settings, muted: false } };
+    expect(decideAutoAnswer(hidden)).toMatchObject({ kind: "intercom", muted: true });
+    expect(decideAutoAnswer({ ...hidden, hints: parseAlertInfo([]), contactFlag: "open" })).toMatchObject({ kind: "contact", muted: true });
+    expect(decideAutoAnswer({ ...base, settings: { ...base.settings, muted: false } }).muted).toBe(false);
   });
 });
 

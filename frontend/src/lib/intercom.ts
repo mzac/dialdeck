@@ -20,6 +20,7 @@ import {
   sameCaller,
 } from "./alertInfo";
 import { matchContact } from "./contacts";
+import { usePtt } from "./pushToTalk";
 
 // ---- settings (per user, stored on this device) ---------------------------------------------------------------------
 
@@ -177,6 +178,7 @@ const interceptor: IncomingInterceptor = (call, headers) => {
     dnd: usePhone.getState().dnd,
     quiet: inQuietHours(),
     blocked: isBlocked(call.remote),
+    visible: document.visibilityState === "visible",
   });
   const wanted = hints.autoAnswer || (contact && contactAutoAnswer(contact.id) !== "off");
   if (wanted) logEvent(d.kind ? `${d.kind} auto-answer from ${call.remote} (${d.muted ? "muted" : "mic open"})` : `not auto-answering ${call.remote}: ${d.reason}`);
@@ -185,8 +187,16 @@ const interceptor: IncomingInterceptor = (call, headers) => {
   if (!d.kind) return hints.pattern ? { ringPattern: hints.pattern } : undefined;
   useIntercom.setState((s) => ({ calls: { ...s.calls, [call.id]: { kind: d.kind!, maxSeconds: settings.maxSeconds } } }));
   if (d.afterMs > 0) playChime();
-  return { autoAnswer: { afterMs: d.afterMs, muted: d.muted }, silent: true, badge: "Intercom", ringPattern: hints.pattern };
+  const stillOk = () => !usePhone.getState().dnd && !inQuietHours() && !isBlocked(call.remote);
+  return { autoAnswer: { afterMs: d.afterMs, muted: d.muted, stillOk }, silent: true, badge: "Intercom", ringPattern: hints.pattern };
 };
+
+/** Stop the max-duration timer of a call the user took over. */
+function releaseLimit(id: string) {
+  const t = timers.get(id);
+  if (t) window.clearTimeout(t);
+  timers.delete(id);
+}
 
 function dropCall(id: string) {
   const t = timers.get(id);
@@ -215,7 +225,22 @@ export function registerIntercom(): () => void {
     );
   });
   const offE = events.on("ended", (call) => dropCall(call.id));
+  // The user took over (unmuted, or Space/Talk push-to-talk): that is a normal call now, so the limit no longer applies.
+  const wasMuted = new Set<string>();
+  const stopTakenOver = () => {
+    for (const c of usePhone.getState().calls) {
+      if (!timers.has(c.id)) continue;
+      if (c.muted) wasMuted.add(c.id);
+      else if (wasMuted.has(c.id)) releaseLimit(c.id);
+    }
+  };
+  const offS = usePhone.subscribe(stopTakenOver);
+  const offP = usePtt.subscribe((p) => {
+    if (p.talking) [...timers.keys()].forEach(releaseLimit);
+  });
   return () => {
+    offS();
+    offP();
     offI();
     offA();
     offE();

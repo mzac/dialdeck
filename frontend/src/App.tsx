@@ -34,6 +34,7 @@ const Logs = lazy(() => import("./pages/Logs"));
 import { loadRingtones } from "./lib/ringtones";
 import { takeDialParam } from "./lib/dialParam";
 import { useApp } from "./store";
+import { useDialer } from "./lib/dialer";
 
 export default function App() {
   const { user, page, activeProfileId, profiles, loadMe, loadProfiles, loadStatus, loadFavorites } = useApp();
@@ -47,7 +48,12 @@ export default function App() {
       // Reminder notification: ?dial=<n> pre-fills the dialer (a fresh window reads it from its own URL instead).
       try {
         const n = new URL(url, location.href).searchParams.get("dial");
-        if (n) sessionStorage.setItem("dialdeck.dial", n.replace(/[^0-9+*#]/g, ""));
+        const digits = n ? n.replace(/[^0-9+*#]/g, "") : "";
+        if (digits) {
+          // fill the dialer directly (it may already be open); never dial. Drop any stale stored copy.
+          useDialer.getState().setNumber(digits);
+          sessionStorage.removeItem("dialdeck.dial");
+        }
       } catch {
         /* not a URL */
       }

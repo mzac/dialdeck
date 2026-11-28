@@ -91,6 +91,8 @@ function FullScreenIncoming() {
     setPage("phone");
     void phone.answer(call.id, { video });
   };
+  // the server only accepts digits and + * # (anonymous / alphanumeric callers can't be reminded)
+  const canRemind = /^[0-9+*#]{1,32}$/.test(call.remote);
   const remind = async (minutes: number) => {
     try {
       await api.post("/api/reminders", { number: call.remote, name: name && name !== call.remote ? name : "", minutes });
@@ -190,16 +192,18 @@ function FullScreenIncoming() {
             >
               <Voicemail size={16} /> {t("incoming.voicemail")}
             </button>
-            <button
-              aria-label={t("incoming.remind")}
-              aria-expanded={remindOpen}
-              onClick={() => setRemindOpen((v) => !v)}
-              className="flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-sm text-white/90"
-            >
-              <BellRing size={16} /> {t("incoming.remind")}
-            </button>
+            {canRemind && (
+              <button
+                aria-label={t("incoming.remind")}
+                aria-expanded={remindOpen}
+                onClick={() => setRemindOpen((v) => !v)}
+                className="flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-sm text-white/90"
+              >
+                <BellRing size={16} /> {t("incoming.remind")}
+              </button>
+            )}
           </div>
-          {remindOpen && (
+          {canRemind && remindOpen && (
             <div role="group" aria-label={t("incoming.remindMenu")} className="flex flex-wrap justify-center gap-2">
               {REMIND_MINUTES.map((m) => (
                 <button

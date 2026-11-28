@@ -2,6 +2,7 @@
   "paging.title": "Intercom / Page",
   "paging.holdToTalk": "Hold to talk: {label}",
   "paging.hold": "Hold to talk",
+  "paging.emergency": "Page buttons can't call emergency numbers. Use the dialer.",
   "paging.connecting": "Connecting…",
   "paging.talking": "Talking",
   "paging.released": "Released, hanging up…",

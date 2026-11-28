@@ -44,5 +44,5 @@
   "intercom.contact.off": "Off",
   "intercom.contact.muted": "Answer with my microphone muted",
   "intercom.contact.open": "Answer with my microphone open",
-  "intercom.contact.openWarning": "They will hear you as soon as the call is answered. Use this only for people you trust."
+  "intercom.contact.openWarning": "They will hear you as soon as the call is answered, and the caller ID can be faked by others. Only works on lines set to Intercom while Settings > Intercom is not Nobody, and never while the app is in the background. Use this only for people you trust."
 }

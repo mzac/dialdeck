@@ -34,8 +34,8 @@ def test_alert_info_is_filtered_truncated_and_local_to_the_profile(mode):
     ctx = contexts(dialplan(replace(conf(1), alert_info=mode), conf(2)))
     inb = ctx["p1-in"]
     # filtered by a whitelist (the `;` is escaped for the config parser), then cut to 128 characters
-    assert r"Set(DD_AI=${FILTER(A-Za-z0-9<>:\;=._/@-,${PJSIP_HEADER(read,Alert-Info)})})" in inb
-    assert r"Set(DD_CI=${FILTER(A-Za-z0-9<>:\;=._/@-,${PJSIP_HEADER(read,Call-Info)})})" in inb
+    assert r"Set(DD_AI=${FILTER(-A-Za-z0-9<>:\;=._/@,${PJSIP_HEADER(read,Alert-Info)})})" in inb
+    assert r"Set(DD_CI=${FILTER(-A-Za-z0-9<>:\;=._/@,${PJSIP_HEADER(read,Call-Info)})})" in inb
     assert "Set(DD_AI=${DD_AI:0:128})" in inb and "Set(DD_CI=${DD_CI:0:128})" in inb
     assert "Dial(${TARGETS},45,b(p1-in^ddpre^1))" in inb
     assert "X-DialDeck-Alert-Info" in inb
@@ -103,13 +103,40 @@ def test_privacy_header_mode():
     assert pj.count("trust_id_outbound=yes") == 1  # only the header-mode profile's upstream endpoint
 
 
-def test_privacy_prefix_mode_skips_emergency_numbers():
+def test_privacy_prefix_mode_applies_to_normal_numbers():
     out = contexts(dialplan(replace(conf(1), cid_privacy="prefix", cid_prefix="*67")))["p1-out"]
     assert "Set(DIALNUM=*67${DIALNUM})" in out
     assert "CALLERID(pres)" not in out
     assert out.index("Set(DIALNUM=*67") < out.index("n(go),Dial(")
     # no prefix configured: nothing rendered
     assert "X-DialDeck-Privacy" not in contexts(dialplan(replace(conf(1), cid_privacy="prefix")))["p1-out"]
+
+
+@pytest.mark.parametrize("kw", [{"cid_privacy": "prefix", "cid_prefix": "*67"}, {"cid_privacy": "header"}])
+def test_privacy_skips_emergency_numbers_with_open_policy_and_no_rules(kw):
+    """Open policy + no dial rules renders no policy guard; the privacy block must still check for emergency numbers."""
+    p = replace(conf(1), **kw)
+    assert (
+        not p.policy.enforcing
+        and "n(go),Dial(" in contexts(dialplan(p))["p1-out"]
+        and "?emerg)" not in contexts(dialplan(p))["p1-out"]
+    )
+    out = contexts(dialplan(p))["p1-out"]
+    lines = out.splitlines()
+    pv = next(i for i, ln in enumerate(lines) if "X-DialDeck-Privacy" in ln)
+    act = next(i for i, ln in enumerate(lines) if "CALLERID(pres)=prohib" in ln or "Set(DIALNUM=*67" in ln)
+    emerg = [i for i, ln in enumerate(lines) if "^(911|112|999|000)$" in ln and "?pvend)" in ln]
+    chan = [i for i, ln in enumerate(lines) if "^PJSIP/p1-web-" in ln and "?pvend)" in ln]
+    assert emerg and chan and max(emerg + chan) < pv < act < next(i for i, ln in enumerate(lines) if "n(go)," in ln)
+    assert "${NUMBER}" in lines[emerg[0]] and "${DIALNUM}" in lines[emerg[0]]
+
+
+def test_privacy_emergency_list_is_the_owners():
+    from backend.asterisk.render import OutboundPolicy
+
+    pol = OutboundPolicy(emergency_numbers=("100", "15"))
+    out = contexts(dialplan(replace(conf(1), cid_privacy="header", policy=pol)))["p1-out"]
+    assert "^(100|15)$" in out and "911" not in out
 
 
 def test_privacy_block_sits_after_the_emergency_jump():

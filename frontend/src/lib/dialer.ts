@@ -38,6 +38,8 @@ let dialGate: ((number: string) => Promise<boolean>) | null = null;
 export const setDialGate = (g: typeof dialGate) => {
   dialGate = g;
 };
+/** Run a number through the same gate the call button uses (emergency confirm, microphone primer). True when no gate is set. */
+export const passDialGate = (number: string): Promise<boolean> => (dialGate ? dialGate(number) : Promise.resolve(true));
 
 /** Call button: empty → bring back the last number (like iPhone); diag code → diagnostics.
  * `profileId`: place this one call on that line instead of the active one (#30). */

@@ -3,11 +3,13 @@
 // short per-device delay unless the button is pressed again (the same call is then unmuted).
 import { create } from "zustand";
 import { api } from "../api";
-import { cleanNumber, phone, usePhone, type Call } from "../phone/engine";
+import { phone, usePhone, type Call } from "../phone/engine";
 import { haptic } from "./haptics";
 import { toast } from "./toast";
 import { t } from "./i18n";
 import { usePtt } from "./pushToTalk";
+import { passDialGate } from "./dialer";
+import { isEmergency, myEmergencyNumbers } from "./policy";
 
 export type PageButton = { id: number; label: string; target: string; profile_id: number | null; shared: boolean };
 type Listing = { buttons: PageButton[]; shared: PageButton[] };
@@ -157,9 +159,9 @@ usePhone.subscribe(() => {
   const s = usePageSession.getState().s;
   if (!s) return;
   if (!s.callId) {
-    const c = usePhone
-      .getState()
-      .calls.find((x) => x.direction === "out" && x.profileId === s.profileId && x.remote === cleanNumber(s.target) && x.state !== "ended");
+    // No other call can be up while a page starts, so the one outgoing call on this line is ours, even when a dial
+    // interceptor rewrote the number (the remote then no longer equals the target).
+    const c = usePhone.getState().calls.find((x) => x.direction === "out" && x.profileId === s.profileId && x.state !== "ended");
     if (c) {
       patch({ callId: c.id });
       reconcile();
@@ -182,10 +184,13 @@ usePtt.subscribe((p, prev) => {
   else startCloseTimer();
 });
 
+let pressing = false; // the button is physically down (it may be released while the dial gate is still open)
+
 export async function pagePress(profileId: number, b: PageButton): Promise<void> {
   const key = keyOf(profileId, b);
   clearClose();
   haptic("tap");
+  pressing = true;
   const cur = usePageSession.getState().s;
   if (cur && cur.key === key && cur.callId && callOf(cur)) {
     patch({ holding: true }); // pressed again within the delay: the same call, mic back on
@@ -196,7 +201,18 @@ export async function pagePress(profileId: number, b: PageButton): Promise<void>
     toast(t("paging.busy"), { tone: "warn" });
     return;
   }
-  usePageSession.setState({ s: { key, profileId, target: b.target, callId: null, holding: true } });
+  // A page is never an emergency call (the server refuses such buttons too); everything else passes the same gate as the
+  // call button (microphone primer on the very first call).
+  if (isEmergency(b.target, await myEmergencyNumbers())) {
+    pressing = false;
+    toast(t("paging.emergency"), { tone: "warn" });
+    return;
+  }
+  if (!(await passDialGate(b.target)) || usePageSession.getState().s || usePhone.getState().calls.some((c) => c.state !== "ended")) {
+    pressing = false;
+    return;
+  }
+  usePageSession.setState({ s: { key, profileId, target: b.target, callId: null, holding: pressing } });
   await phone.dial(b.target, profileId);
   const s = usePageSession.getState().s;
   if (s?.key === key && !s.callId) {
@@ -208,6 +224,7 @@ export async function pagePress(profileId: number, b: PageButton): Promise<void>
 }
 
 export function pageRelease(): void {
+  pressing = false;
   const s = usePageSession.getState().s;
   if (!s || !s.holding) return;
   haptic("success");

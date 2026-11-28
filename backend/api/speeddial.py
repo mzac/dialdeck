@@ -31,11 +31,10 @@ class SpeedDialIn(BaseModel):
     @field_validator("number")
     @classmethod
     def _number(cls, v: str) -> str:
-        v = v.strip()
-        v = re.sub(r"\s", "", v) if "@" in v else re.sub(r"[\s().\-]", "", v)  # user@host keeps its dots
-        # the same charset the dialer allows, including user@domain (the pN-out FILTER keeps it)
-        if not re.fullmatch(r"[0-9A-Za-z+*#@._-]{1,64}", v):
-            raise ValueError("digits, letters, + * # @ only")
+        v = re.sub(r"[\s().\-]", "", v.strip())
+        # what pN-out accepts (its FILTER keeps 0-9A-Za-z+*#; the browser strips @domain before dialling)
+        if not re.fullmatch(r"[0-9A-Za-z+*#]{1,64}", v):
+            raise ValueError("digits, letters, + * # only")
         return v
 
 

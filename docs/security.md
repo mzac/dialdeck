@@ -161,9 +161,14 @@ Auto-answer lets a call connect without anyone pressing a button, so treat it as
   unauthenticated or hostile caller can often forge. An allow-list limits accidents, it is not authentication. Only
   enable intercom on lines whose PBX you trust to set caller ID and `Alert-Info` itself.
 - **Opt-in at two levels.** The line must be set to Intercom mode (Account settings) and the user must allow it
-  (Settings > Intercom: all, only listed numbers/contacts, or nobody; default nobody). Per-contact auto-answer is separate.
+  (Settings > Intercom: all, only listed numbers/contacts, or nobody; default nobody). Per-contact auto-answer (a
+  contact set to "muted" or "open") needs the same two opt-ins: the line in Intercom mode and the user's setting not
+  "nobody". The caller number only selects the contact, it never replaces an opt-in (it can be spoofed).
 - **Defaults are safe.** A chime plays first, the microphone starts muted (Unmute is prominent, and "open" mode shows a
-  warning), and the call ends after a maximum duration (default 60 s).
+  warning), and the call ends after a maximum duration (default 60 s), unless you take over with Talk/Unmute.
+  An "open microphone" choice (intercom setting or per-contact) is only honoured while the app is visible; in the
+  background the call is answered muted. Do Not Disturb, quiet hours and another call are checked again when the
+  delayed answer fires.
 - **Never** auto-answered while another call is up, with Do Not Disturb or quiet hours on, or when the caller is blocked.
   Such calls just ring (or are silenced) like any other.
 - Only the `Alert-Info` and `Call-Info` values the dialplan filtered to a safe charset reach the browser, and only on

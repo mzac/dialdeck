@@ -19,6 +19,11 @@ export function SpeedDialSheet({ digit, initialNumber = "", onClose }: { digit: 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!number.trim()) return;
+    // the same charset the server and the outbound dialplan accept (no user@host: the line's own PBX is called)
+    if (!/^[0-9A-Za-z+*#]{1,64}$/.test(number.replace(/[\s().-]/g, ""))) {
+      setError(t("dialer.speed.badNumber"));
+      return;
+    }
     setBusy(true);
     setError("");
     try {
