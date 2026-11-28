@@ -93,7 +93,7 @@ async def create_account(body: AccountIn, user: User = Depends(current_user), db
         raise HTTPException(409, f"At most {carddav.MAX_ACCOUNTS} address books per user")
     a = CarddavAccount(
         owner_id=user.id, label=body.label, url=body.url, username=body.username, enabled=body.enabled,
-        secret_ciphertext=crypto.encrypt(body.password) if body.password else "",
+        secret_ciphertext=crypto.encrypt(body.password, crypto.ctx_carddav(user.id)) if body.password else "",
     )  # fmt: skip
     db.add(a)
     await db.commit()
@@ -110,7 +110,7 @@ async def update_account(
     moved = (a.url, a.username) != (body.url, body.username) or bool(body.password)
     a.label, a.url, a.username, a.enabled = body.label, body.url, body.username, body.enabled
     if body.password:
-        a.secret_ciphertext = crypto.encrypt(body.password)
+        a.secret_ciphertext = crypto.encrypt(body.password, crypto.ctx_carddav(a.owner_id))
     if moved:
         await carddav.clear_cards(db, a)
         a.last_error = ""

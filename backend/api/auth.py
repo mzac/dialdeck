@@ -23,7 +23,7 @@ from ..auth import (
     user_throttle,
     verify_password,
 )
-from ..crypto import decrypt, encrypt
+from ..crypto import ctx_totp, decrypt, encrypt
 from ..database import get_db
 from ..deps import current_user, current_user_any, user_from_cookie
 from ..models import User
@@ -78,7 +78,7 @@ async def login(body: LoginBody, request: Request, response: Response, db: Async
             raise HTTPException(429, "Too many wrong codes. Try again in a few minutes.")
         if not body.totp:
             raise HTTPException(401, "totp_required")
-        step = totp.verify(decrypt(row.secret_encrypted), body.totp, row.last_step)
+        step = totp.verify(decrypt(row.secret_encrypted, ctx_totp(row.user_id)), body.totp, row.last_step)
         if step is None:
             throttle.fail(key)
             user_throttle.fail(username)
@@ -236,9 +236,9 @@ async def totp_setup(body: PasswordIn, user: User = Depends(current_user), db: A
         raise HTTPException(409, "Two-step sign-in is already on")
     secret = totp.new_secret()
     if row:
-        row.secret_encrypted = encrypt(secret)
+        row.secret_encrypted = encrypt(secret, ctx_totp(user.id))
     else:
-        db.add(UserTotp(user_id=user.id, secret_encrypted=encrypt(secret), enabled=False))
+        db.add(UserTotp(user_id=user.id, secret_encrypted=encrypt(secret, ctx_totp(user.id)), enabled=False))
     await db.commit()
     return {"secret": secret, "uri": totp.otpauth_uri(secret, user.username)}
 
@@ -255,7 +255,7 @@ async def totp_enable(
     row = await db.get(UserTotp, user.id)
     if not row:
         raise HTTPException(400, "Start setup first")
-    step = totp.verify(decrypt(row.secret_encrypted), body.code)
+    step = totp.verify(decrypt(row.secret_encrypted, ctx_totp(row.user_id)), body.code)
     if step is None:
         totp_throttle.fail(key)
         raise HTTPException(400, "That code is wrong. Check the time on your phone and try again.")
@@ -283,7 +283,11 @@ async def totp_disable(
     row = await db.get(UserTotp, user.id)
     if not row:
         return {"enabled": False}
-    step = totp.verify(decrypt(row.secret_encrypted), body.code, row.last_step) if row.enabled else 0
+    step = (
+        totp.verify(decrypt(row.secret_encrypted, ctx_totp(row.user_id)), body.code, row.last_step)
+        if row.enabled
+        else 0
+    )
     if step is None:
         totp_throttle.fail(key)
         raise HTTPException(400, "Wrong code")

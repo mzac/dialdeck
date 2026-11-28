@@ -27,7 +27,10 @@ spec:
   {{- with $cfg.loadBalancerIP }}
   loadBalancerIP: {{ . | quote }}
   {{- end }}
-  {{- with $cfg.loadBalancerSourceRanges }}
+  {{- /* networking.sipSourceRanges is added to the SIP-only Service (split mode); a combined Service also carries RTP, so it is not applied there. */}}
+  {{- $ranges := $cfg.loadBalancerSourceRanges | default list -}}
+  {{- if and .sip (not .rtp) }}{{- $ranges = concat $ranges ($root.Values.networking.sipSourceRanges | default list) | uniq }}{{- end }}
+  {{- with $ranges }}
   loadBalancerSourceRanges:
     {{- toYaml . | nindent 4 }}
   {{- end }}

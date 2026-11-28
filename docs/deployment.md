@@ -143,6 +143,24 @@ docker run -d --name dialdeck --restart unless-stopped \
   -e SECRET_KEY="$(openssl rand -base64 48)" -v dialdeck-data:/data ghcr.io/mzac/dialdeck:latest
 ```
 
+## Restrict SIP to your PBX
+
+SIP (`5060/udp+tcp`) is only for your PBX or provider talking to DialDeck; browsers never use it (they use the
+WebSocket and the RTP range). An internet-reachable SIP port gets scanned within hours. **Allow it only from the PBX/provider IPs.**
+
+- **Docker / compose:** bind it to one address or filter in the host firewall. Docker bypasses `ufw`/`firewalld`
+  INPUT rules for published ports, so use the `DOCKER-USER` chain:
+  `iptables -I DOCKER-USER -p udp --dport 5060 ! -s <PBX-IP> -j DROP` (and `-p tcp`). Behind a router, only forward 5060 from the PBX.
+  Also publish the web port on `127.0.0.1:8080:8000` when a reverse proxy runs on the same host.
+- **Kubernetes (Helm):** set `networking.sipSourceRanges: ["<PBX-IP>/32"]`. With `networking.split: true` they become
+  `loadBalancerSourceRanges` on the SIP-only Service while the RTP Service stays open for browsers. With
+  `networkPolicy.enabled: true`, SIP ingress is allowed only from those CIDRs. The default combined Service
+  carries RTP as well and cannot restrict one port, so combine it with the NetworkPolicy or a cloud firewall.
+- **Kustomize / hostNetwork:** SIP is open on the node; restrict it with a node firewall. Prefer the chart.
+
+Compose also runs the container with `read_only: true` (only `/data` and a RAM `/tmp` are writable), no capabilities
+and `no-new-privileges`. `docker-compose.demo.yml` is a demo with a known admin password: never expose it.
+
 ## NAT and `EXTERNAL_IP`
 
 Browsers send audio straight to DialDeck's UDP ports. DialDeck tells them where using its own IP addresses, plus
@@ -264,7 +282,9 @@ also download an encrypted copy over HTTP if you set `ADMIN_BACKUP_HTTP=true` (o
 [security.md](security.md)). Add `--passphrase` (or `BACKUP_PASSPHRASE`) to the CLI to encrypt it too. **It contains the encryption key, so it exposes every saved SIP
 password: store it like a password vault.** If you set `SECRET_KEY` in the environment, it is not in the archive;
 back that value up separately, since without it saved SIP passwords can't be decrypted. Asterisk's generated config
-lives in `/tmp` inside the container and is rebuilt on every start, so there's nothing to back up there.
+lives in `/tmp` inside the container and is rebuilt on every start, so there's nothing to back up there. In
+Kubernetes use `--passphrase` and delete the archive from the pod after copying it (the chart's `NOTES.txt` shows
+the commands). Pre-upgrade copies `dialdeck.db.bak-v*` in `/data` are limited to the newest two.
 Details in [security.md](security.md).
 
 ## Health checks and image tags

@@ -62,6 +62,7 @@ privilege escalation, all capabilities dropped, read-only root filesystem, no ho
 | `networking.mode` | `loadBalancer` | `nodePort`, `hostNetwork` |
 | `networking.service.annotations` / `loadBalancerIP` / `loadBalancerClass` | empty | the static IP goes here |
 | `networking.split` | `false` | separate `-sip` and `-rtp` Services (`sipService`, `rtpService`); both must share one IP |
+| `networking.sipSourceRanges` | empty | **restrict SIP to your PBX/provider CIDRs.** Applied to the SIP Service (`split: true`) and to the NetworkPolicy; see "Restrict SIP" below |
 | `networking.externalTrafficPolicy` | `Local` | keeps client source IPs (needed by ICE/RTP) |
 | `networking.autoDiscoverExternalIP` | `false` | init container reads the Service address into `EXTERNAL_IP` |
 | `networking.maxRtpPorts` | `500` | rendering fails above it |
@@ -72,8 +73,19 @@ privilege escalation, all capabilities dropped, read-only root filesystem, no ho
 | `persistence.*` | 1Gi RWO PVC | `existingClaim`, `storageClass` |
 | `ingress.*` / `httpRoute.*` | disabled | Ingress or Gateway API HTTPRoute, see below |
 | `cookieSecure`, `forwardedAllowIPs`, `env`, `envFrom` | `true`, empty, `LOG_LEVEL` | env vars lock the matching GUI setting |
-| `networkPolicy.*` | disabled | HTTP from `ingressNamespace`, `gatewayNamespace`, `namespaceSelectors`; SIP/RTP from `mediaCIDRs` |
+| `networkPolicy.*` | disabled | HTTP from `ingressNamespace`, `gatewayNamespace`, `namespaceSelectors`; SIP only from `networking.sipSourceRanges` (else `mediaCIDRs`); RTP from `mediaCIDRs` + the SIP sources |
 | `command` | empty | empty = the image's own CMD (has every uvicorn flag); setting it replaces it |
+
+### Restrict SIP
+
+Only your PBX or SIP provider needs to reach the SIP port; browsers use WebSocket and RTP. An open SIP port lets
+anyone on the internet probe the gateway. Set `networking.sipSourceRanges: ["203.0.113.10/32"]` and:
+
+- with `networking.split: true`, the chart applies them as `loadBalancerSourceRanges` on the SIP-only Service while the
+  RTP Service (browsers, any address) stays open (both Services must share one external IP, see the values comments);
+- with `networkPolicy.enabled: true`, SIP ingress is allowed only from those CIDRs (needs `externalTrafficPolicy: Local`,
+  the default, so the client address is preserved);
+- the default combined Service cannot limit one port, so use the NetworkPolicy and/or your cloud/host firewall there.
 
 Replicas are fixed at **1** (SQLite and SIP registrations live in the pod; `Recreate` strategy). There is no
 `replicaCount`.

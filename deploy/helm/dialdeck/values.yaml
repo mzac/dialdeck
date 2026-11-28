@@ -58,6 +58,15 @@ networking:
   nodePortRange: { min: 30000, max: 32767 }   # match the API server's --service-node-port-range
   sipNodePort: 0                              # optional fixed NodePort for SIP (0 = auto)
 
+  # SIP is a PBX-to-DialDeck protocol: ONLY your PBX / SIP provider should ever reach sip.port. Anyone who can
+  # reach it can probe the gateway (registration/INVITE attempts, toll-fraud scans). STRONGLY RECOMMENDED: list the
+  # PBX/provider CIDRs here, e.g. ["203.0.113.10/32"].
+  #   - networkPolicy.enabled: SIP ingress is allowed only from these CIDRs (RTP also from them).
+  #   - split: true: also applied as loadBalancerSourceRanges on the SIP Service, while the RTP Service
+  #     (browsers, any address) stays open. With split: false the one Service carries RTP too and cannot be
+  #     limited per port, so use networkPolicy and/or your firewall there (the chart warns in NOTES).
+  sipSourceRanges: []
+
   # One Service for SIP + RTP (default): one load balancer, one external IP.
   service:
     annotations: {}
@@ -201,7 +210,8 @@ networkPolicy:
   ingressNamespace: ingress-nginx   # namespace of your ingress controller
   gatewayNamespace: ""              # namespace of your Gateway API data plane (httpRoute), e.g. gateway-system
   namespaceSelectors: []            # extra namespaceSelector objects, e.g. [{matchLabels: {team: edge}}]
-  # CIDRs allowed to reach SIP and the RTP range (browsers, the PBX). Empty = no SIP/RTP rule.
+  # CIDRs allowed to reach the RTP range (browsers, the PBX). Empty = no RTP rule. SIP is allowed only from
+  # networking.sipSourceRanges when that is set (recommended); if it is empty, SIP uses these CIDRs too.
   mediaCIDRs: []
   #  - 192.168.0.0/16
 

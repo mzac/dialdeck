@@ -28,7 +28,7 @@ jobs:
         with:
           python-version: "3.15"
           cache: pip
-      - run: pip install -r requirements-dev.txt
+      - run: pip install --require-hashes -r requirements-dev.txt
       - if: matrix.shard == 1
         run: black --check backend tests
       - run: pytest -q --durations=15 $(python tools/pytest_shard.py ${{ matrix.shard }} 3)
@@ -42,7 +42,7 @@ jobs:
         with:
           python-version: "3.15"
           cache: pip
-      - run: pip install -r requirements-dev.txt
+      - run: pip install --require-hashes -r requirements-dev.txt
       - run: pytest -q tests/test_base_path.py tests/test_screening.py tests/test_contacts.py tests/test_policy.py
         env:
           BASE_PATH: /dd

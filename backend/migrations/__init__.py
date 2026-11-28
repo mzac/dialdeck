@@ -83,6 +83,32 @@ def latest() -> int:
     return len(MIGRATIONS)
 
 
+KEEP_BACKUPS = 2  # pre-migration copies hold every user's data (incl. deleted users); don't keep them forever
+
+
+def _prune_backups(db_file: Path, keep: int = KEEP_BACKUPS) -> None:
+    """Delete all but the newest `keep` `<db>.bak-v<N>` files (highest N = newest)."""
+    found: list[tuple[int, Path]] = []
+    for f in db_file.parent.glob(f"{db_file.name}.bak-v*"):
+        tail = f.name.rsplit(".bak-v", 1)[1]
+        if tail.isdigit():
+            found.append((int(tail), f))
+    for _, f in sorted(found)[:-keep] if keep else sorted(found):
+        f.unlink(missing_ok=True)
+
+
+def _tighten(db_file: Path) -> None:
+    """Existing installs predate the entrypoint's umask 077: make the DB, its journals and backups owner-only, and
+    prune old pre-migration copies, at every start (not only when a migration runs)."""
+    for f in [db_file, *db_file.parent.glob(f"{db_file.name}-*"), *db_file.parent.glob(f"{db_file.name}.bak-v*")]:
+        try:
+            if f.is_file() and f.stat().st_mode & 0o077:
+                f.chmod(0o600)
+        except OSError:
+            pass
+    _prune_backups(db_file)
+
+
 def _backup(db_file: Path, version: int) -> Path:
     dest = db_file.with_name(f"{db_file.name}.bak-v{version}")
     if dest.exists():  # keep the first (pre-migration) copy; a later retry must not replace it with a half-migrated one
@@ -95,6 +121,7 @@ def _backup(db_file: Path, version: int) -> Path:
     finally:
         dst.close()
         src.close()
+    _prune_backups(db_file)
     return dest
 
 
@@ -113,6 +140,9 @@ async def migrate(engine: AsyncEngine, create_all: Callable[[Connection], None])
     async with engine.connect() as conn:
         fresh, version = await conn.run_sync(_state)
     target = latest()
+    db_path = engine.url.database
+    if db_path and db_path != ":memory:" and Path(db_path).exists():
+        await asyncio.to_thread(_tighten, Path(db_path))
     if not fresh and version < target:
         db = engine.url.database
         if db and db != ":memory:" and Path(db).exists():
