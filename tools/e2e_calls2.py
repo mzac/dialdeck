@@ -38,20 +38,20 @@ def _recv(page) -> int:
     return (page.evaluate("window.dialdeck.stats()") or {}).get("bytesReceived", 0)
 
 
-def _grows(page, secs: float = 3) -> tuple[int, int]:
+def _grows(page, secs: float = 3, timeout: float = 15) -> tuple[int, int]:
+    """Bytes received before/after. Waits at least `secs`, then keeps sampling up to `timeout` until they grow:
+    ICE/DTLS setup and re-INVITEs after a transfer or resume are slow on small CI runners."""
     a = _recv(page)
     time.sleep(secs)
-    return a, _recv(page)
-
-
-def _grows_within(page, timeout: float = 15) -> tuple[int, int]:
-    """Like _grows, but keeps sampling: resuming a held call takes a re-INVITE, slow on small CI runners."""
-    deadline = time.time() + timeout
-    a = b = _recv(page)
-    while time.time() < deadline and b <= a:
+    b = _recv(page)
+    deadline = time.time() + max(0.0, timeout - secs)
+    while b <= a and time.time() < deadline:
         time.sleep(1.5)
         b = _recv(page)
     return a, b
+
+
+_grows_within = _grows
 
 
 def _answer(page):
@@ -167,7 +167,7 @@ def checks(browser, alice, bob, mod) -> None:
         time.sleep(2)
         got = {}
         for who, page in (("alice", alice), ("bob", bob), ("carol", carol)):
-            got[who] = _grows(page, 0.01)[0]
+            got[who] = _recv(page)
         time.sleep(3)
         grew = {who: _recv(page) - got[who] for who, page in (("alice", alice), ("bob", bob), ("carol", carol))}
         check("merge: all three keep receiving audio", all(v > 500 for v in grew.values()), str(grew))
