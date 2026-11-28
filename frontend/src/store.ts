@@ -3,6 +3,13 @@ import { onAuthLost } from "./lib/events";
 import { api, type Favorite, type Profile, type Status, type User } from "./api";
 
 export type Page = "phone" | "recents" | "profiles" | "more" | "users" | "status" | "diag";
+const PAGES: Page[] = ["phone", "recents", "profiles", "more", "users", "status", "diag"];
+
+/** The page in the URL hash (#recents …), so reloads and the back button keep your place. */
+export function pageFromHash(): Page {
+  const h = location.hash.replace(/^#\/?/, "") as Page;
+  return PAGES.includes(h) ? h : "phone";
+}
 
 const safeGet = (k: string) => {
   try {
@@ -54,7 +61,7 @@ type AppState = {
 
 export const useApp = create<AppState>((set, get) => ({
   user: undefined,
-  page: "phone",
+  page: pageFromHash(),
   openNewProfile: false,
   profiles: [],
   favorites: [],
@@ -84,7 +91,10 @@ export const useApp = create<AppState>((set, get) => ({
     set({ recentsSeenAt: now });
   },
 
-  setPage: (page) => set({ page }),
+  setPage: (page) => {
+    set({ page });
+    if (location.hash !== `#${page}`) location.hash = page; // adds a history entry → back button works
+  },
   setUser: (user) => set({ user }),
 
   loadMe: async () => {
@@ -127,15 +137,25 @@ export const useApp = create<AppState>((set, get) => ({
 
   logout: async () => {
     await api.post("/api/auth/logout").catch(() => {});
+    history.replaceState(null, "", "#phone");
     set({ user: null, profiles: [], favorites: [], status: null, page: "phone", authLost: false });
   },
 
   authLost: false,
-  dropSession: () => set({ user: null, profiles: [], favorites: [], status: null, page: "phone", authLost: false }),
+  dropSession: () => {
+    history.replaceState(null, "", "#phone");
+    set({ user: null, profiles: [], favorites: [], status: null, page: "phone", authLost: false });
+  },
 }));
 
 // Session expired (a 401 from the API or the phone socket). Only flag it: App signs out right away,
 // or once the current call ends (signing out tears down the phone and would hang up a live call).
 onAuthLost(() => {
   if (useApp.getState().user) useApp.setState({ authLost: true });
+});
+
+// Back/forward buttons and manual hash edits move between pages.
+window.addEventListener("hashchange", () => {
+  const p = pageFromHash();
+  if (p !== useApp.getState().page) useApp.setState({ page: p });
 });

@@ -384,6 +384,19 @@ def main() -> int:
         bob_hist = bob.evaluate("fetch('/api/history').then(r => r.json())")
         check("history is per user", isinstance(bob_hist, list) and all(h.get("id") not in {x.get("id") for x in hist} for h in bob_hist))
 
+        # ---- 7c. tabs are in the URL: reload keeps the page, back button goes back ----------------
+        alice.get_by_role("button", name="Phone", exact=True).click()
+        alice.get_by_role("button", name="Recents", exact=True).click()
+        alice.reload()
+        try:
+            expect(alice.get_by_role("button", name="Favorites")).to_be_visible(timeout=10000)
+            ok_reload = alice.url.endswith("#recents")
+            alice.go_back()
+            expect(alice.get_by_label("Number")).to_be_visible(timeout=5000)
+            check("tab in URL: reload stays, back returns", ok_reload, alice.url)
+        except AssertionError as e:
+            check("tab in URL: reload stays, back returns", False, str(e).splitlines()[0])
+
         # ---- 8. remaining screens -------------------------------------------------------------------
         time.sleep(2)
         alice.get_by_role("button", name="Recents", exact=True).click()

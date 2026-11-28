@@ -26,7 +26,7 @@ export default function App() {
       const pid = Number(new URL(url, location.origin).searchParams.get("call"));
       if (pid) useApp.getState().setActiveProfile(pid);
       useApp.getState().setPage("phone");
-      history.replaceState(null, "", "/");
+      history.replaceState(null, "", "/#phone");
     };
     if (location.search.includes("call=")) openFrom(location.href);
     // Click-to-call: /?dial=NUMBER (also tel:/sip: protocol handler)
@@ -87,7 +87,7 @@ export default function App() {
       {page === "recents" && <Recents />}
       {page === "profiles" && <Profiles />}
       {page === "more" && <More />}
-      {page === "users" && user.role === "admin" && <Users />}
+      {page === "users" && (user.role === "admin" ? <Users /> : <PhonePage />)}
       {page === "status" && <StatusPage />}
       {page === "diag" && <Diagnostics />}
       <IncomingCall />
