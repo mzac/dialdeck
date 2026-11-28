@@ -1,8 +1,12 @@
-import { BellOff, BellRing, BookUser, Clock, Grid3x3, Menu, Settings2, X } from "lucide-react";
+import { BellOff, BellRing, BookUser, Clock, Grid3x3, Menu, Mic, MicOff, PhoneOff, Settings2, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { api } from "../api";
 import { phone, usePhone } from "../phone/engine";
 import { type Page, useApp } from "../store";
+import { setBadge } from "../lib/badge";
+import { displayName } from "../lib/contacts";
+import { applyTabState } from "../lib/tabState";
+import MiniCallWindow, { PopOutButton } from "./MiniCallWindow";
 import Logo from "./Logo";
 import RegBadge from "./RegBadge";
 
@@ -46,9 +50,35 @@ export default function Layout({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (page === "recents" && missed > 0) markSeen();
   }, [page, missed, markSeen]);
+  // E2: tab title + favicon (#138), app icon badge (#124: missed + waiting voicemail)
+  const ringing = usePhone((s) => s.calls.find((c) => c.state === "incoming"));
+  const live = usePhone((s) => s.call);
+  const tabName = ringing ? displayName(ringing.remote, ringing.remoteName) : live && live.state !== "ended" ? displayName(live.remote, live.remoteName) : "";
   useEffect(() => {
-    document.title = missed > 0 ? `(${missed}) DialDeck` : "DialDeck";
-  }, [missed]);
+    if (ringing) applyTabState({ kind: "ringing", name: tabName });
+    else if (live && live.state !== "ended") applyTabState({ kind: "incall", name: tabName });
+    else if (missed > 0) applyTabState({ kind: "missed", missed });
+    else applyTabState({ kind: "idle" });
+  }, [!!ringing, live?.id, live?.state, tabName, missed]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [vm, setVm] = useState(0);
+  useEffect(() => {
+    if (!("setAppBadge" in navigator)) return;
+    let alive = true;
+    const load = () =>
+      api
+        .get<{ new: number }[]>("/api/voicemail")
+        .then((all) => alive && setVm(all.reduce((a, b) => a + (b.new || 0), 0)))
+        .catch(() => {});
+    void load();
+    const t = window.setInterval(load, 30000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, []);
+  useEffect(() => {
+    setBadge(missed + vm);
+  }, [missed, vm]);
 
   const current = page === "users" || page === "status" || page === "settings" ? "more" : page === "diag" ? "phone" : page;
 
@@ -89,10 +119,27 @@ export default function Layout({ children }: { children: ReactNode }) {
       </header>
 
       {inCall && page !== "phone" && (
-        <button onClick={() => setPage("phone")} className="bg-ok py-2 text-center text-sm font-medium text-white">
-          Call in progress · tap to return
-        </button>
+        // E2: return bar with mute + hang-up (#71)
+        <div role="group" aria-label="Return to call" className="flex items-center bg-ok text-white">
+          <button onClick={() => setPage("phone")} className="flex-1 py-2 text-center text-sm font-medium">
+            Call in progress · tap to return
+          </button>
+          <PopOutButton className="!bg-white/20 !text-white" />
+          <button
+            type="button"
+            aria-label={live?.muted ? "Unmute" : "Mute"}
+            aria-pressed={!!live?.muted}
+            onClick={() => phone.toggleMute()}
+            className="mx-1 flex h-9 w-9 items-center justify-center rounded-full bg-white/20"
+          >
+            {live?.muted ? <MicOff size={18} /> : <Mic size={18} />}
+          </button>
+          <button type="button" aria-label="Hang up" onClick={() => phone.hangup()} className="mr-2 flex h-9 w-9 items-center justify-center rounded-full bg-danger">
+            <PhoneOff size={18} />
+          </button>
+        </div>
       )}
+      <MiniCallWindow />
 
       {notice && (
         <div role="status" className="flex items-center gap-2 bg-warn/15 px-4 py-2 text-sm text-warn">
