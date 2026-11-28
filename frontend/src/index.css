@@ -95,3 +95,29 @@ body {
 @utility card {
   @apply rounded-2xl border border-border bg-surface;
 }
+
+/* Visible keyboard focus on everything clickable (not on mouse/touch taps). */
+button:focus-visible,
+a:focus-visible,
+select:focus-visible,
+summary:focus-visible,
+[role="button"]:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+  .active\:scale-95:active,
+  .active\:scale-\[0\.98\]:active {
+    scale: none !important;
+    transform: none !important;
+  }
+}

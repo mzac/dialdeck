@@ -1,6 +1,9 @@
 import { Star } from "lucide-react";
+import { useRef, useState } from "react";
 import { cleanNumber, phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
+import type { Favorite } from "../api";
+import FavoriteSheet from "./FavoriteSheet";
 
 export const initials = (name: string) =>
   name
@@ -10,49 +13,102 @@ export const initials = (name: string) =>
     .map((w) => w[0]!.toUpperCase())
     .join("") || "?";
 
-/** Speed-dial row on the phone screen. Tap a favorite to call it. */
+/** Speed-dial row on the phone screen. Tap a favorite to call it, long-press to edit it. */
 export default function FavoritesStrip() {
   const favorites = useApp((s) => s.favorites);
+  const { updateFavorite, removeFavorite } = useApp();
   const reg = usePhone((s) => s.reg);
+  const [editing, setEditing] = useState<Favorite | null>(null);
+  // One gesture at a time: where the pointer went down, whether it scrolled, whether the long-press fired.
+  const g = useRef({ x: 0, y: 0, moved: false, long: false, timer: 0 });
   if (favorites.length === 0) return null;
+
+  const clear = () => {
+    clearTimeout(g.current.timer);
+    g.current.timer = 0;
+  };
+
   return (
-    <div className="-mx-4 mb-1 flex gap-3 overflow-x-auto px-4 pb-1 [scrollbar-width:none]" aria-label="Favorites">
+    <div className="-mx-4 mb-1 flex gap-3 overflow-x-auto px-4 pb-1 [scrollbar-width:none] md:hidden" aria-label="Favorites">
       {favorites.map((f) => (
         <button
           key={f.id}
           disabled={reg !== "registered"}
-          onClick={() => void phone.dial(f.number)}
-          className="flex w-16 shrink-0 flex-col items-center gap-1 disabled:opacity-50"
+          onPointerDown={(e) => {
+            g.current = { x: e.clientX, y: e.clientY, moved: false, long: false, timer: 0 };
+            g.current.timer = window.setTimeout(() => {
+              g.current.long = true;
+              setEditing(f);
+            }, 500);
+          }}
+          onPointerMove={(e) => {
+            if (Math.hypot(e.clientX - g.current.x, e.clientY - g.current.y) > 10) {
+              g.current.moved = true;
+              clear();
+            }
+          }}
+          onPointerUp={clear}
+          onPointerCancel={clear}
+          onContextMenu={(e) => e.preventDefault()}
+          onClick={() => {
+            const { moved, long } = g.current;
+            g.current.moved = g.current.long = false;
+            if (moved || long) return; // scrolling the strip or editing: don't dial
+            void phone.dial(f.number);
+          }}
+          className="flex w-16 shrink-0 touch-pan-x flex-col items-center gap-1 select-none disabled:opacity-50"
           aria-label={`Call ${f.name}`}
-          title={`${f.name} · ${f.number}`}
+          title={`${f.name} · ${f.number} (hold to edit)`}
         >
           <span className="flex h-12 w-12 items-center justify-center rounded-full bg-accent/15 text-sm font-semibold text-accent">{initials(f.name)}</span>
           <span className="w-full truncate text-center text-[11px] text-muted">{f.name}</span>
         </button>
       ))}
+      {editing && (
+        <FavoriteSheet
+          title="Edit favorite"
+          initialName={editing.name}
+          initialNumber={editing.number}
+          numberEditable
+          onSave={(name, number) => updateFavorite(editing.id, name, number)}
+          onDelete={() => removeFavorite(editing.id)}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </div>
   );
 }
 
-/** Star toggle for a number: add (asks for a name) or remove from favorites. */
+/** Star toggle for a number: add (asks for a name in a small sheet) or remove from favorites. */
 export function FavoriteStar({ number, name = "", className = "" }: { number: string; name?: string; className?: string }) {
   const { favorites, addFavorite, removeFavorite } = useApp();
+  const [open, setOpen] = useState(false);
   const n = cleanNumber(number);
   const fav = favorites.find((f) => f.number === n);
   if (!n) return null;
   return (
-    <button
-      type="button"
-      aria-label={fav ? "Remove from favorites" : "Add to favorites"}
-      className={`p-2 ${fav ? "text-warn" : "text-muted"} ${className}`}
-      onClick={async (e) => {
-        e.stopPropagation();
-        if (fav) return void removeFavorite(fav.id);
-        const label = prompt(`Name for ${n}:`, name || "");
-        if (label?.trim()) await addFavorite(label.trim(), n).catch((err) => alert((err as Error).message));
-      }}
-    >
-      <Star size={20} className={fav ? "fill-current" : ""} />
-    </button>
+    <>
+      <button
+        type="button"
+        aria-label={fav ? "Remove from favorites" : "Add to favorites"}
+        className={`p-2 ${fav ? "text-warn" : "text-muted"} ${className}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (fav) void removeFavorite(fav.id);
+          else setOpen(true);
+        }}
+      >
+        <Star size={20} className={fav ? "fill-current" : ""} />
+      </button>
+      {open && (
+        <FavoriteSheet
+          title="Add to favorites"
+          initialName={name}
+          initialNumber={n}
+          onSave={(label) => addFavorite(label, n)}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </>
   );
 }

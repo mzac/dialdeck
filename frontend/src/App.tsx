@@ -1,17 +1,21 @@
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import IncomingCall from "./components/IncomingCall";
 import Layout from "./components/Layout";
 import { useKeyboard } from "./lib/keyboard";
 import { phone, usePhone } from "./phone/engine";
 import ChangePassword from "./pages/ChangePassword";
 import Login from "./pages/Login";
-import More from "./pages/More";
 import PhonePage from "./pages/Phone";
-import Profiles from "./pages/Profiles";
 import Recents from "./pages/Recents";
-import Diagnostics from "./pages/Diagnostics";
-import StatusPage from "./pages/Status";
-import Users from "./pages/Users";
+import { claimPhone, releasePhone, takeOverPhone, useTab } from "./lib/tabLock";
+import { useUpdateAvailable } from "./lib/version";
+
+// Rarely-visited pages load on demand; Phone, Recents and Layout stay in the main bundle.
+const More = lazy(() => import("./pages/More"));
+const Profiles = lazy(() => import("./pages/Profiles"));
+const Diagnostics = lazy(() => import("./pages/Diagnostics"));
+const StatusPage = lazy(() => import("./pages/Status"));
+const Users = lazy(() => import("./pages/Users"));
 import { takeDialParam } from "./lib/dialParam";
 import { useApp } from "./store";
 
@@ -52,13 +56,21 @@ export default function App() {
   // Keep the phone registered on every enabled profile (so all of them ring), whatever page is showing.
   // The active profile is the outgoing line.
   const enabledKey = profiles.filter((p) => p.is_enabled).map((p) => p.id).join(",");
+  // Only one tab per browser owns the phone (Web Locks); the others show a notice.
+  const tab = useTab((s) => s.state);
   useEffect(() => {
-    if (!ready) {
+    if (ready) claimPhone();
+    else releasePhone();
+  }, [ready]);
+  const owner = ready && tab === "active";
+  useEffect(() => {
+    if (!owner) {
       void phone.disconnect();
       return;
     }
     phone.sync(enabledKey ? enabledKey.split(",").map(Number) : [], activeProfileId);
-  }, [ready, enabledKey, activeProfileId]);
+  }, [owner, enabledKey, activeProfileId]);
+  const updateAvailable = useUpdateAvailable();
 
   useKeyboard(ready);
 
@@ -81,8 +93,23 @@ export default function App() {
   if (!user) return <Login />;
   if (user.must_change_password) return <ChangePassword forced />;
 
+  if (tab === "other") {
+    return (
+      <Layout>
+        <div role="alert" className="flex h-full flex-col items-center justify-center gap-4 p-6 text-center">
+          <p className="text-lg font-semibold">DialDeck is active in another tab</p>
+          <p className="max-w-sm text-sm text-muted">Only one tab can use the phone at a time.</p>
+          <button className="btn-primary" onClick={takeOverPhone}>
+            Use here
+          </button>
+        </div>
+      </Layout>
+    );
+  }
+
   return (
     <Layout>
+      <Suspense fallback={<div className="p-6 text-center text-muted">Loading…</div>}>
       {page === "phone" && <PhonePage />}
       {page === "recents" && <Recents />}
       {page === "profiles" && <Profiles />}
@@ -90,10 +117,19 @@ export default function App() {
       {page === "users" && (user.role === "admin" ? <Users /> : <PhonePage />)}
       {page === "status" && <StatusPage />}
       {page === "diag" && <Diagnostics />}
+      </Suspense>
       <IncomingCall />
       {authLost && inCall && (
         <div role="status" className="fixed inset-x-4 top-3 z-50 rounded-lg bg-surface-2 px-3 py-2 text-center text-sm text-muted shadow">
           Signed out, finish your call
+        </div>
+      )}
+      {updateAvailable && !inCall && (
+        <div role="status" className="fixed inset-x-3 bottom-20 z-30 mx-auto flex max-w-md items-center gap-3 rounded-xl bg-surface-2 px-4 py-3 text-sm shadow-lg md:bottom-4">
+          <span className="flex-1">A new version of DialDeck is available.</span>
+          <button className="font-semibold text-accent underline" onClick={() => location.reload()}>
+            Reload
+          </button>
         </div>
       )}
     </Layout>

@@ -191,9 +191,10 @@ def main() -> int:
         check("call button on empty number recalls last number", alice.get_by_label("Number").input_value() == "600")
 
         # favorites: star a typed number, then call it from the strip on the phone screen
-        alice.once("dialog", lambda d: d.accept("Echo test"))
         alice.get_by_label("Number").fill("600")
         alice.get_by_role("button", name="Add to favorites").click()
+        alice.get_by_role("dialog", name="Add to favorites").get_by_label("Name").fill("Echo test")
+        alice.get_by_role("button", name="Save", exact=True).click()
         expect(alice.get_by_role("button", name="Call Echo test")).to_be_visible(timeout=5000)
         alice.get_by_label("Number").fill("")
         shot(alice, "06b-favorites-strip")
