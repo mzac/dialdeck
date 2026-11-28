@@ -16,6 +16,7 @@ services:
     environment:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       EXTERNAL_IP: ${EXTERNAL_IP:-}
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
     volumes:
       - demo-data:/data
     depends_on: [pbx]
