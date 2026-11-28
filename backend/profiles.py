@@ -117,6 +117,13 @@ async def active_confs(db: AsyncSession) -> list[ProfileConf]:
         )
         video = set(await db.scalars(q))
         confs = [replace(c, video=True) if c.id in video else c for c in confs]
+        # Outbound policy is per OWNER: attach each user's policy to that user's profiles only.
+        from .api.policy import to_policy
+        from .models_policy import OutboundPolicy as PolicyRow
+
+        owners = {pid: oid for pid, oid in (await db.execute(select(SipProfile.id, SipProfile.owner_id))).all()}
+        pols = {r.user_id: to_policy(r) for r in await db.scalars(select(PolicyRow))}
+        confs = [replace(c, policy=pols[owners[c.id]]) if owners.get(c.id) in pols else c for c in confs]
     return confs
 
 

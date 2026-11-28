@@ -16,6 +16,7 @@ from . import (
     models_screening,
     models_ops,
     models_provision,
+    models_policy,
     models_prefs,
     models_settings,
     sso,
@@ -29,6 +30,7 @@ from .api import (
     favorites,
     history,
     phone,
+    policy,
     prefs,
     profiles,
     provision,
@@ -140,6 +142,7 @@ app.include_router(voicemail.router)
 app.include_router(system.router)
 app.include_router(settings.router)
 app.include_router(settings.client_router)
+app.include_router(policy.router)
 app.include_router(prefs.router)
 app.include_router(ringtones.router)
 app.include_router(screening.router)

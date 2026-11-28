@@ -113,6 +113,79 @@ def validate_screening(raw: dict) -> Screening:
     if len(blocked) + len(bypass) > MAX_SCREEN_ENTRIES:
         raise ValueError("too many screening entries")
     return Screening(blocked, anonymous, tuple(windows), tz, bypass)
+DEFAULT_EMERGENCY = ("911", "112", "999", "000")
+_POLICY_ENTRY = re.compile(r"[0-9+*#xX]{1,20}")  # x = any digit
+POLICY_MODES = ("open", "allowlist", "blocklist")
+
+
+@dataclass(frozen=True)
+class OutboundPolicy:
+    """Per-USER outbound restrictions (set by an admin), rendered into each of that user's pN-out contexts.
+
+    Enforcement (see render_profile_dialplan): emergency numbers always pass and skip dial rules; allowlist mode
+    requires the number AS DIALLED to match an allow entry (whole number, `x` = any digit); blocklist mode refuses a
+    number whose original OR final (after dial rules) form starts with a blocked prefix (`x` = any digit).
+    """
+
+    mode: str = "open"
+    allow_numbers: tuple[str, ...] = ()
+    blocked_prefixes: tuple[str, ...] = ()
+    emergency_numbers: tuple[str, ...] = DEFAULT_EMERGENCY
+
+    @property
+    def enforcing(self) -> bool:
+        return self.mode in ("allowlist", "blocklist")
+
+
+def validate_policy(raw: object) -> OutboundPolicy:
+    """Strict validation of a stored/posted policy. Raises ValueError."""
+    if raw in (None, ""):
+        return OutboundPolicy()
+    if not isinstance(raw, dict):
+        raise ValueError("policy must be an object")
+    mode = raw.get("mode", "open")
+    if mode not in POLICY_MODES:
+        raise ValueError("mode must be open, allowlist or blocklist")
+
+    def lst(key: str, pat: re.Pattern[str], limit: int) -> tuple[str, ...]:
+        v = raw.get(key, [])
+        if not isinstance(v, list) or len(v) > limit:
+            raise ValueError(f"{key} must be a list of at most {limit} entries")
+        out: list[str] = []
+        for item in v:
+            if not isinstance(item, str) or not pat.fullmatch(item):
+                raise ValueError(f"invalid entry in {key}")
+            if item.lower() not in out:
+                out.append(item.lower())
+        return tuple(out)
+
+    emerg = lst("emergency_numbers", re.compile(r"[0-9]{2,6}"), 10) if "emergency_numbers" in raw else DEFAULT_EMERGENCY
+    if not emerg:
+        raise ValueError("keep at least one emergency number")
+    return OutboundPolicy(
+        mode, lst("allow_numbers", _POLICY_ENTRY, 100), lst("blocked_prefixes", _POLICY_ENTRY, 100), emerg
+    )
+
+
+def _pol_alt(entries: tuple[str, ...], end: str) -> str:
+    """POSIX regex alternation for policy entries. No backslashes (the dialplan parser would eat them)."""
+    parts = []
+    for e in entries:
+        if not _POLICY_ENTRY.fullmatch(e):
+            raise ValueError("invalid policy entry")
+        parts.append("".join({"+": "[+]", "*": "[*]", "x": "[0-9]", "X": "[0-9]"}.get(c, c) for c in e))
+    return esc("^(" + "|".join(parts) + ")" + end)
+
+
+def _policy_checks(pol: OutboundPolicy, var: str, final: bool) -> str:
+    """Dialplan lines that jump to `deny` when ${var} breaks the policy. `final` = checking the post-rules number."""
+    if pol.mode == "allowlist" and not final:
+        if not pol.allow_numbers:
+            return " same => n,Goto(deny)\n"
+        return f' same => n,GotoIf($[${{REGEX("{_pol_alt(pol.allow_numbers, "$")}" ${{{var}}})}}]?okpol:deny)\n'
+    if pol.mode == "blocklist" and pol.blocked_prefixes:
+        return f' same => n,GotoIf($[${{REGEX("{_pol_alt(pol.blocked_prefixes, "")}" ${{{var}}})}}]?deny)\n'
+    return ""
 
 
 @dataclass
@@ -130,6 +203,7 @@ class ProfileConf:
     expiry: int
     web_password: str  # current browser-leg credential
     dial_rules: DialRules = field(default_factory=DialRules)
+    policy: OutboundPolicy = field(default_factory=OutboundPolicy)  # the owner's outbound policy
     video: bool = False  # per-profile opt-in; passes VP8/H.264 through Asterisk (it cannot transcode video)
     screening: Screening = field(default_factory=Screening)
 
@@ -377,6 +451,24 @@ def render_profile_dialplan(p: ProfileConf) -> str:
         " same => n(skip),NoOp()\n"
         "exten => i,1,Hangup()\nexten => t,1,Hangup()\n"
     )
+    pol = p.policy
+    rules = _rules_block(p.dial_rules)
+    guard = pre = post = deny = ""
+    if pol.enforcing or rules:
+        # Emergency numbers (exact match on the filtered number) skip both the policy and the dial rules.
+        guard = (
+            " same => n,Set(DD_EMERG=)\n"
+            f' same => n,GotoIf($[${{REGEX("{_pol_alt(pol.emergency_numbers, "$")}" ${{NUMBER}})}}]?emerg)\n'
+            + _policy_checks(pol, "NUMBER", False)
+            + " same => n,Goto(okpol)\n same => n(emerg),Set(DD_EMERG=1)\n same => n(okpol),NoOp()\n"
+        )
+        pre = ' same => n,GotoIf($["${DD_EMERG}"="1"]?go)\n'
+        post = _policy_checks(pol, "DIALNUM", True)
+    if pol.enforcing:
+        deny = (
+            f" same => n(deny),NoOp(DialDeck profile {p.id}: outbound refused by policy: ${{NUMBER}})\n"
+            " same => n,Hangup(21)\n"
+        )
     return f"""
 [{n['out']}]
 {specials}; Built-in audio test: answered and echoed locally, never dialled upstream (exact match beats the pattern below).
@@ -386,7 +478,7 @@ exten => {ECHO_TEST_EXTEN},1,Answer()
 exten => {pattern},1,NoOp(DialDeck profile {p.id}: outbound to ${{EXTEN}})
  same => n,Set(NUMBER=${{FILTER(0-9A-Za-z+*#,${{EXTEN}})}})
  same => n,GotoIf($["${{NUMBER}}"!="${{EXTEN}}"]?bad)
- ; Record only calls that start on the browser leg; a party transferred away re-enters this context.
+{guard} ; Record only calls that start on the browser leg; a party transferred away re-enters this context.
  same => n,GotoIf($[${{REGEX("^PJSIP/{n['web']}-" ${{CHANNEL(name)}})}}]?rec:xfer)
  same => n(rec),Set(DD_REC=1)
  same => n,Set(DD_DIR=out)
@@ -400,9 +492,9 @@ exten => {pattern},1,NoOp(DialDeck profile {p.id}: outbound to ${{EXTEN}})
  same => n,UserEvent(DialDeckCallEnd,Profile: {p.id},Uniqueid: ${{UNIQUEID}},Direction: ${{DD_DIR}},Number: ${{DD_NUM}},Name: ${{DD_NAME}},Status: ANSWER,Answered: ${{ANSWEREDTIME}},Cause: 16)
  same => n,Set(DD_REC=)
  same => n(dial),Set(DIALNUM=${{NUMBER}})
-{_rules_block(p.dial_rules)} same => n,Dial(PJSIP/${{DIALNUM}}@{n['up']},120)
+{pre}{rules}{post} same => n(go),Dial(PJSIP/${{DIALNUM}}@{n['up']},120)
  same => n,Hangup()
- same => n(bad),Hangup(21)
+{deny} same => n(bad),Hangup(28)
 
 [{n['in']}]
 {specials}exten => {pattern},1,NoOp(DialDeck profile {p.id}: inbound from ${{CALLERID(all)}})
