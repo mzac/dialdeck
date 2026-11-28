@@ -115,6 +115,16 @@ export default function InCall({ call }: { call: Call }) {
             />
           )}
         </div>
+        {call.reconnecting && (
+          <div role="status" aria-label="Reconnecting" className="mx-auto mt-3 flex items-center justify-center gap-2 rounded-xl bg-amber-400/20 px-3 py-2 text-sm text-amber-200">
+            <span className="h-3 w-3 animate-spin rounded-full border-2 border-amber-200 border-t-transparent" aria-hidden="true" /> Reconnecting…
+          </div>
+        )}
+        {call.weak && !call.reconnecting && call.state === "active" && (
+          <div role="status" aria-label="Weak connection" className="mx-auto mt-3 flex items-center justify-center gap-2 rounded-xl bg-amber-400/20 px-3 py-2 text-sm text-amber-200">
+            <TriangleAlert size={16} /> Weak connection. Audio may break up
+          </div>
+        )}
         {failed && call.endHint && <div className="mt-1 text-center text-xs text-white/60">{call.endHint}</div>}
         {liveCalls.length === 2 && !failed && <CallList calls={liveCalls} focusId={call.id} multiLine={multi} />}
         {noAudio && (
@@ -128,7 +138,7 @@ export default function InCall({ call }: { call: Call }) {
         {pad && <div className="mt-2 h-7 truncate font-mono text-xl tracking-widest">{digits}</div>}
       </div>
 
-      <div className="flex flex-1 items-center justify-center py-4">
+      <div className={`flex flex-1 items-center justify-center py-4 transition-opacity ${call.reconnecting ? "pointer-events-none opacity-40" : ""}`} aria-busy={call.reconnecting || undefined}>
         {failed ? null : pad ? (
           <Dialpad
             dark
@@ -176,7 +186,7 @@ export default function InCall({ call }: { call: Call }) {
             Close
           </button>
           <button className="btn flex-1 bg-green-500 text-white" onClick={() => phone.redial()}>
-            <Phone size={18} fill="currentColor" /> Call again
+            <Phone size={18} fill="currentColor" /> {call.dropped ? "Call back" : "Call again"}
           </button>
         </div>
       ) : (

@@ -118,6 +118,13 @@ def test_hangup_extension_never_dials():
         assert "Dial(" not in ctx[name].split("exten => i,1")[0]  # nothing in `h` can dial
 
 
+def test_web_leg_rtp_timeouts_reap_dead_calls():
+    files = render_profiles([conf(7)])
+    eps = {name: kv for name, kv in sections(files["pjsip_profiles.conf"]) if kv.get("type") == "endpoint"}
+    assert eps["p7-web"]["rtp_timeout"] == "60" and eps["p7-web"]["rtp_timeout_hold"] == "600"
+    assert "rtp_timeout" not in eps["p7-up"]
+
+
 def test_browser_endpoint_is_webrtc_with_opus_and_g711():
     files = render_profiles([conf(7, codecs=["alaw"])])
     eps = {name: kv for name, kv in sections(files["pjsip_profiles.conf"]) if kv.get("type") == "endpoint"}
