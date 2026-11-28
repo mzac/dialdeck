@@ -62,6 +62,8 @@ docker run -d --name dialdeck --restart unless-stopped \
 2. Open the site and sign in with **admin / admin** (shown on the login page until you change it).
 3. **Accounts → Add**: enter your SIP server, extension and password. When both dots in the header are green, you're ready.
 
+Already running a PBX on the same machine? That works; just move DialDeck's SIP and audio ports so they don't clash. See [docs/deployment.md](docs/deployment.md#running-on-the-same-host-as-a-pbx-freepbx-asterisk-3cx).
+
 Set `EXTERNAL_IP` to the host's IP, the one your PBX and browsers use to reach it. With Docker's default
 networking, DialDeck needs it to tell your PBX where to send audio and incoming calls. Without it, calls can
 connect with no audio, and incoming calls never ring.
