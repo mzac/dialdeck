@@ -12,8 +12,9 @@ import struct
 import time
 import urllib.error
 import urllib.request
+from dataclasses import dataclass, field
 from functools import lru_cache
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 import jwt
 from cryptography.hazmat.primitives import hashes, serialization
@@ -163,3 +164,104 @@ async def notify_incoming(profile_id: int, caller_num: str, caller_name: str) ->
         },
     )
     log.info("incoming call on profile %s while offline: pushed to %d device(s)", profile_id, n)
+
+
+# ---- clearing / replacing the ringing notification -------------------------------------------------------------
+
+OFFLINE_WAIT_MAX_AGE = 300  # seconds; a lost End event must not leave an entry (and its channel name) around forever
+
+
+@dataclass
+class OfflineWait:
+    """An inbound call that triggered a "wake up" push and is still alive (waiting, ringing or talking)."""
+
+    profile_id: int
+    channel: str
+    caller: str
+    name: str
+    started: float = field(default_factory=time.monotonic)
+    declined: bool = False
+
+
+# Active offline-wait calls: channel uniqueid -> wait. Filled from DialDeckIncomingOffline, drained by DialDeckCallEnd.
+offline_waits: dict[str, OfflineWait] = {}
+
+
+def _prune_waits() -> None:
+    cutoff = time.monotonic() - OFFLINE_WAIT_MAX_AGE
+    for uid in [u for u, w in offline_waits.items() if w.started < cutoff]:
+        del offline_waits[uid]
+
+
+def _field(v: str | None, limit: int = 128) -> str:
+    return "".join(c for c in unquote(v or "") if ord(c) >= 32)[:limit]
+
+
+def waits_for_profile(profile_id: int) -> list[OfflineWait]:
+    _prune_waits()
+    return [w for w in offline_waits.values() if w.profile_id == profile_id and not w.declined]
+
+
+async def handle_event(ev: dict[str, str]) -> None:
+    """AMI UserEvents: remember offline-wait calls; when one ends, replace/close the ringing notification."""
+    kind = ev.get("UserEvent")
+    if kind == "DialDeckIncomingOffline":
+        try:
+            pid = int(ev.get("Profile", ""))
+        except ValueError:
+            return
+        uid, channel = _field(ev.get("Uniqueid"), 64), _field(ev.get("Channel"), 128)
+        if uid and channel:
+            _prune_waits()
+            offline_waits[uid] = OfflineWait(pid, channel, _field(ev.get("CallerNum")), _field(ev.get("CallerName")))
+        return
+    if kind != "DialDeckCallEnd":
+        return
+    wait = offline_waits.pop(_field(ev.get("Uniqueid"), 64), None)
+    if wait is None:
+        return
+    from .api.history import disposition_for
+
+    try:
+        answered = max(int(ev.get("Answered", "0") or 0), 0)
+    except ValueError:
+        answered = 0
+    try:
+        cause: int | None = int(ev.get("Cause", ""))
+    except ValueError:
+        cause = None
+    disposition = disposition_for("in", ev.get("Status", ""), answered, cause)
+    async with database.SessionLocal() as db:
+        profile = await db.get(SipProfile, wait.profile_id)
+    if not profile:
+        return
+    if disposition == "missed" and not wait.declined:
+        await send_to_user(
+            profile.owner_id,
+            {
+                "type": "missed",
+                "profile": wait.profile_id,
+                "label": profile.label,
+                "caller": wait.caller,
+                "name": wait.name if wait.name and wait.name != wait.caller else "",
+                "ts": int(time.time() * 1000),
+            },
+            ttl=300,
+        )
+    else:  # answered here/elsewhere or declined: just take the ringing notification away
+        await send_to_user(profile.owner_id, {"type": "call-ended", "profile": wait.profile_id}, ttl=60)
+
+
+async def decline(profile_id: int) -> bool:
+    """Hang up the caller(s) waiting on this profile (AMI Hangup, cause 21 = call rejected). True if one was hung up."""
+    from .asterisk.manager import asterisk
+
+    done = False
+    for w in waits_for_profile(profile_id):
+        try:
+            if await asterisk.hangup_channel(w.channel, 21):
+                w.declined = True
+                done = True
+        except Exception as exc:  # noqa: BLE001
+            log.warning("could not hang up %s: %s", w.channel, exc)
+    return done

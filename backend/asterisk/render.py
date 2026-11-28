@@ -11,12 +11,56 @@ endpoint `pN-web` lands in `pN-out`, which can only Dial through `pN-up`.
 Calls arriving on `pN-up` land in `pN-in`, which can only ring `pN-web`.
 """
 
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, field
 from pathlib import Path
 
 BROWSER_DOMAIN = "dialdeck"
 WAKE_SECONDS = 30  # how long an incoming call waits for a pushed phone to come online
 TEMPLATES = Path(__file__).parent / "templates"
+# Built-in audio loopback in every profile's outbound context: answers locally and runs Echo(), no upstream call.
+# Unlikely to collide with PBX feature codes (many PBXs use *43 for their own echo test, so *43 is NOT used here).
+ECHO_TEST_EXTEN = "*7979"
+MAILBOX_CONTEXT = "dialdeck"  # MWI mailboxes are "pN@dialdeck"
+
+
+def mailbox_name(pid: int) -> str:
+    return f"p{pid}@{MAILBOX_CONTEXT}"
+
+
+@dataclass(frozen=True)
+class DialRules:
+    """Per-account number rewriting, applied in the profile's own outbound dialplan context."""
+
+    plus_replacement: str = ""  # "+" becomes this, e.g. "011" or "00"
+    strip_country_code: str = ""  # "+1555..." becomes "555..." (national dialing)
+    outside_line_prefix: str = ""  # e.g. "9", prepended to numbers of at least min_length_for_prefix digits
+    min_length_for_prefix: int = 7
+
+
+_RULE_LIMITS = {"plus_replacement": 6, "strip_country_code": 4, "outside_line_prefix": 4}
+
+
+def validate_rules(raw: object) -> DialRules:
+    """Strict validation: digits only, short, known keys only. Raises ValueError."""
+    if raw in (None, ""):
+        return DialRules()
+    if not isinstance(raw, dict):
+        raise ValueError("dial rules must be an object")
+    unknown = set(raw) - set(_RULE_LIMITS) - {"min_length_for_prefix"}
+    if unknown:
+        raise ValueError(f"unknown dial rule: {sorted(unknown)[0]}")
+    vals: dict[str, object] = {}
+    for key, limit in _RULE_LIMITS.items():
+        v = raw.get(key, "")
+        if not isinstance(v, str) or not re.fullmatch(r"[0-9]*", v) or len(v) > limit:
+            raise ValueError(f"{key} must be at most {limit} digits")
+        vals[key] = v
+    n = raw.get("min_length_for_prefix", 7)
+    if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= 30:
+        raise ValueError("min_length_for_prefix must be a number from 1 to 30")
+    vals["min_length_for_prefix"] = n
+    return DialRules(**vals)  # type: ignore[arg-type]
 
 
 @dataclass
@@ -33,6 +77,7 @@ class ProfileConf:
     codecs: list[str]
     expiry: int
     web_password: str  # current browser-leg credential
+    dial_rules: DialRules = field(default_factory=DialRules)
 
 
 @dataclass
@@ -111,6 +156,8 @@ send_rpid=yes
 ; res_pjsip_refer is loaded for the browser leg; without this the PBX could REFER this
 ; endpoint too, and the transferred call would land in {n['in']}.
 allow_transfer=no
+; Unsolicited MWI NOTIFYs from the PBX update this mailbox; the app reads it from AMI MessageWaiting events.
+incoming_mwi_mailbox={mailbox_name(p.id)}
 
 [{n['up']}]
 type=registration
@@ -161,6 +208,38 @@ set_var=TRANSFER_CONTEXT={n['out']}
 """
 
 
+def _rules_block(r: DialRules) -> str:
+    """Dialplan lines that rewrite ${DIALNUM}. Every value is digits-only (validate_rules) and goes through esc()."""
+    plus, cc, prefix = esc(r.plus_replacement), esc(r.strip_country_code), esc(r.outside_line_prefix)
+    if not (plus or cc or prefix):
+        return ""
+    if not all(re.fullmatch(r"[0-9]*", v) for v in (plus, cc, prefix)) or not 1 <= int(r.min_length_for_prefix) <= 30:
+        raise ValueError("invalid dial rules")  # never render anything validate_rules would refuse
+    lines = []
+    if cc:
+        k = len(cc) + 1
+        lines += [
+            f' same => n,GotoIf($["${{DIALNUM:0:{k}}}"!="+{cc}"]?drplus)',
+            f" same => n,Set(DIALNUM=${{DIALNUM:{k}}})",
+            " same => n,Goto(drpre)",
+        ]
+    lines.append(" same => n(drplus),NoOp()")
+    if plus:
+        lines += [
+            ' same => n,GotoIf($["${DIALNUM:0:1}"!="+"]?drpre)',
+            f" same => n,Set(DIALNUM={plus}${{DIALNUM:1}})",
+        ]
+    lines.append(" same => n(drpre),NoOp()")
+    if prefix:
+        lines += [
+            f' same => n,GotoIf($["${{FILTER(0-9,${{DIALNUM}})}}"="${{DIALNUM}}" & ${{LEN(${{DIALNUM}})}} >= '
+            f"{int(r.min_length_for_prefix)}]?drpfx:drend)",
+            f" same => n(drpfx),Set(DIALNUM={prefix}${{DIALNUM}})",
+        ]
+    lines.append(" same => n(drend),NoOp()")
+    return "\n".join(lines) + "\n"
+
+
 def render_profile_dialplan(p: ProfileConf) -> str:
     n = endpoint_names(p.id)
     pattern = "_[0-9a-zA-Z+*#]!"
@@ -175,7 +254,11 @@ def render_profile_dialplan(p: ProfileConf) -> str:
     )
     return f"""
 [{n['out']}]
-{specials}exten => {pattern},1,NoOp(DialDeck profile {p.id}: outbound to ${{EXTEN}})
+{specials}; Built-in audio test: answered and echoed locally, never dialled upstream (exact match beats the pattern below).
+exten => {ECHO_TEST_EXTEN},1,Answer()
+ same => n,Echo()
+ same => n,Hangup()
+exten => {pattern},1,NoOp(DialDeck profile {p.id}: outbound to ${{EXTEN}})
  same => n,Set(NUMBER=${{FILTER(0-9A-Za-z+*#,${{EXTEN}})}})
  same => n,GotoIf($["${{NUMBER}}"!="${{EXTEN}}"]?bad)
  ; Record only calls that start on the browser leg; a party transferred away re-enters this context.
@@ -191,7 +274,8 @@ def render_profile_dialplan(p: ProfileConf) -> str:
  same => n(xfer),GotoIf($["${{DD_REC}}"!="1"]?dial)
  same => n,UserEvent(DialDeckCallEnd,Profile: {p.id},Uniqueid: ${{UNIQUEID}},Direction: ${{DD_DIR}},Number: ${{DD_NUM}},Name: ${{DD_NAME}},Status: ANSWER,Answered: ${{ANSWEREDTIME}},Cause: 16)
  same => n,Set(DD_REC=)
- same => n(dial),Dial(PJSIP/${{NUMBER}}@{n['up']},120)
+ same => n(dial),Set(DIALNUM=${{NUMBER}})
+{_rules_block(p.dial_rules)} same => n,Dial(PJSIP/${{DIALNUM}}@{n['up']},120)
  same => n,Hangup()
  same => n(bad),Hangup(21)
 
@@ -207,7 +291,7 @@ def render_profile_dialplan(p: ProfileConf) -> str:
  ; No browser online: tell the app (it pushes a notification), keep the caller ringing
  ; and wait up to {WAKE_SECONDS}s for a device to wake up and register.
  ; DD_NUM/DD_NAME are URI-encoded: a "," in a caller name must not inject extra UserEvent headers.
- same => n,UserEvent(DialDeckIncomingOffline,Profile: {p.id},CallerNum: ${{DD_NUM}},CallerName: ${{DD_NAME}})
+ same => n,UserEvent(DialDeckIncomingOffline,Profile: {p.id},Uniqueid: ${{UNIQUEID}},Channel: ${{CHANNEL}},CallerNum: ${{DD_NUM}},CallerName: ${{DD_NAME}})
  same => n,Ringing()
  same => n,Set(WAITED=0)
  same => n(wait),Wait(1)

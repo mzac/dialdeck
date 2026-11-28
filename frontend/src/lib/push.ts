@@ -68,3 +68,19 @@ export async function closeCallNotifications() {
   const reg = await registration();
   (await reg?.getNotifications({ tag: "dialdeck-call" }))?.forEach((n) => n.close());
 }
+
+/** This browser's push endpoint (null when not subscribed). Send it with logout so the server drops the subscription. */
+export async function currentPushEndpoint(): Promise<string | null> {
+  try {
+    return (await (await registration())?.pushManager.getSubscription())?.endpoint ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Parses a notification URL like "/?call=3&answer=1". Returns the profile id and whether to auto-answer. */
+export function parseCallIntent(url: string): { profile: number; answer: boolean } | null {
+  const q = new URL(url, location.origin).searchParams;
+  const profile = Number(q.get("call"));
+  return profile ? { profile, answer: q.get("answer") === "1" } : null;
+}

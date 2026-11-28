@@ -63,12 +63,35 @@ async def action(secret: str, name: str, event: str, timeout: float = 5) -> list
     return await asyncio.wait_for(run(), timeout)
 
 
+async def command(secret: str, fields: dict[str, str], timeout: float = 5) -> dict[str, str]:
+    """Send one action and return its Response message (e.g. Hangup)."""
+
+    async def run() -> dict[str, str]:
+        reader, writer = await asyncio.open_connection(HOST, config.ASTERISK_AMI_PORT)
+        try:
+            await reader.readline()  # banner
+            writer.write(_encode({"Action": "Login", "Username": USER, "Secret": secret, "Events": "off"}))
+            login = await _read_message(reader)
+            if login.get("Response") != "Success":
+                raise AMIError(login.get("Message", "login failed"))
+            writer.write(_encode({**fields, "ActionID": "dd2"}))
+            while True:
+                msg = await _read_message(reader)
+                if msg.get("ActionID") == "dd2" and "Response" in msg:
+                    return msg
+        finally:
+            writer.write(_encode({"Action": "Logoff"}))
+            writer.close()
+
+    return await asyncio.wait_for(run(), timeout)
+
+
 async def events(secret: str):
-    """Yield AMI events (user class only) from a persistent connection until it drops."""
+    """Yield AMI events (user + call classes: UserEvent and MessageWaiting) from a persistent connection until it drops."""
     reader, writer = await asyncio.open_connection(HOST, config.ASTERISK_AMI_PORT)
     try:
         await reader.readline()  # banner
-        writer.write(_encode({"Action": "Login", "Username": USER, "Secret": secret, "Events": "user"}))
+        writer.write(_encode({"Action": "Login", "Username": USER, "Secret": secret, "Events": "user,call"}))
         login = await _read_message(reader)
         if login.get("Response") != "Success":
             raise AMIError(login.get("Message", "login failed"))

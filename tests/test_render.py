@@ -5,7 +5,16 @@ from pathlib import Path
 
 import pytest
 
-from backend.asterisk.render import ProfileConf, Runtime, esc, render_base, render_profiles
+from backend.asterisk.render import (
+    ECHO_TEST_EXTEN,
+    DialRules,
+    ProfileConf,
+    Runtime,
+    esc,
+    render_base,
+    render_profiles,
+    validate_rules,
+)
 
 
 def conf(pid: int, **kw) -> ProfileConf:
@@ -81,7 +90,8 @@ def test_outbound_dial_only_uses_filtered_number():
     """`&` or `,` in the dialled extension must never reach Dial() (extra targets / options)."""
     ctx = contexts(render_profiles([conf(1)])["extensions_profiles.conf"])["p1-out"]
     assert "FILTER(0-9A-Za-z+*#,${EXTEN})" in ctx
-    assert "Dial(PJSIP/${NUMBER}@p1-up" in ctx and "Dial(PJSIP/${EXTEN}" not in ctx
+    assert "Dial(PJSIP/${DIALNUM}@p1-up" in ctx and "Dial(PJSIP/${EXTEN}" not in ctx
+    assert "Set(DIALNUM=${NUMBER})" in ctx
     assert '"${NUMBER}"!="${EXTEN}"]?bad' in ctx
 
 
@@ -204,7 +214,8 @@ def test_call_history_events_are_per_profile():
     # free text from the caller is URI-encoded so a comma can't inject extra UserEvent fields
     assert "URIENCODE(${CALLERID(name)})" in inn
     # the offline-push event still fires, with caller data URI-encoded (a ",Profile: 2" in a name can't inject a header)
-    assert "UserEvent(DialDeckIncomingOffline,Profile: 2,CallerNum: ${DD_NUM},CallerName: ${DD_NAME})" in inn
+    assert "UserEvent(DialDeckIncomingOffline,Profile: 2,Uniqueid: ${UNIQUEID},Channel: ${CHANNEL}," in inn
+    assert "CallerNum: ${DD_NUM},CallerName: ${DD_NAME})" in inn
     assert "Set(DD_NAME=${URIENCODE(${CALLERID(name)})})" in inn and "Set(DD_NUM=${URIENCODE(${CALLERID(num)})})" in inn
     assert "CallerName: ${CALLERID" not in inn
 
@@ -254,7 +265,85 @@ def test_dialplan_functions_have_their_modules_loaded():
         "IF": "func_logic.so",
         "UserEvent": "app_userevent.so",
         "Dial": "app_dial.so",
+        "Echo": "app_echo.so",
+        "LEN": "func_strings.so",
     }
     for fn, mod in needs.items():
         if f"{fn}(" in dialplan:
             assert f"load => {mod}" in modules, f"{fn} needs {mod}"
+
+
+def test_echo_test_extension_is_local_and_per_profile():
+    ctx = contexts(render_profiles([conf(1), conf(2)])["extensions_profiles.conf"])
+    assert set(ctx) == {"p1-out", "p1-in", "p2-out", "p2-in"}
+    for pid in (1, 2):
+        out = ctx[f"p{pid}-out"]
+        block = out.split(f"exten => {ECHO_TEST_EXTEN},1,Answer()")[1].split("exten => _")[0]
+        assert "Echo()" in block and "Dial(" not in block and "p1-" not in block.replace(f"p{pid}-", "")
+        # exact match is listed before the catch-all pattern
+        assert out.index(f"exten => {ECHO_TEST_EXTEN},1") < out.index("exten => _[")
+        assert ECHO_TEST_EXTEN not in ctx[f"p{pid}-in"]
+    assert ECHO_TEST_EXTEN != "*43"
+
+
+def test_mwi_mailbox_pinned_per_profile():
+    files = render_profiles([conf(1), conf(2)])
+    eps = {name: kv for name, kv in sections(files["pjsip_profiles.conf"]) if kv.get("type") == "endpoint"}
+    assert eps["p1-up"]["incoming_mwi_mailbox"] == "p1@dialdeck"
+    assert eps["p2-up"]["incoming_mwi_mailbox"] == "p2@dialdeck"
+    assert "incoming_mwi_mailbox" not in eps["p1-web"]
+    mods = (Path(__file__).parent.parent / "backend/asterisk/templates/modules.conf").read_text()
+    assert "load => res_pjsip_mwi.so" in mods and "load => app_echo.so" in mods
+
+
+def rules_ctx(**kw) -> str:
+    return contexts(render_profiles([conf(1, dial_rules=DialRules(**kw)), conf(2)])["extensions_profiles.conf"])[
+        "p1-out"
+    ]
+
+
+def test_no_rules_adds_no_dialplan():
+    assert "DIALNUM:" not in rules_ctx() and "(drend)" not in rules_ctx()
+
+
+def test_dial_rules_render_inside_own_context_after_the_guard():
+    out = rules_ctx(plus_replacement="011", strip_country_code="1", outside_line_prefix="9", min_length_for_prefix=7)
+    assert out.index('"${NUMBER}"!="${EXTEN}"]?bad') < out.index("Set(DIALNUM=${NUMBER})") < out.index("(drplus)")
+    assert out.index("(drend)") < out.index("Dial(PJSIP/${DIALNUM}@p1-up")
+    assert '"${DIALNUM:0:2}"!="+1"' in out and "Set(DIALNUM=${DIALNUM:2})" in out
+    assert "Set(DIALNUM=011${DIALNUM:1})" in out
+    assert "Set(DIALNUM=9${DIALNUM})" in out and ">= 7]?drpfx:drend" in out
+    # history keeps what the user typed, not the rewritten number
+    assert "Set(DD_NUM=${NUMBER})" in out
+    assert "p2-" not in out and "Goto(p" not in out.replace("Goto(dial)", "")
+    for line in out.splitlines():
+        if "Goto" in line:  # jump targets are same-context labels (no "context,exten" form)
+            assert "," not in line.rsplit("?", 1)[-1].rsplit("Goto(", 1)[-1]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"plus_replacement": "0)\nexten => x,1,System(id)"},
+        {"outside_line_prefix": "9,Hangup()"},
+        {"strip_country_code": "1;"},
+        {"plus_replacement": "1234567"},
+        {"outside_line_prefix": "${SHELL(id)}"},
+        {"strip_country_code": "+1"},
+        {"min_length_for_prefix": 0},
+        {"min_length_for_prefix": "7"},
+        {"min_length_for_prefix": True},
+        {"surprise": "x"},
+        {"plus_replacement": 1},
+    ],
+)
+def test_dial_rules_reject_anything_but_digits(bad):
+    with pytest.raises(ValueError):
+        validate_rules(bad)
+
+
+def test_render_refuses_unvalidated_rules():
+    with pytest.raises(ValueError):
+        render_profiles([conf(1, dial_rules=DialRules(outside_line_prefix="9)\nexten => x,1,Hangup()"))])
+    with pytest.raises(ValueError):
+        render_profiles([conf(1, dial_rules=DialRules(plus_replacement="0${X}"))])

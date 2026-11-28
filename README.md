@@ -43,6 +43,7 @@ Browser ──HTTPS + WebSocket──▶ [ DialDeck container ] ──plain SIP/
 - **Phone habits work.** Tap call on an empty number to bring back the last one. Dial `*3001#12345#*` and press call for a diagnostics screen (connection, live call stats, mic test, event log).
 - **Same account on several devices.** Phone and laptop both ring, and whichever you answer on wins.
 - **Notifications.** Calls show a system notification when DialDeck is in the background. If none of your devices is online, DialDeck sends a push and keeps the caller ringing for up to 30 s while your phone wakes up. On iPhone, add DialDeck to the Home Screen first; push needs a trusted HTTPS certificate.
+- **Built-in echo test.** Dial `*7979` from any account: DialDeck answers and echoes your voice back locally (nothing goes to your PBX), so you can test browser audio independently of the PBX. The code was picked to avoid clashing with PBX feature codes such as `*43`.
 - **Favorites** on the phone screen (tap to call), synced across your devices. **Ring sounds** for North America, UK, Europe, Australia/NZ or Japan.
 - **One container** for Docker or Kubernetes. Runs as non-root and stores its data in SQLite.
 

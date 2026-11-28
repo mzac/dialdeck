@@ -99,3 +99,17 @@ class CallRecord(Base):
     # answered | missed | busy | failed | cancelled | answered_elsewhere (null while the call is in progress)
     disposition: Mapped[str | None] = mapped_column(String(24), nullable=True)
     hangup_cause: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class ProfileSettings(Base):
+    """Per-account phone settings that don't belong in the SIP config row: voicemail number and dialing rules.
+
+    `owner_id` guards against SQLite reusing a deleted profile's id: a row whose owner differs is ignored.
+    """
+
+    __tablename__ = "profile_settings"
+
+    profile_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    voicemail_number: Mapped[str] = mapped_column(String(32), default="")
+    dial_rules_json: Mapped[str] = mapped_column(String(1000), default="")

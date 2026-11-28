@@ -4,6 +4,9 @@ import { api } from "../api";
 import { phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
 
+/** Built-in loopback extension (render.ECHO_TEST_EXTEN): answered and echoed by DialDeck itself, never sent to the PBX. */
+const ECHO_TEST_EXTEN = "*7979";
+
 type Stats = Awaited<ReturnType<typeof phone.stats>>;
 
 /** Opened by dialling *3001#12345#*. Everything you'd want when a call has no audio. */
@@ -72,6 +75,29 @@ export default function Diagnostics() {
       </Section>
 
       <MicTest />
+
+      <Section title="Audio test (echo)">
+        <div className="space-y-3 px-4 py-3">
+          <button
+            className="btn-ghost w-full"
+            disabled={!!call || reg !== "registered"}
+            onClick={() => {
+              setPage("phone");
+              void phone.dial(ECHO_TEST_EXTEN);
+            }}
+          >
+            Test audio (echo)
+          </button>
+          <p className="text-xs text-muted">
+            You should hear yourself. If not, the problem is between this browser and DialDeck (EXTERNAL_IP / UDP ports / TURN). If yes but PBX
+            calls have no audio, check the PBX side.
+          </p>
+          <p className="text-xs text-muted">
+            PBX echo test: many PBXs offer one on <code>*43</code> (DialDeck does not intercept it), so you can dial it normally to test the full
+            path browser → DialDeck → PBX. DialDeck's own test is <code>{ECHO_TEST_EXTEN}</code>.
+          </p>
+        </div>
+      </Section>
 
       <Section title="Recent phone events">
         <div className="max-h-64 overflow-y-auto px-4 py-2 font-mono text-xs">

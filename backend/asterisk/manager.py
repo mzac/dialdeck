@@ -15,7 +15,7 @@ from pathlib import Path
 
 from .. import config
 from . import ami
-from .render import ProfileConf, Runtime, render_base, render_profiles
+from .render import MAILBOX_CONTEXT, ProfileConf, Runtime, render_base, render_profiles, validate_rules
 
 log = logging.getLogger("dialdeck.asterisk")
 
@@ -75,6 +75,7 @@ class AsteriskManager:
         self.on_incoming_offline = None  # async (profile_id, caller_num, caller_name) -> None
         self.on_event = None  # async (event dict) -> None, for every user event
         self._bg: set[asyncio.Task] = set()
+        self.mwi: dict[str, tuple[int, int]] = {}  # "pN@dialdeck" -> (new, old), from AMI MessageWaiting events
         # History events (Start/End of a call) must be handled in order: one consumer drains this queue.
         self._event_queue: asyncio.Queue[dict[str, str]] = asyncio.Queue()
         self._consumer_task: asyncio.Task | None = None
@@ -113,8 +114,35 @@ class AsteriskManager:
 
     # ---- process -------------------------------------------------------------------
 
+    async def _with_rules(self, profiles: list[ProfileConf]) -> list[ProfileConf]:
+        """Attach each profile's saved dialing rules (an unreadable/invalid row just means "no rules")."""
+        import json
+        from dataclasses import replace
+
+        from sqlalchemy import select
+
+        from .. import database
+        from ..models import ProfileSettings, SipProfile
+
+        async with database.SessionLocal() as db:
+            # owner must match: SQLite can reuse a deleted profile's id, and stale rules must not follow it
+            q = select(ProfileSettings.profile_id, ProfileSettings.dial_rules_json).join(
+                SipProfile,
+                (SipProfile.id == ProfileSettings.profile_id) & (SipProfile.owner_id == ProfileSettings.owner_id),
+            )
+            rows = {pid: js for pid, js in (await db.execute(q)).all()}
+        out = []
+        for p in profiles:
+            try:
+                rules = validate_rules(json.loads(rows.get(p.id) or "null"))
+            except ValueError:
+                log.warning("profile %s: ignoring invalid dial rules", p.id)
+                rules = validate_rules(None)
+            out.append(replace(p, dial_rules=rules))
+        return out
+
     async def start(self, profiles: list[ProfileConf]) -> None:
-        self.prepare(profiles)
+        self.prepare(await self._with_rules(profiles))
         self._task = asyncio.create_task(self._supervise())
         self._events_task = asyncio.create_task(self._listen())
         self._consumer_task = asyncio.create_task(self._consume_events())
@@ -133,6 +161,9 @@ class AsteriskManager:
         while not self._stopping:
             try:
                 async for ev in ami.events(self.ami_secret):
+                    if ev.get("Event") == "MessageWaiting":
+                        self._on_mwi(ev)
+                        continue
                     if self.on_event and ev.get("UserEvent"):
                         self._event_queue.put_nowait(ev)
                     if ev.get("UserEvent") == "DialDeckIncomingOffline" and self.on_incoming_offline:
@@ -150,6 +181,20 @@ class AsteriskManager:
             except (OSError, ami.AMIError, asyncio.IncompleteReadError):
                 pass
             await asyncio.sleep(2)  # Asterisk starting/restarting
+
+    def _on_mwi(self, ev: dict[str, str]) -> None:
+        mailbox = ev.get("Mailbox", "")
+        if not mailbox.endswith("@" + MAILBOX_CONTEXT):
+            return
+        try:
+            self.mwi[mailbox] = (max(int(ev.get("New", "0")), 0), max(int(ev.get("Old", "0")), 0))
+        except ValueError:
+            pass
+
+    async def hangup_channel(self, channel: str, cause: int = 21) -> bool:
+        """AMI Hangup of one channel (used to decline a call that is waiting for a phone to wake up)."""
+        reply = await ami.command(self.ami_secret, {"Action": "Hangup", "Channel": channel, "Cause": str(cause)})
+        return reply.get("Response") == "Success"
 
     async def _supervise(self) -> None:
         backoff = 1
@@ -205,6 +250,7 @@ class AsteriskManager:
 
     async def apply_profiles(self, profiles: list[ProfileConf]) -> None:
         """Rewrite per-profile config and reload PJSIP + dialplan. Keeps the old files on failure."""
+        profiles = await self._with_rules(profiles)
         async with self._lock:
             files = render_profiles(profiles)
             backups = {n: (self.etc / n).read_text() for n in files if (self.etc / n).exists()}

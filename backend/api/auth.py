@@ -92,7 +92,30 @@ async def login(body: LoginBody, request: Request, response: Response, db: Async
 
 
 @router.post("/logout")
-async def logout(response: Response):
+async def logout(request: Request, response: Response, db: AsyncSession = Depends(get_db)):
+    """Sign out. An optional JSON body {"push_endpoint": "..."} also drops that device's push subscription
+    (only the signed-in user's own; a missing/expired session is fine and just signs out)."""
+    try:
+        body = await request.json()
+        endpoint = body.get("push_endpoint") if isinstance(body, dict) else None
+    except Exception:  # noqa: BLE001  (no body, or not JSON)
+        endpoint = None
+    if isinstance(endpoint, str) and 0 < len(endpoint) <= 1000:
+        try:
+            user = await current_user_any(request, db)
+        except HTTPException:
+            user = None
+        if user:
+            from sqlalchemy import delete
+
+            from ..models import PushSubscription
+
+            await db.execute(
+                delete(PushSubscription).where(
+                    PushSubscription.endpoint == endpoint, PushSubscription.user_id == user.id
+                )
+            )
+            await db.commit()
     response.delete_cookie(COOKIE_NAME, path="/")
     return {"ok": True}
 

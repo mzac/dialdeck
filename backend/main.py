@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select, text
 
 from . import backup, config, database, models_ops, sso  # noqa: F401  (models_ops registers its tables)
-from .api import admin, auth, favorites, history, phone, profiles, push, users
+from .api import admin, auth, dialrules, favorites, history, phone, profiles, push, system, users, voicemail
 from .asterisk import ami
 from .asterisk.manager import asterisk
 from .auth import hash_password
@@ -36,6 +36,14 @@ async def ensure_admin() -> None:
         log.info("created admin user %r%s", config.ADMIN_USERNAME, " (password: admin)" if default else "")
 
 
+async def handle_event(ev: dict[str, str]) -> None:
+    """Every AMI UserEvent: call history first, then clearing/replacing the push notification."""
+    await history.handle_event(ev)
+    from .push import handle_event as push_event
+
+    await push_event(ev)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     config.secret_key()  # fail/generate early
@@ -51,7 +59,7 @@ async def lifespan(app: FastAPI):
         from .push import notify_incoming
 
         asterisk.on_incoming_offline = notify_incoming
-        asterisk.on_event = history.handle_event
+        asterisk.on_event = handle_event
         async with database.SessionLocal() as db:
             await asterisk.start(await active_confs(db))
     yield
@@ -73,6 +81,10 @@ app.include_router(phone.router)
 app.include_router(push.router)
 app.include_router(favorites.router)
 app.include_router(history.router)
+app.include_router(dialrules.router)
+app.include_router(dialrules.admin_router)
+app.include_router(voicemail.router)
+app.include_router(system.router)
 
 
 CSP = "; ".join(
