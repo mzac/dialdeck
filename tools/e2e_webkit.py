@@ -106,7 +106,8 @@ def main() -> int:
         browser.close()
 
     # Service-worker / media-permission noise is expected on WebKit over plain HTTP; real script errors are not.
-    real = [e for e in errors if "getUserMedia" not in e and "NotAllowedError" not in e and "service worker" not in e.lower()]
+    real = [e for e in errors if "getUserMedia" not in e and "NotAllowedError" not in e and "service worker" not in e.lower()
+            and "interactive-widget" not in e and "status of 401" not in e]  # WebKit ignores that viewport key; 401 = the pre-login session probe
     report("PASS" if not real else "FAIL", "webkit: no console or page errors", "; ".join(real[:3]))
 
     fails = [r for r in results if r[0] == "FAIL"]
