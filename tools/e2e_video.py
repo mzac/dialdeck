@@ -96,8 +96,9 @@ def _frames_flowing(h, page, timeout: float = 40) -> dict:
     while time.time() < deadline:
         v = _video(h, page)
         if v.get("framesDecoded", 0) > 40:
-            break
+            return v
         time.sleep(1)
+    _diag(h, "frames did not start", page)  # before the call can time out: a lost keyframe or a starved runner?
     return v
 
 

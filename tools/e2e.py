@@ -227,7 +227,7 @@ def main() -> int:
         browser = p.chromium.launch(
             args=[
                 "--use-fake-ui-for-media-stream",
-                "--use-fake-device-for-media-stream",
+                "--use-fake-device-for-media-stream=fps=15",  # a lighter fake camera: 2 vCPU runners stall VP8 at 30 fps
                 f"--use-file-for-fake-audio-capture={tone}",
                 "--autoplay-policy=no-user-gesture-required",
             ]

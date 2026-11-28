@@ -19,7 +19,10 @@ def _heard(h) -> list[str]:
 
 def _hangup(page) -> None:
     if page.get_by_role("button", name="Hang up").count():
-        page.get_by_role("button", name="Hang up").click()
+        try:  # 602 hangs up by itself after reading the digits: the button may already be disabled (call ending)
+            page.get_by_role("button", name="Hang up").click(timeout=3000)
+        except Exception:  # noqa: BLE001
+            pass
     expect(page.get_by_label("Number")).to_be_visible(timeout=15000)
 
 

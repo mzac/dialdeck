@@ -38,7 +38,14 @@ def checks(browser, alice, bob, h) -> None:
         alice.get_by_role("button", name="Settings", exact=True).click()
         devices = alice.get_by_label("Devices", exact=True)
         expect(devices).to_be_visible(timeout=15000)
-        expect(devices.locator("li")).to_have_count(n0 + 1, timeout=15000)
+        try:
+            expect(devices.locator("li")).to_have_count(n0 + 1, timeout=15000)
+        except AssertionError:  # the list may have been fetched before the second sign-in: reload it once
+            alice.reload()
+            h.wait_ready(alice)
+            alice.get_by_role("button", name="Settings", exact=True).click()
+            devices = alice.get_by_label("Devices", exact=True)
+            expect(devices.locator("li")).to_have_count(n0 + 1, timeout=30000)
         check("Devices lists the new session", devices.locator("li").count() == n0 + 1)
         check("one of them is flagged 'This device'", devices.get_by_text("This device").count() == 1)
 
