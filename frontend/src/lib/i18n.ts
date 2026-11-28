@@ -16,8 +16,9 @@
 import { createElement, Fragment, type ReactNode, useSyncExternalStore } from "react";
 import { api } from "../api";
 import core from "../i18n/en/core.json";
+import intercom from "../i18n/en/intercom.json";
 
-export type MessageKey = keyof typeof core; // | keyof typeof import("../i18n/en/<ns>.json") per added namespace
+export type MessageKey = keyof typeof core | keyof typeof intercom; // | keyof typeof import("../i18n/en/<ns>.json") per added namespace
 export type Params = Record<string, string | number>;
 export type RichParams = Record<string, string | number | ReactNode>;
 
