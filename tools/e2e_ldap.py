@@ -67,7 +67,9 @@ def _checks(browser, alice, bob, h) -> None:
     box = alice.get_by_label("Search everything")
     box.fill("Ed")
     try:
-        expect(alice.get_by_role("group", name="Directory").get_by_text("Ed LDAP")).to_be_visible(timeout=8000)
+        alice.wait_for_timeout(1500)
+        h.shot(alice, "73-ldap-search")
+        expect(alice.get_by_role("group", name="Directory").get_by_text("Ed LDAP").first).to_be_visible(timeout=8000)
         row = alice.get_by_label("Result Ed LDAP 1004")
         check("search shows Directory · Ed LDAP · 1004", row.count() == 1)
     except AssertionError:

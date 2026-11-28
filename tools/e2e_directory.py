@@ -30,6 +30,9 @@ def checks(browser, alice, bob, h) -> None:
         for c in cs or []:
             if c["name"] in ("Al", "Albert"):
                 h.api(bob, "DELETE", f"/api/contacts/{c['id']}")
+        for pg in (alice, bob):  # drop the cached directory (carol, Plumber) so later modules see a clean app
+            pg.reload()
+            h.wait_ready(pg, 30)
 
 
 def _checks(browser, alice, bob, h) -> None:
@@ -40,9 +43,9 @@ def _checks(browser, alice, bob, h) -> None:
     check("admin adds a household entry", st == 201, str(st))
     st, _ = h.api(bob, "POST", "/api/admin/directory/shared", {"name": "Hacker", "numbers": []})
     check("a non-admin cannot write the household directory", st == 403, str(st))
-    bob.get_by_role("button", name="Contacts").click()
+    bob.get_by_role("button", name="Contacts", exact=True).click()
     bob.reload()
-    bob.get_by_role("button", name="Contacts").click()
+    bob.get_by_role("button", name="Contacts", exact=True).click()
     row = bob.get_by_role("button", name="Plumber")
     expect(row).to_be_visible(timeout=10000)
     check("bob sees the household entry with its badge", "Household" in row.inner_text(), row.inner_text())
@@ -60,7 +63,7 @@ def _checks(browser, alice, bob, h) -> None:
     st, _ = h.api(carol, "PUT", "/api/me/directory", {"listed": True, "display_name": "carol", "extension": "1001"})
     check("carol opts in to the directory", st == 200, str(st))
     bob.reload()
-    bob.get_by_role("button", name="Contacts").click()
+    bob.get_by_role("button", name="Contacts", exact=True).click()
     expect(bob.get_by_role("button", name="carol User")).to_be_visible(timeout=10000)
     check("bob sees carol with her extension", "1001" in bob.get_by_role("button", name="carol User").inner_text())
     bob.get_by_role("button", name="Call carol 1001").click()
@@ -78,7 +81,7 @@ def _checks(browser, alice, bob, h) -> None:
     for n in ("Al", "Albert"):
         h.api(bob, "POST", "/api/contacts", {"name": n, "numbers": [{"label": "mobile", "number": "5550777"}], "notes": n})
     bob.reload()
-    bob.get_by_role("button", name="Contacts").click()
+    bob.get_by_role("button", name="Contacts", exact=True).click()
     expect(bob.get_by_role("button", name="Merge", exact=True)).to_be_visible(timeout=10000)
     bob.get_by_role("button", name="Merge", exact=True).click()
     dlg = bob.get_by_role("dialog", name="Merge contacts")

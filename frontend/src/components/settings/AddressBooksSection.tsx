@@ -1,6 +1,7 @@
 import { BookUser, RefreshCw, Trash2 } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { type CarddavAccount, carddavApi } from "../../lib/carddavApi";
+import { useContacts } from "../../lib/contactsStore";
 import { t, useT } from "../../lib/i18n";
 
 function ago(ms: number | null): string {
@@ -42,6 +43,7 @@ export default function AddressBooksSection() {
     setError("");
     try {
       replace(await carddavApi.sync(a.id));
+      void useContacts.getState().loadSources();
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -71,6 +73,7 @@ export default function AddressBooksSection() {
     try {
       await carddavApi.remove(a.id);
       setAccounts((l) => (l ?? []).filter((x) => x.id !== a.id));
+      void useContacts.getState().loadSources();
     } catch (e) {
       setError((e as Error).message);
     }

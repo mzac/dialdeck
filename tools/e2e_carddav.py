@@ -59,3 +59,5 @@ def checks(browser, alice, bob, mod) -> None:
             "fetch('/api/carddav/accounts').then(r => r.json()).then(j => Promise.all(j.accounts.map(a => "
             "fetch('/api/carddav/accounts/' + a.id, {method: 'DELETE'}))))"
         )
+        bob.reload()  # drop the cached CardDAV contacts so later modules label calls normally
+        mod.wait_ready(bob, 30)
