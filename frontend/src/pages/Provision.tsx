@@ -2,6 +2,7 @@ import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react
 import { api, type User } from "../api";
 import Logo from "../components/Logo";
 import { apiUrl } from "../lib/base";
+import { useReauth } from "../components/Reauth";
 import { qrMatrix } from "../lib/qr";
 import { useApp } from "../store";
 
@@ -188,11 +189,16 @@ export function SignInAnotherDevice({ userId }: { userId?: number }) {
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const left = useCountdown(tok?.expires_at);
+  const { ask, node } = useReauth();
 
   async function create() {
     setError("");
+    if (userId) {  // a code for someone else's account needs the admin's password
+      ask("Create a sign-in code for this user", async (c) => setTok(await api.post<Token>("/api/provision/qr", { user_id: userId, ...c })));
+      return;
+    }
     try {
-      setTok(await api.post<Token>("/api/provision/qr", userId ? { user_id: userId } : {}));
+      setTok(await api.post<Token>("/api/provision/qr", {}));
     } catch (e) {
       setError((e as Error).message);
     }
@@ -205,6 +211,7 @@ export function SignInAnotherDevice({ userId }: { userId?: number }) {
   if (!tok || left === 0) {
     return (
       <div className="space-y-2">
+        {node}
         {tok && <p className="text-sm text-muted">That code expired.</p>}
         {error && <p className="text-sm text-danger">{error}</p>}
         <button className="btn-primary w-full" onClick={create}>
@@ -245,27 +252,27 @@ export function InviteLinks({ users }: { users?: { id: number; username: string 
   const [existing, setExisting] = useState("");
   const [fresh, setFresh] = useState<Token | null>(null);
   const [error, setError] = useState("");
+  const { ask, node } = useReauth();
 
   const load = useCallback(() => api.get<Token[]>("/api/provision").then(setList).catch(() => {}), []);
   useEffect(() => {
     void load();
   }, [load]);
 
-  async function create(e: FormEvent) {
+  function create(e: FormEvent) {
     e.preventDefault();
     setError("");
-    try {
-      const body = existing ? { user_id: Number(existing) } : { username };
-      setFresh(await api.post<Token>("/api/provision/invite", body));
+    const body = existing ? { user_id: Number(existing) } : { username };
+    ask("Create an invite link", async (c) => {
+      setFresh(await api.post<Token>("/api/provision/invite", { ...body, ...c }));
       setUsername("");
       void load();
-    } catch (err) {
-      setError((err as Error).message);
-    }
+    });
   }
 
   return (
     <div className="space-y-3">
+      {node}
       <form onSubmit={create} className="space-y-2">
         {!existing && (
           <input className="input" aria-label="New username" placeholder="New username" autoCapitalize="none" value={username} onChange={(e) => setUsername(e.target.value)} required />

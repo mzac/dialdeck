@@ -4,15 +4,16 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..auth import hash_password
+from ..auth import close_user_sockets, hash_password, revoke_provision_tokens, revoke_sessions
 from ..database import get_db
 from ..deps import require_admin
 from ..models import CallRecord, Favorite, PushSubscription, SipProfile, User
 from ..models_ops import UserTotp
 from ..models_prefs import UserPrefs, UserRingtone
 from . import ringtones
+from .auth import reauth
 from ..asterisk.render import endpoint_names
-from ..profiles import sync_asterisk, upstream_states
+from ..profiles import forget_web_password, rotate_web_passwords, sync_asterisk, upstream_states
 from ..sso import delete_user_auth_data
 from ..schemas import UserCreate, UserOut, UserUpdate
 
@@ -41,7 +42,8 @@ async def list_users(_: User = Depends(require_admin), db: AsyncSession = Depend
 
 
 @router.post("", response_model=UserOut, status_code=201)
-async def create_user(body: UserCreate, _: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
+async def create_user(body: UserCreate, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
+    await reauth(admin, db, body.admin_password, body.admin_totp)
     if await db.scalar(select(User).where(User.username == body.username)):
         raise HTTPException(409, "That username is taken")
     user = User(
@@ -62,6 +64,11 @@ async def update_user(
     user = await db.get(User, user_id)
     if not user:
         raise HTTPException(404, "User not found")
+    role_change = body.role is not None and body.role != user.role
+    if body.password and user.id == admin.id:  # a hijacked admin session must not be able to set its own password
+        raise HTTPException(400, "Change your own password under Settings (it asks for the current one)")
+    if role_change or (body.password and user.id != admin.id):
+        await reauth(admin, db, body.admin_password, body.admin_totp)
     demoting = body.role == "user" and user.role == "admin"
     disabling = body.is_disabled is True and not user.is_disabled
     if (demoting or disabling) and user.role == "admin" and await _active_admins(db) <= 1:
@@ -74,11 +81,16 @@ async def update_user(
             user.token_version += 1
     if body.password:
         user.password_hash = hash_password(body.password)
-        if user.id != admin.id:  # resetting your own password here shouldn't sign you out
-            user.token_version += 1
+        user.token_version += 1
+        await revoke_sessions(db, user.id)
+        await revoke_provision_tokens(db, user.id)  # old QR codes and invites could still sign in without it
     if body.must_change_password is not None and user.id != admin.id:
         user.must_change_password = body.must_change_password
     await db.commit()
+    if role_change or body.is_disabled or body.password:
+        close_user_sockets(user.id)
+        if body.is_disabled or body.password:
+            await rotate_web_passwords(db, user.id)
     if body.is_disabled is not None:
         await sync_asterisk(db)  # disabled users' profiles stop registering
     return user
@@ -91,6 +103,8 @@ async def delete_user(user_id: int, admin: User = Depends(require_admin), db: As
         raise HTTPException(404, "User not found")
     if user.id == admin.id:
         raise HTTPException(400, "You can't delete yourself")
+    for pid in await db.scalars(select(SipProfile.id).where(SipProfile.owner_id == user.id)):
+        forget_web_password(pid)
     await delete_user_auth_data(db, user.id)  # TOTP secrets + SSO links (ids get reused)
     await db.execute(delete(SipProfile).where(SipProfile.owner_id == user.id))
     await db.execute(delete(PushSubscription).where(PushSubscription.user_id == user.id))

@@ -72,6 +72,19 @@ def __getattr__(name: str):
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
+MIN_SECRET_KEY_LEN = 32
+# Values copied from docs/examples: anyone can guess these, so they never count as a secret.
+KNOWN_EXAMPLE_KEYS = {"changeme", "secret", "ci-dummy", "your-secret-key", "replace-me", "dialdeck"}
+
+
+def _check_env_key(env: str) -> None:
+    if len(env) < MIN_SECRET_KEY_LEN or env.lower() in KNOWN_EXAMPLE_KEYS or env.lower().startswith("change"):
+        raise RuntimeError(
+            f"SECRET_KEY is too short or a known example value: it must be at least {MIN_SECRET_KEY_LEN} characters "
+            "and random. Generate one with: openssl rand -base64 48 (or leave it unset to use /data/secret.key)."
+        )
+
+
 def secret_key() -> bytes:
     """Master secret for session signing and SIP password encryption.
 
@@ -80,13 +93,15 @@ def secret_key() -> bytes:
     """
     env = os.getenv("SECRET_KEY", "").strip()
     if env:
+        _check_env_key(env)
         return env.encode()
     path = DATA_DIR / "secret.key"
     if path.exists():
         return path.read_text().strip().encode()
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     key = secrets.token_urlsafe(48)
-    path.write_text(key)
-    path.chmod(0o600)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)  # never world-readable, not even briefly
+    with os.fdopen(fd, "w") as fh:
+        fh.write(key)
     log.warning("SECRET_KEY not set; generated one in %s. Back it up: without it saved SIP passwords are lost.", path)
     return key.encode()

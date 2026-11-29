@@ -139,15 +139,13 @@ async def test_ws_rejects_revoked_session(app, make_user):
     assert ok.closed == 1013  # got past the session check
 
 
-async def test_legacy_token_without_sid_still_works(app, make_user):
+async def test_legacy_token_without_sid_is_rejected(app, make_user):
     await mk(make_user, "alice")
     async with database.SessionLocal() as db:
         u = await db.scalar(select(User).where(User.username == "alice"))
     c = await _client(app)
     c.cookies.set(COOKIE_NAME, make_token(u.id, u.token_version))
-    assert (await c.get("/api/auth/me")).status_code == 200
-    d = await devices(c)
-    assert d["current"] is None and d["devices"] == []
+    assert (await c.get("/api/auth/me")).status_code == 401  # no device-session id: sign in again
 
 
 async def test_forged_or_unknown_sid_is_rejected(app, make_user):
