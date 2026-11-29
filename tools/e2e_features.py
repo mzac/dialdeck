@@ -6,6 +6,7 @@ FeatureStrip on the phone screen and in the call screen.
     e2e_features.checks(browser, alice, bob, sys.modules[__name__])
 """
 
+import datetime
 import re
 import subprocess
 
@@ -15,8 +16,8 @@ from playwright.sync_api import expect
 _h = None  # the e2e module, set by checks(): wait_until lives there
 
 
-def _heard(h) -> list[str]:
-    logs = subprocess.run(["docker", "logs", "--since", "40s", h.PBX], capture_output=True, text=True)
+def _heard(h, since: str = "40s") -> list[str]:
+    logs = subprocess.run(["docker", "logs", "--since", since, h.PBX], capture_output=True, text=True)
     return re.findall(r"DTMF received: (\S*)", logs.stdout + logs.stderr)
 
 
@@ -73,9 +74,9 @@ def checks(browser, alice, bob, h) -> None:
         pin = alice.get_by_role("group", name="Feature codes").get_by_role("button", name="Send PIN", exact=True)
         expect(pin).to_be_visible(timeout=20000)
         expect(pin).to_be_enabled(timeout=20000)  # enabled once the call is answered
-        before = _heard(h).count("4242")
+        since = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")  # only tones sent after the click
         pin.click()
-        ok = _wait(lambda: _heard(h).count("4242") > before)
+        ok = _wait(lambda: "4242" in _heard(h, since), timeout=30)
         check("dtmf feature button sends 4242 to the PBX", ok, "no new 4242 in the PBX log")
         try:
             _hangup(alice)
