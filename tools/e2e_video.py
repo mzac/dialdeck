@@ -80,7 +80,7 @@ def _diag(h, label: str, *pages) -> None:
     for i, p in enumerate(pages):
         v = _video(h, p)
         print(f"  video diag [{label} #{i}]: " + " ".join(f"{k}={v.get(k)}" for k in (
-            "framesDecoded", "keyFrames", "bytesReceived", "packetsLost", "pliSent", "firSent", "framesSent", "keyFramesEncoded", "pliReceived")))
+            "framesDecoded", "keyFrames", "bytesReceived", "packetsLost", "pliSent", "firSent", "framesSent", "keyFramesEncoded", "pliReceived", "firReceived")))
 
 
 def _grew(h, page, key: str, base: int, delta: int = 0, timeout: float = 25) -> int:
@@ -102,6 +102,44 @@ def _frames_flowing(h, page, timeout: float = 40, peers=None) -> dict:
     print("  DialDeck Asterisk channelstats:\n" + h.ast("pjsip show channelstats"))
     print("  PBX channelstats:\n" + h.pbx("pjsip show channelstats"))
     return v
+
+
+# Receiver-side stall: an RTCRtpScriptTransform on bob's video receiver drops every frame for `ms`, so his decoder loses
+# its reference frames and asks for a keyframe (RTCP PLI). Asterisk relays that as an RTCP FIR through the PBX to alice,
+# whose encoder answers with a keyframe. The worker is served from a fake same-origin URL (the CSP allows 'self' only).
+STALL_WORKER = """self.onrtctransform = (e) => {
+  const t = e.transformer, until = Date.now() + t.options.ms;
+  t.readable.pipeThrough(new TransformStream({ transform(f, c) { if (Date.now() >= until) c.enqueue(f); } })).pipeTo(t.writable);
+};"""
+STALL = """(ms) => {
+  const pc = window.dialdeck.getPeerConnection();
+  const rx = pc && pc.getReceivers().find((r) => r.track && r.track.kind === 'video');
+  if (!rx || typeof RTCRtpScriptTransform === 'undefined') return false;
+  rx.transform = new RTCRtpScriptTransform(new Worker('/__e2e/stall-worker.js'), {ms});
+  return true;
+}"""
+
+
+def _stall_recovers(h, sender, receiver) -> None:
+    receiver.route("**/__e2e/stall-worker.js", lambda r: r.fulfill(status=200, content_type="text/javascript", body=STALL_WORKER))
+    before_s, before_r = _video(h, sender), _video(h, receiver)
+    if not receiver.evaluate(STALL, 3000):
+        h.check("video stall: keyframe request recovers the picture (SKIP: no RTCRtpScriptTransform)", True)
+        return
+    time.sleep(3.5)  # frames dropped on purpose; the decoder is now waiting for a keyframe
+    stalled = _video(h, receiver).get("framesDecoded", 0)
+    after = _grew(h, receiver, "framesDecoded", stalled, 20, 20)
+    s2, r2 = _video(h, sender), _video(h, receiver)
+    requests = lambda v: v.get("pliReceived", 0) + v.get("firReceived", 0)
+    ok = after - stalled > 20 and requests(s2) > requests(before_s) and r2.get("keyFrames", 0) > before_r.get("keyFrames", 0)
+    if not ok:
+        _diag(h, "stall did not recover", sender, receiver)
+    h.check(
+        "video stall: receiver's keyframe request reaches the sender through Asterisk + PBX, picture recovers",
+        ok,
+        f"frames {stalled}->{after}, sender got PLI/FIR {requests(before_s)}->{requests(s2)}, "
+        f"receiver keyframes {before_r.get('keyFrames')}->{r2.get('keyFrames')}",
+    )
 
 
 def video_checks(browser, alice, bob, h) -> None:
@@ -143,6 +181,10 @@ def video_checks(browser, alice, bob, h) -> None:
         ]  # no element (audio-only) → 0, instead of a 30 s locator timeout that aborts the whole suite
         check("video: Remote video element shows pictures on both sides", all(w > 0 for w in widths), f"videoWidth={widths}")
         check("video: self view present", alice.locator('video[aria-label="Self view"]').count() == 1)
+        _stall_recovers(h, alice, bob)
+        ep = h.ast("pjsip show endpoint p1-web")
+        rt = (re.search(r"(?m)^\s*rtp_timeout\s*:\s*(\d+)", ep) or [None, "?"])[1]
+        check("video profile: no Asterisk rtp_timeout on the browser leg (it hung up video calls after 60 s)", rt == "0", f"rtp_timeout={rt}")
         formats = _channel_formats(h)
         check("video codec negotiated on both Asterisk legs (recorded)", "vp8" in formats.lower() or "h264" in formats.lower(), formats)
         h.shot(alice, "19-video-call")
