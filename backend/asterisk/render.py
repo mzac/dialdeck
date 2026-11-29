@@ -223,6 +223,9 @@ class SrvTarget:
     ip: str
     port: int
     target: str = ""
+    # Every SRV target's addresses (failover pool), not only the chosen one: the provider may send a BYE/re-INVITE from
+    # any of them. Only the inbound ACL uses it, so it does not take part in equality (no re-register when it changes).
+    pool: tuple[str, ...] = field(default=(), compare=False)
 
 
 @dataclass

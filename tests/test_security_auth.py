@@ -80,6 +80,15 @@ def test_foreign_endpoint_detection():
     assert f("From: <sip:xp4-web@d>", set()) == set()  # not an endpoint name
 
 
+def test_foreign_endpoint_scan_ignores_the_body():
+    f = phone.foreign_endpoints
+    msg = (
+        "INVITE sip:1001@d SIP/2.0\r\nFrom: <sip:p3-web@d>\r\nContent-Type: application/sdp\r\n\r\nv=0\r\ns=p4-web\r\n"
+    )
+    assert f(msg, {3}) == set()  # "p4-web" in the SDP is data, not an endpoint
+    assert f("INVITE sip:1001@d SIP/2.0\r\nFrom: <sip:p4-web@d>\r\n\r\nv=0\r\n", {3}) == {4}
+
+
 class FakeWS:
     """Just enough of starlette's WebSocket for ws_sip, driven from the test."""
 
@@ -194,6 +203,35 @@ async def test_socket_revalidates_session_periodically(app, make_user, fake_aste
         await db.commit()
     await asyncio.wait_for(task, 3)
     assert ws.closed == 4401
+
+
+async def test_live_socket_survives_the_cookie_expiry_but_not_revocation(app, make_user, fake_asterisk, monkeypatch):
+    """A call in progress is not cut at the session's absolute expiry; the socket still ends when the session is revoked."""
+    from datetime import datetime, timedelta, timezone
+
+    import jwt as pyjwt
+
+    from backend.crypto import derive
+
+    monkeypatch.setattr(phone, "RECHECK_SECONDS", 0.2)
+    c = await make_user("alice")
+    claims = pyjwt.decode(cookie_of(c), derive("jwt"), algorithms=["HS256"])
+    claims["exp"] = datetime.now(timezone.utc) + timedelta(seconds=1.5)
+    short = pyjwt.encode(claims, derive("jwt"), algorithm="HS256")
+    ws = FakeWS(short)
+    task = await _run(ws)
+    await asyncio.sleep(0.1)
+    assert ws.accepted and ws.closed is None
+    await asyncio.sleep(2.2)  # past exp, several rechecks
+    assert ws.closed is None and not task.done()
+    assert (await c.post("/api/auth/logout")).status_code in (200, 204)
+    await asyncio.wait_for(task, 3)
+    assert ws.closed == 4401
+    # an expired cookie still cannot open a new socket
+    ws2 = FakeWS(short)
+    await _run(ws2)
+    await asyncio.sleep(0.1)
+    assert ws2.closed == 4401
 
 
 async def test_socket_closed_on_logout(app, make_user, fake_asterisk):
@@ -401,6 +439,48 @@ async def test_csrf_blocks_cross_site_unsafe_requests(make_user):
     assert (await c.post(url, json=body, headers={"Origin": "http://test"})).status_code == 400
     assert (await c.post(url, json=body)).status_code == 400  # curl-style JSON client
     assert (await c.get("/api/auth/me", headers={"Sec-Fetch-Site": "cross-site"})).status_code == 200  # safe method
+
+
+async def test_origin_mismatches_are_logged_with_what_was_seen(make_user, app, caplog):
+    c = await make_user("gina")
+    caplog.set_level("WARNING")
+    r = await c.post(
+        "/api/auth/change-password",
+        json={"current_password": "x", "new_password": "y"},
+        headers={"Origin": "https://dd.example.com"},
+    )
+    assert r.status_code == 403
+    msg = "\n".join(x.getMessage() for x in caplog.records)
+    assert "cross-site request blocked" in msg and "https://dd.example.com" in msg and "Host='test'" in msg
+    caplog.clear()
+    ws = FakeWS(cookie_of(c))
+    ws.headers = Headers({**dict(ws.headers), "origin": "https://dd.example.com"})
+    await phone.ws_sip(ws)
+    assert ws.closed == 4403
+    msg = "\n".join(x.getMessage() for x in caplog.records)
+    assert "phone WebSocket refused" in msg and "Origin='https://dd.example.com'" in msg and "PUBLIC_URL" in msg
+
+
+async def test_hint_keeps_the_default_login_for_an_upgraded_untouched_admin(app, monkeypatch):
+    from backend import database
+    from backend.auth import hash_password
+    from backend.models import User
+    from sqlalchemy import select
+
+    monkeypatch.setattr(config, "ADMIN_PASSWORD", "")
+    async with database.SessionLocal() as db:
+        a = await db.scalar(select(User).where(User.username == "admin"))
+        a.password_hash, a.must_change_password, a.last_login_at = hash_password("admin"), True, None
+        await db.commit()
+    c = await _client(app)
+    hint = (await c.get("/api/auth/hint")).json()
+    assert hint["default_login"] == {"username": "admin", "password": "admin"} and hint["first_run"] is False
+    async with database.SessionLocal() as db:  # a generated (random) first-run password: only "see the log"
+        a = await db.scalar(select(User).where(User.username == "admin"))
+        a.password_hash = hash_password("something-generated-1")
+        await db.commit()
+    hint = (await c.get("/api/auth/hint")).json()
+    assert hint["first_run"] is True and "default_login" not in hint
 
 
 # ---- N8: forwarded host --------------------------------------------------------------------------------------------

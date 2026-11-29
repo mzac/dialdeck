@@ -2,10 +2,10 @@ import { Check, Circle } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { enablePush, pushEnabled, pushSupport } from "../lib/push";
+import { uget, uset } from "../lib/storage";
 import { useApp } from "../store";
 import { usePrimer } from "./PermissionPrimer";
 
-const HIDE_KEY = "dialdeck.checklist.hidden";
 // iOS Home Screen apps forget the microphone permission between launches and report "prompt" again, so remember on this
 // device that the microphone worked once (device-wide, not user data) instead of nagging on every launch.
 const MIC_OK_KEY = "dialdeck.mic.ok";
@@ -35,11 +35,7 @@ if (typeof window !== "undefined") {
 }
 
 function hidden(): boolean {
-  try {
-    return localStorage.getItem(HIDE_KEY) === "1";
-  } catch {
-    return false;
-  }
+  return uget("checklist.hidden") === "1";
 }
 
 const standalone = () =>
@@ -212,7 +208,7 @@ export default function FirstRunChecklist() {
         className="text-sm font-medium text-muted"
         onClick={() => {
           try {
-            localStorage.setItem(HIDE_KEY, "1");
+            uset("checklist.hidden", "1");
           } catch {
             /* private mode: hide for this visit only */
           }

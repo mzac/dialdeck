@@ -41,7 +41,7 @@ import { closeCallNotifications, showCallNotification } from "../lib/push";
 import { toast } from "../lib/toast";
 import { humanSipError } from "../lib/sipErrors";
 import { clearMediaSession, holdWake, releaseWake, setMediaSession } from "../lib/wake";
-import { userKey } from "../lib/storage";
+import { uget, uset, userKey } from "../lib/storage";
 import { callerMatches } from "../lib/phoneFormat";
 import { useApp } from "../store";
 import { PAUSE_MS, type PostDialToken, splitDialInput, stripPostDial, tokenizePostDial, modifyOpusFmtp } from "./dtmf";
@@ -63,7 +63,7 @@ import {
   type OutgoingHeaders,
 } from "./hooks";
 import { wsUrl as wsUrlOf } from "../lib/base";
-import { sleep, WeakNetMonitor, watchLifecycle, watchNetwork, withTimeout } from "./resilience";
+import { sleep, wantsCredRetry, WeakNetMonitor, watchLifecycle, watchNetwork, withTimeout } from "./resilience";
 import { startCallWaitingTone, startRingback, startRingtone, stopTones, unlockAudio } from "./tones";
 
 export type RegState = "off" | "connecting" | "registered" | "failed";
@@ -147,7 +147,6 @@ type PhoneState = {
   consult: { heldId: string; consultId: string } | null; // attended transfer: the held call and the consult call
 };
 
-const DND_KEY = "dialdeck.dnd";
 // Call history is per user (see lib/storage.ts): a shared browser must not show the previous person's calls.
 const recentsKey = () => {
   const id = useApp.getState().user?.id;
@@ -162,13 +161,7 @@ const loadRecents = (): Recent[] => {
     return [];
   }
 };
-const loadDnd = () => {
-  try {
-    return localStorage.getItem(DND_KEY) === "1";
-  } catch {
-    return false;
-  }
-};
+const loadDnd = () => uget("dnd") === "1"; // per-user setting: survives sign-out (lib/storage.ts)
 
 export const usePhone = create<PhoneState>(() => ({
   profileId: null,
@@ -189,7 +182,7 @@ export const usePhone = create<PhoneState>(() => ({
 // Follow the signed-in user: load their history, or drop it from memory when nobody is signed in.
 useApp.subscribe((s, prev) => {
   if (s.user?.id === prev.user?.id) return;
-  usePhone.setState({ recents: loadRecents() });
+  usePhone.setState({ recents: loadRecents(), dnd: loadDnd() });
 });
 
 export function logEvent(msg: string) {
@@ -271,6 +264,7 @@ type Entry = {
   elsewhere: boolean; // the CANCEL said another device answered
   localEnd: boolean; // we hung up / declined ourselves
   retryAudio: { number: string; profileId: number; postDial?: string } | null; // video INVITE refused: redial audio-only
+  retryCreds?: { number: string; profileId: number; postDial?: string; video: boolean; headers?: string[]; code: number; reason: string }; // INVITE challenged and refused: refresh the web credential, dial again
   postDial?: PostDialToken[]; // tones still to send after connect (#25)
   postDialRun?: number; // bumps to cancel a running post-dial sequence
   lastStats?: unknown;
@@ -285,10 +279,17 @@ type Leg = {
   creds: WebRtcSession | null;
   timer: number | null;
   delay: number;
-  lastCredsFetch: number;
+  lastRefresh: number; // when the web credential was last fetched (rate limit for refreshPassword)
+  refreshing?: Promise<boolean>;
+  rejecting?: boolean; // a REGISTER was refused and is being handled (no blind re-register meanwhile)
+  reregTimer?: number;
+  reregTries?: number;
+  authRetries?: number; // consecutive refused REGISTERs whose credential did not change
   stopped: boolean;
   forcing?: boolean; // we are tearing the socket down on purpose: not a failure
 };
+
+const REFRESH_MIN_MS = 5000; // at most one web-credential fetch per line per 5 s
 
 class PhoneEngine {
   private legs = new Map<number, Leg>();
@@ -574,7 +575,7 @@ class PhoneEngine {
     this.gens.set(profileId, gen);
     await this.stopLeg(profileId);
     if (this.gens.get(profileId) !== gen) return; // superseded while stopping the old leg
-    const leg: Leg = { profileId, ua: null, registerer: null, creds: null, timer: null, delay: 1000, lastCredsFetch: Date.now(), stopped: false };
+    const leg: Leg = { profileId, ua: null, registerer: null, creds: null, timer: null, delay: 1000, lastRefresh: Date.now(), stopped: false };
     this.legs.set(profileId, leg);
     this.setLeg(profileId, "connecting");
     try {
@@ -616,9 +617,16 @@ class PhoneEngine {
     leg.registerer = new Registerer(ua, { expires: 300 });
     leg.registerer.stateChange.addListener((s) => {
       if (leg.stopped) return;
-      if (s === RegistererState.Registered) this.setLeg(profileId, "registered");
-      else if (s === RegistererState.Unregistered && usePhone.getState().regByProfile[profileId]?.reg === "registered")
-        this.setLeg(profileId, "connecting");
+      if (s === RegistererState.Registered) {
+        leg.reregTries = 0;
+        leg.authRetries = 0;
+        this.setLeg(profileId, "registered");
+      } else if (s === RegistererState.Unregistered) {
+        if (usePhone.getState().regByProfile[profileId]?.reg === "registered") this.setLeg(profileId, "connecting");
+        // SIP.js refreshes the registration on its own, without our request delegate: if the refresh is refused or
+        // lost, nothing else would try again until the tab changes visibility.
+        this.scheduleRereg(leg);
+      }
     });
     try {
       await ua.start();
@@ -644,23 +652,94 @@ class PhoneEngine {
         onReject: (res) => {
           answered();
           const code = res.message.statusCode;
-          if ((code === 401 || code === 403) && Date.now() - leg.lastCredsFetch > 15000) {
-            // Credentials changed (server restart / profile saved elsewhere): fetch fresh ones.
+          if (code === 401 || code === 403) {
+            // The web credential was rotated (line saved, password changed, sessions revoked...): fetch the new one.
             logEvent(`registration ${code}: refreshing credentials`);
-            void this.connect(leg.profileId, true);
+            leg.rejecting = true;
+            void this.refreshPassword(leg)
+              .then((changed) => {
+                if (leg.stopped) return;
+                if (changed) {
+                  void this.register(leg);
+                  return;
+                }
+                // Asterisk applies a rotated credential a moment after the server hands it out: a REGISTER sent right
+                // away can still be refused with the right password. Try a few more times before giving up.
+                const n = (leg.authRetries = (leg.authRetries ?? 0) + 1);
+                if (n <= 4) {
+                  logEvent(`registration refused again, retry ${n}`);
+                  window.setTimeout(() => !leg.stopped && void this.register(leg), 1500 * n);
+                } else this.setLeg(leg.profileId, "failed", "The phone server refused this browser. Reload the page.");
+              })
+              .finally(() => (leg.rejecting = false));
             return;
           }
-          this.setLeg(
-            leg.profileId,
-            "failed",
-            code === 401 || code === 403
-              ? "The phone server refused this browser. Reload the page."
-              : `Registration failed: ${code} ${res.message.reasonPhrase}`,
-          );
+          this.setLeg(leg.profileId, "failed", `Registration failed: ${code} ${res.message.reasonPhrase}`);
         },
       },
     }).catch(() => answered());
     await done;
+  }
+
+  /** Registration lost without a refusal we handle (a refresh failed): try again after 1-3 s, at most 5 times in a row. */
+  private scheduleRereg(leg: Leg) {
+    if (leg.stopped || leg.forcing || leg.rejecting || leg.reregTimer !== undefined || (leg.reregTries ?? 0) >= 5) return;
+    leg.reregTimer = window.setTimeout(
+      () => {
+        leg.reregTimer = undefined;
+        const failed = usePhone.getState().regByProfile[leg.profileId]?.reg === "failed";
+        if (leg.stopped || leg.forcing || leg.rejecting || failed || !leg.ua?.isConnected()) return;
+        if (leg.registerer?.state !== RegistererState.Unregistered) return;
+        leg.reregTries = (leg.reregTries ?? 0) + 1;
+        void this.register(leg);
+      },
+      1000 + Math.random() * 2000,
+    );
+  }
+
+  /** Fetch this line's current web credential and swap it into the live UserAgent (SIP.js reads it on every challenge, so
+   * no teardown is needed, even mid-call). Resolves true when it differs from the one we had. At most one fetch per 5 s per
+   * line: a second call inside the window waits for it. */
+  private refreshPassword(leg: Leg): Promise<boolean> {
+    if (leg.refreshing) return leg.refreshing;
+    const run = async () => {
+      const wait = leg.lastRefresh + REFRESH_MIN_MS - Date.now();
+      if (wait > 0) await sleep(wait);
+      if (leg.stopped || !leg.ua) return false;
+      leg.lastRefresh = Date.now();
+      try {
+        const c = await api.get<WebRtcSession>(`/api/profiles/${leg.profileId}/webrtc`);
+        const changed = c.password !== leg.creds?.password;
+        leg.creds = c;
+        leg.ua.configuration.authorizationPassword = c.password;
+        usePhone.setState((st) => ({ videoByProfile: { ...st.videoByProfile, [leg.profileId]: !!c.video } }));
+        return changed;
+      } catch {
+        return false;
+      }
+    };
+    const p = run().finally(() => {
+      if (leg.refreshing === p) leg.refreshing = undefined;
+    });
+    leg.refreshing = p;
+    return p;
+  }
+
+  /** The server rotated this line's web credential (it was saved, or the account's password/sessions changed): pick it up
+   * and re-register with it. Never tears the registration down. */
+  async refreshLine(profileId: number) {
+    const leg = this.legs.get(profileId);
+    if (!leg) {
+      void this.connect(profileId);
+      return;
+    }
+    const changed = await this.refreshPassword(leg);
+    if (changed || usePhone.getState().regByProfile[profileId]?.reg !== "registered") await this.register(leg, 5000);
+  }
+
+  /** The account's own credentials/sessions changed: refresh every line on this device. */
+  async refreshAllLines() {
+    await Promise.all([...this.legs.keys()].map((id) => this.refreshLine(id)));
   }
 
   /** The phone socket dropped. If our login session expired (the server closes with 4401), go to the Login page. */
@@ -937,7 +1016,7 @@ class PhoneEngine {
     const leg = profileId !== undefined ? this.legs.get(profileId) : this.activeLeg;
     if (!number || !leg?.ua || !leg.creds) return;
     if (!this.canAddCall()) return;
-    const interceptors = dialInterceptors.all();
+    const interceptors = opts?.credRetry ? [] : dialInterceptors.all();
     if (interceptors.length) {
       for (const fn of interceptors) {
         try {
@@ -989,7 +1068,10 @@ class PhoneEngine {
           onReject: (res) => {
             const code = res.message.statusCode ?? 0;
             if (video && (code === 488 || code === 415)) e.retryAudio = { number, profileId: leg.profileId, postDial };
-            else if (code !== 487) patchCallId(e.id, describe(code, res.message.reasonPhrase ?? "", sawProgress));
+            else if (wantsCredRetry(code, sawProgress, opts?.credRetry)) {
+              // Our web credential was rotated since we registered: refresh it and dial once more (see finish()).
+              e.retryCreds = { number, profileId: leg.profileId, postDial, video, headers: opts?.headers, code, reason: res.message.reasonPhrase ?? "" };
+            } else if (code !== 487) patchCallId(e.id, describe(code, res.message.reasonPhrase ?? "", sawProgress));
           },
         },
       });
@@ -1030,11 +1112,7 @@ class PhoneEngine {
   }
 
   setDnd(on: boolean) {
-    try {
-      localStorage.setItem(DND_KEY, on ? "1" : "0");
-    } catch {
-      /* ignore */
-    }
+    uset("dnd", on ? "1" : "0");
     usePhone.setState({ dnd: on });
     logEvent(`do not disturb ${on ? "on" : "off"}`);
   }
@@ -1307,7 +1385,10 @@ class PhoneEngine {
         if (e.postDial?.length) void this.runPostDial(e, 800);
       } else if (state === SessionState.Terminated) {
         stopTones();
-        this.finish(e);
+        // An INVITE refused during authentication terminates the session before the Inviter's onReject runs: give it a
+        // moment so finish() knows about a credential retry (e.retryCreds). Only for an outgoing call that never rang.
+        if (getCall(id)?.direction === "out" && getCall(id)?.state === "dialing") window.setTimeout(() => this.finish(e), 30);
+        else this.finish(e);
       }
     });
     return e;
@@ -1378,6 +1459,12 @@ class PhoneEngine {
       releaseWake();
       clearMediaSession();
     }
+    const rc = e.retryCreds;
+    if (rc) {
+      removeCall(e.id);
+      void this.retryWithFreshCreds(rc);
+      return;
+    }
     if (retry) {
       // The video INVITE was refused (488/415): try once more as a plain audio call.
       removeCall(e.id);
@@ -1422,6 +1509,20 @@ class PhoneEngine {
         setCalls(usePhone.getState().calls);
       }
     }, 1500);
+  }
+
+  /** An INVITE was refused with 401/403/407: refresh the line's credential, make sure the registration works with it and
+   * dial once more (no questions asked again). Asterisk applies a rotated credential a moment after the server hands it
+   * out, so an unchanged credential is still worth one more try after a short pause; a second refusal shows its reason. */
+  private async retryWithFreshCreds(rc: NonNullable<Entry["retryCreds"]>) {
+    const leg = this.legs.get(rc.profileId);
+    if (!leg) return;
+    logEvent(`call refused (${rc.code}): refreshing credentials and dialling again`);
+    const changed = await this.refreshPassword(leg);
+    if (!changed) await sleep(2500);
+    if (leg.stopped) return;
+    await this.register(leg, 5000);
+    void this.dial(rc.number, rc.profileId, { video: rc.video, postDial: rc.postDial, headers: rc.headers, credRetry: true });
   }
 
   clearRecents() {

@@ -8,6 +8,7 @@ import { api } from "../api";
 import { events, incomingInterceptors, type IncomingInterceptor } from "../phone/hooks";
 import { logEvent, phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
+import { uget, uset } from "./storage";
 import {
   type ContactAnswer,
   decideAutoAnswer,
@@ -24,12 +25,11 @@ import { usePtt } from "./pushToTalk";
 
 // ---- settings (per user, stored on this device) ---------------------------------------------------------------------
 
-const KEY = "dialdeck.intercom";
 export const MAX_SECONDS_CHOICES = [15, 30, 60, 120, 300];
 
 export function loadIntercomSettings(): IntercomSettings {
   try {
-    const v = JSON.parse(localStorage.getItem(KEY) || "{}") as Partial<IntercomSettings>;
+    const v = JSON.parse(uget("intercom") || "{}") as Partial<IntercomSettings>;
     return {
       mode: v.mode === "all" || v.mode === "listed" ? v.mode : "nobody",
       numbers: Array.isArray(v.numbers) ? v.numbers.filter((n): n is string => typeof n === "string").slice(0, 50) : [],
@@ -44,16 +44,14 @@ export function loadIntercomSettings(): IntercomSettings {
 }
 
 export const useIntercomSettings = create<IntercomSettings>(() => loadIntercomSettings());
-/** Forget the stored settings in memory (sign-out); storage is wiped by clearUserData. */
+/** Forget the settings in memory (sign-out); they stay stored for their user. */
 export const resetIntercomSettings = () => useIntercomSettings.setState({ ...DEFAULT_INTERCOM });
+/** Load the signed-in user's stored settings (sign-in). */
+export const reloadIntercomSettings = () => useIntercomSettings.setState(loadIntercomSettings());
 export function saveIntercomSettings(patch: Partial<IntercomSettings>) {
   const next = { ...useIntercomSettings.getState(), ...patch };
   useIntercomSettings.setState(next);
-  try {
-    localStorage.setItem(KEY, JSON.stringify(next));
-  } catch {
-    /* ignore */
-  }
+  uset("intercom", JSON.stringify(next));
 }
 
 // ---- server data the decision needs -----------------------------------------------------------------------------------

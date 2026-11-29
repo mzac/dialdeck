@@ -66,7 +66,7 @@ async def _prune(db: AsyncSession, owner_id: int) -> None:
         .order_by(CallRecord.started_at.desc(), CallRecord.id.desc())
         .offset(MAX_PER_USER)
     )
-    await db.execute(delete(CallRecord).where(CallRecord.id.in_(old)))
+    await db.execute(delete(CallRecord).where(CallRecord.id.in_(old), CallRecord.pinned.is_(False)))  # pinned stay
 
 
 async def handle_event(ev: dict[str, str]) -> None:
@@ -389,7 +389,7 @@ async def clear_history(
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    q = delete(CallRecord).where(CallRecord.owner_id == user.id)
+    q = delete(CallRecord).where(CallRecord.owner_id == user.id, CallRecord.pinned.is_(False))  # pinned calls stay
     if before is not None:
         q = q.where(CallRecord.started_at < datetime.fromtimestamp((before + 1) / 1000, tz=timezone.utc))
     await db.execute(q)

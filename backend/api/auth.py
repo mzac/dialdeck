@@ -1,4 +1,5 @@
 import secrets
+import time
 import urllib.parse
 from datetime import datetime, timezone
 
@@ -20,6 +21,7 @@ from ..auth import (
     close_user_sockets,
     device_known,
     reauth_throttle,
+    token_sso_at,
     revoke_sessions,
     throttle,
     totp_throttle,
@@ -45,12 +47,18 @@ class LoginBody(LoginIn):
 @router.get("/hint")
 async def login_hint(db: AsyncSession = Depends(get_db)):
     """Tells the login page whether OIDC is on and whether this is a first run (the generated admin password is
-    in the container log). Never returns a credential."""
+    in the container log). Never returns a credential, except the long-public legacy default "admin/admin" of an
+    upgraded install that nobody has signed in to yet."""
     out = {"first_run": False, "oidc": {"enabled": config.OIDC_ENABLED, "label": config.OIDC_LABEL}}
     if config.ADMIN_PASSWORD:
         return out
     admin = await db.scalar(select(User).where(User.username == config.ADMIN_USERNAME))
     out["first_run"] = bool(admin and admin.must_change_password and admin.last_login_at is None)
+    # An install upgraded from before generated passwords: its admin still has the old default and has never signed in,
+    # so there is no generated password in any log. Keep telling the operator the (known, public) default.
+    if out["first_run"] and admin and verify_password("admin", admin.password_hash):
+        out["first_run"] = False
+        out["default_login"] = {"username": admin.username, "password": "admin"}
     return out
 
 
@@ -147,7 +155,8 @@ async def me(
         current = await user_from_cookie(request.cookies.get(COOKIE_NAME), db)
         if not current or current.id != user.id:
             await issue_session(db, request, response, user, via="proxy")
-    return user
+    linked = config.OIDC_ENABLED and bool(await db.scalar(select(OidcLink.id).where(OidcLink.user_id == user.id)))
+    return UserOut.model_validate(user).model_copy(update={"sso_linked": linked})
 
 
 @router.post("/change-password", response_model=UserOut)
@@ -223,9 +232,23 @@ def check_password(user: User, password: str, wrong: str = "Wrong password") -> 
     reauth_throttle.reset(key)
 
 
-async def reauth(user: User, db: AsyncSession, password: str | None, code: str | None) -> None:
+SSO_REAUTH_SECONDS = 600  # a sign-in at the identity provider this recent counts as re-authentication
+
+
+async def reauth(
+    user: User, db: AsyncSession, password: str | None, code: str | None, request: Request | None = None
+) -> None:
     """Full re-authentication for admin actions that could mint or take over access: the current password and, when
-    two-step sign-in is on, a fresh code. 401 `password_required` / `totp_required` tell the UI what to ask for."""
+    two-step sign-in is on, a fresh code. 401 `password_required` / `totp_required` tell the UI what to ask for.
+    Without a local password to type, two other proofs are accepted when `request` is given: a session signed in through
+    OIDC less than 10 minutes ago (the provider did the authentication, MFA included), and a session vouched for by the
+    trusted reverse proxy (the proxy is the authority for who this is)."""
+    if request is not None:
+        if sso.proxy_header_active(request):
+            return
+        at = token_sso_at(request.cookies.get(COOKIE_NAME))
+        if at is not None and 0 <= time.time() - at < SSO_REAUTH_SECONDS:
+            return
     if not password:
         raise HTTPException(401, "password_required")
     check_password(user, password)
@@ -341,7 +364,7 @@ def _oidc_fail(code: str) -> RedirectResponse:
     return resp
 
 
-async def _oidc_redirect(request: Request, connect_user: int | None):
+async def _oidc_redirect(request: Request, connect_user: int | None, reauth_next: str | None = None, prompt: str = ""):
     try:
         endpoint = (await sso.discovery())["authorization_endpoint"]
     except (sso.OIDCError, KeyError) as exc:
@@ -359,11 +382,13 @@ async def _oidc_redirect(request: Request, connect_user: int | None):
         "code_challenge": challenge,
         "code_challenge_method": "S256",
     }
+    if prompt:
+        params["prompt"] = prompt
     sep = "&" if "?" in endpoint else "?"
     resp = RedirectResponse(endpoint + sep + urllib.parse.urlencode(params), status_code=302)
     resp.set_cookie(
         OIDC_COOKIE,
-        sso.pack_state(state, nonce, verifier, connect_user),
+        sso.pack_state(state, nonce, verifier, connect_user, reauth_next),
         max_age=600,
         httponly=True,
         secure=cookie_secure(request),
@@ -386,6 +411,15 @@ async def oidc_connect(request: Request, user: User = Depends(current_user)):
     if not config.OIDC_ENABLED:
         raise HTTPException(404, "OIDC is not configured")
     return await _oidc_redirect(request, user.id)
+
+
+@router.get("/oidc/reauth")
+async def oidc_reauth(request: Request, next: str = "/", user: User = Depends(current_user)):
+    """Sign in again at the identity provider (forced login prompt) to confirm a sensitive admin action, then come back
+    to `next`. For accounts that have no local password to type."""
+    if not config.OIDC_ENABLED:
+        raise HTTPException(404, "OIDC is not configured")
+    return await _oidc_redirect(request, None, reauth_next=sso.safe_next(next), prompt="login")
 
 
 @router.get("/oidc/callback")
@@ -435,6 +469,15 @@ async def oidc_callback(
                 await db.rollback()
                 return _oidc_fail("identity_connected")
         resp = RedirectResponse(config.under_base("/?sso_connected=1"), status_code=303)
+        resp.delete_cookie(OIDC_COOKIE, path=config.under_base("/api/auth/oidc"))
+        return resp
+
+    if saved.get("r") is not None:  # re-confirmation for a signed-in session: must be this very person
+        me_user = await user_from_cookie(request.cookies.get(COOKIE_NAME), db)
+        if not me_user or not link or link.user_id != me_user.id:
+            return _oidc_fail("signin_required")
+        resp = RedirectResponse(config.under_base(saved["r"]), status_code=303)
+        await issue_session(db, request, resp, me_user, hours=config.OIDC_SESSION_HOURS, reuse=True, sso=True)
         resp.delete_cookie(OIDC_COOKIE, path=config.under_base("/api/auth/oidc"))
         return resp
 
@@ -488,6 +531,6 @@ async def oidc_callback(
         await db.rollback()
         return _oidc_fail("conflict")
     resp = RedirectResponse(config.under_base("/"), status_code=303)
-    await issue_session(db, request, resp, user, hours=config.OIDC_SESSION_HOURS)
+    await issue_session(db, request, resp, user, hours=config.OIDC_SESSION_HOURS, sso=True)
     resp.delete_cookie(OIDC_COOKIE, path=config.under_base("/api/auth/oidc"))
     return resp

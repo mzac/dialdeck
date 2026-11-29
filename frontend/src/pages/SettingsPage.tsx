@@ -170,6 +170,7 @@ function AccountSecurity() {
     setAsking(false);
     try {
       await api.post("/api/auth/logout-others");
+      void phone.refreshAllLines(); // the server rotated this account's web credentials
       setMsg({ ok: true, text: "Signed out of all your other devices." });
     } catch (e) {
       setMsg({ ok: false, text: (e as Error).message });

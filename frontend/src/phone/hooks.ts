@@ -55,7 +55,7 @@ export type IncomingVerdict = {
   badge?: string; // stored on the call (as badge), e.g. "Intercom"
 };
 export type IncomingInterceptor = (call: Call, headers: InviteHeaders) => IncomingVerdict | void;
-export type DialOpts = { video?: boolean; postDial?: string; headers?: string[] };
+export type DialOpts = { video?: boolean; postDial?: string; headers?: string[]; credRetry?: boolean };
 /** Return `{cancel: true}` to stop the call, or `{number}` to dial something else. May be async (e.g. a confirm dialog). */
 export type DialVerdict = { cancel?: boolean; number?: string } | void;
 export type DialInterceptor = (number: string, profileId: number, opts: DialOpts) => DialVerdict | Promise<DialVerdict>;

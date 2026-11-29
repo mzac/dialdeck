@@ -27,7 +27,7 @@ def checks(browser, alice, bob, h) -> None:
         bob_pid = bprofs[0]["id"]
 
         # bob: intercom allowed from anyone, and the line asks for it via Alert-Info (receive side is a separate batch)
-        bob.evaluate("v => localStorage.setItem('dialdeck.intercom', v)", json.dumps({"mode": "all", "numbers": [], "contacts": False, "chime": False, "muted": True, "maxSeconds": 60}))
+        bob.evaluate("async v => { const me = await (await fetch('api/auth/me')).json(); localStorage.setItem('dialdeck.intercom.' + me.id, v); }", json.dumps({"mode": "all", "numbers": [], "contacts": False, "chime": False, "muted": True, "maxSeconds": 60}))
         h.api(bob, "PUT", f"/api/profiles/{bob_pid}/settings", {"alert_info": "intercom"})
         bob.reload()
         h.wait_ready(bob)
@@ -92,6 +92,6 @@ def checks(browser, alice, bob, h) -> None:
                 h.api(alice, "DELETE", f"/api/paging/{button['id']}")
             if bob_pid is not None:
                 h.api(bob, "PUT", f"/api/profiles/{bob_pid}/settings", {"alert_info": ""})
-            bob.evaluate("() => localStorage.removeItem('dialdeck.intercom')")
+            bob.evaluate("async () => { const me = await (await fetch('api/auth/me')).json(); localStorage.removeItem('dialdeck.intercom.' + me.id); }")
         except Exception:
             pass

@@ -110,3 +110,9 @@ export function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
     );
   });
 }
+
+/** Should a refused INVITE be dialled again after refreshing the line's web credential? Only for an authentication refusal
+ * that came before any provisional response, and only once. */
+export function wantsCredRetry(code: number, sawProgress: boolean, alreadyRetried?: boolean): boolean {
+  return (code === 401 || code === 403 || code === 407) && !sawProgress && !alreadyRetried;
+}

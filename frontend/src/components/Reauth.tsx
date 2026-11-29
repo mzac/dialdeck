@@ -1,5 +1,8 @@
 import { createPortal } from "react-dom";
-import { type FormEvent, type ReactNode, useCallback, useState } from "react";
+import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from "react";
+import { api } from "../api";
+import { apiUrl } from "../lib/base";
+import { useApp } from "../store";
 
 /** What the user-admin routes want on top of their normal body (see backend/api/auth.py `reauth`). */
 export type Creds = { admin_password: string; admin_totp?: string };
@@ -18,6 +21,17 @@ export function useReauth(): { ask: (title: string, run: (c: Creds) => Promise<u
   const [needTotp, setNeedTotp] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const ssoLinked = useApp((s) => !!s.user?.sso_linked);
+  const [oidc, setOidc] = useState<{ enabled: boolean; label: string } | null>(null);
+  // Accounts that sign in through the identity provider may have no local password to type: offer a fresh SSO sign-in.
+  useEffect(() => {
+    if (!pending || !ssoLinked || oidc) return;
+    api
+      .get<{ oidc?: { enabled: boolean; label: string } }>("/api/auth/hint")
+      .then((r) => r.oidc?.enabled && setOidc(r.oidc))
+      .catch(() => {});
+  }, [pending, ssoLinked, oidc]);
+  const ssoHref = () => apiUrl(`/api/auth/oidc/reauth?next=${encodeURIComponent("/" + window.location.hash)}`);
 
   const close = useCallback(() => {
     setPending(null);
@@ -64,6 +78,14 @@ export function useReauth(): { ask: (title: string, run: (c: Creds) => Promise<u
           <input className="input" inputMode="numeric" autoComplete="one-time-code" maxLength={7} aria-label="Two-step code" value={code} onChange={(e) => setCode(e.target.value)} />
         )}
         {error && <p className="text-sm text-danger">{error}</p>}
+        {oidc && (
+          <div className="space-y-1 border-t border-border pt-3">
+            <a href={ssoHref()} className="btn-ghost block w-full text-center">
+              Sign in again with {oidc.label}
+            </a>
+            <p className="text-xs text-muted">No password for this account? Sign in again, then repeat the action. It counts for 10 minutes.</p>
+          </div>
+        )}
         <div className="flex gap-2">
           <button className="btn-primary" disabled={busy || !pw || (needTotp && !code)}>
             Confirm

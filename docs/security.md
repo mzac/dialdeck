@@ -20,11 +20,16 @@ every other session and keeps the current one.
 `Permissions-Policy` allows only the microphone and camera (own origin) and denies geolocation, display capture, USB,
 serial, HID, Bluetooth, MIDI, payment, motion sensors and idle detection.
 
-**Shared devices.** Anything user-specific the browser keeps (call history, intercom and ringing choices, the ringtone
-cache, the selected line) is wiped on sign-out and when the session is lost, and call history is stored per user.
-Device-wide preferences (theme, audio devices, ring volume...) stay. The classification lives in
-`frontend/src/lib/storage.ts`. Signing out, or losing the session, also removes this browser's push subscription, and
-the server drops a push subscription together with the session it was bound to.
+**Shared devices.** The browser keeps three kinds of things (classified in `frontend/src/lib/storage.ts`).
+*Per-user settings* (intercom and Alert-Info ringing choices, Do not disturb, favourite order, the ringtone cache, the
+selected line, the hidden checklist, forwarding reminders) are stored under that user's id and survive sign-out and an
+expired session, so a person's choices are not lost; the next person who signs in on the device never sees or uses them.
+*Private activity* (call history, `recents.<uid>`) and the tab's number hand-off and call-note drafts are removed by an
+explicit **Sign out**; a lost or expired session removes nothing of the user's (they usually sign straight back in), only
+leftover unowned keys. Values that older versions stored under shared keys move to the first user who signs in
+afterwards. *Device-wide preferences* (theme, audio devices, ring volume...) stay for everyone. Signing out, or losing
+the session, also removes this browser's push subscription, and the server drops a push subscription together with
+the session it was bound to. If you need a device to hold nothing after use, clear the site data in the browser.
 
 **`window.dialdeck`** exposes the phone engine to the page console. It exists for the end-to-end tests and is same-origin
 only, but it is an attack surface: script running in the page (a future XSS) could place calls or answer through it. The
@@ -44,7 +49,13 @@ CSP (scripts only from DialDeck itself) is what keeps that script out; do not lo
   sign-in, invite links, and sign-in QR codes for other users (`admin_password` / `admin_totp` in the request body;
   401 `password_required` / `totp_required` otherwise). An admin changes their own password only through
   *Change password* (which asks for the current one, throttled like every other re-authentication: 10 wrong tries per
-  5 minutes, then 429). Disabling a user needs none (it only removes access).
+  5 minutes, then 429). Disabling a user needs none (it only removes access). **Admins without a password to type:**
+  a session that signed in through OIDC less than 10 minutes ago counts as re-authentication (the provider did the
+  authentication, its own second factor included), and the prompt offers *Sign in again with <provider>*
+  (`GET /api/auth/oidc/reauth`, which asks the provider for a fresh login and returns to the page; the session's own
+  cookie is re-issued with the new sign-in time). For header sign-in the trusted proxy is the authority: while it
+  vouches for the admin (the header is present on a request from `AUTH_PROXY_TRUSTED_IPS`) no password is asked. Local
+  password sessions always need password and, when enabled, the two-step code.
 - **One-time links die with the credential.** Unused sign-in QR codes are revoked on password change, "sign out other
   devices", enabling/disabling two-step and admin resets (invites too on an admin reset).
 - **Login throttling** is per IP+username (10 / 5 min) and per username (30 / 5 min). A browser that already holds a
@@ -57,9 +68,14 @@ CSP (scripts only from DialDeck itself) is what keeps that script out; do not lo
   cross-site HTML form can send. `curl -b cookies -H 'Content-Type: application/json' -d '{}' ...` works.
 - **Phone socket (`/ws-sip`).** Browser-leg passwords (`pN-web`) are random per process, bound to the profile's owner
   and creation time, and rotated on every profile create/save/delete, so a reused profile id never inherits them. A
-  browser whose password was rotated gets 401/403 on its next REGISTER and fetches fresh ones. The proxy refuses any SIP
+  browser whose password was rotated (another device, a password change, "sign out other devices", two-step on/off)
+  gets 401/403 on its next REGISTER refresh or INVITE, fetches the new one and swaps it into the live registration
+  (retrying that one call and re-registering), without a reload and without dropping a call. The proxy refuses any SIP
   frame naming a `pN-web/up/out/in` endpoint of a profile the socket's user doesn't own. The socket re-checks its login
-  session every 10 s and closes with 4401 when it is revoked, logged out, disabled or its password changed; sign-out and
+  session every 10 s and closes with 4401 when it is revoked, logged out, disabled or its password changed (the session
+  cookie's absolute expiry is checked when the socket opens, not during a call: a call in progress is not cut at that
+  moment, but the browser must sign in again before the next socket opens; a role change does not close it either);
+  sign-out and
   "sign out other devices" close the sockets immediately. Both `/ws-sip` and the log stream authenticate with the session
   cookie; with reverse-proxy header auth `/api/auth/me` issues that cookie, so open the app once through the proxy.
 - `AUTH_PROXY_ADMIN_GROUP` without `AUTH_PROXY_GROUPS_HEADER` is logged as an error and ignored (it never demotes).

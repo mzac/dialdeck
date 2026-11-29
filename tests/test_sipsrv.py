@@ -77,6 +77,24 @@ def test_lookup_picks_first_resolvable_target_and_clamps_ttl():
     assert ttl == sipsrv.MAX_TTL
 
 
+def test_lookup_returns_every_targets_addresses_for_the_upstream_acl():
+    def q(name):
+        return SrvAnswer(
+            (
+                rec(1, 0, "a.example.com", 5060, 5),
+                rec(1, 0, "b.example.com", 5060, 5),
+                rec(2, 0, "c.example.com", 5060, 5),
+            ),
+            5,
+        )
+
+    ips = {"a.example.com": ["203.0.113.1"], "b.example.com": ["203.0.113.2", "2001:db8::2"], "c.example.com": []}
+    target, _ = sipsrv.lookup("example.com", "udp", query=q, addresses=lambda h: ips[h])
+    assert target.ip in ("203.0.113.1", "203.0.113.2")
+    assert set(target.pool) == {"203.0.113.1", "203.0.113.2", "2001:db8::2"}
+    assert target == SrvTarget(target.ip, 5060, target.target)  # the pool does not make two results "different"
+
+
 def test_lookup_no_records_and_bad_records():
     assert sipsrv.lookup("example.com", "udp", query=lambda n: SrvAnswer((), 0))[0] is None
     bad = SrvAnswer((rec(1, 0, "bad host", 5060), rec(1, 0, "ok.x", 0)), 60)

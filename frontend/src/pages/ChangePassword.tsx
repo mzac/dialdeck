@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from "react";
 import { api, type User } from "../api";
 import Logo from "../components/Logo";
+import { phone } from "../phone/engine";
 import { useApp } from "../store";
 
 export default function ChangePassword({ forced = false, onDone }: { forced?: boolean; onDone?: () => void }) {
@@ -18,6 +19,7 @@ export default function ChangePassword({ forced = false, onDone }: { forced?: bo
     setError("");
     try {
       setUser(await api.post<User>("/api/auth/change-password", { current_password: current, new_password: next }));
+      void phone.refreshAllLines(); // the server rotated this account's web credentials
       onDone?.();
     } catch (err) {
       setError((err as Error).message);

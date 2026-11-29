@@ -170,6 +170,40 @@ def test_allowlist_privacy_prefix_only_with_star_code():
 # ---- I5 -------------------------------------------------------------------------------------------------------
 
 
+async def test_upstream_attach_allows_every_srv_target_address(monkeypatch):
+    from dataclasses import replace
+
+    from backend import upstream
+    from backend.asterisk.render import SrvTarget
+    from tests.test_sipsrv import conf
+
+    async def fake_resolve(host, now=None):
+        return ("198.51.100.1",)
+
+    monkeypatch.setattr(upstream, "resolve", fake_resolve)
+    c = replace(conf(1), srv=SrvTarget("203.0.113.1", 5060, "a.x", ("203.0.113.1", "203.0.113.2")))
+    (out,) = await upstream.attach([c])
+    assert set(out.upstream_nets) >= {"198.51.100.1", "203.0.113.1", "203.0.113.2"}
+
+
+async def test_setup_check_lists_acl_refusals_per_source_in_the_last_hour(admin):
+    import time
+
+    from backend.api.system import acl_rejections
+    from backend.logbuffer import buffer
+
+    line = "NOTICE[1] res_pjsip_acl.c: Request '{m}' from '\"x\" <sip:p@h>' failed for '{ip}' (callid: c1) - Not match Endpoint ACL"
+    buffer.add("asterisk", "NOTICE", line.format(m="BYE", ip="203.0.113.7:5060"))
+    buffer.add("asterisk", "NOTICE", line.format(m="BYE", ip="203.0.113.7:5061"))
+    buffer.add("asterisk", "NOTICE", line.format(m="INVITE", ip="[2001:db8::9]:5060"))
+    buffer.add("asterisk", "NOTICE", line.format(m="BYE", ip="198.51.100.4:5060"), ts=time.time() - 7200)  # too old
+    got = acl_rejections()
+    assert got["203.0.113.7"] == 2 and got["2001:db8::9"] == 1 and "198.51.100.4" not in got
+    checks = {c["id"]: c for c in (await admin.get("/api/system/checks")).json()}
+    assert checks["upstream_acl"]["level"] == "warn" and "203.0.113.7 (2x)" in checks["upstream_acl"]["detail"]
+    assert "Trusted upstream networks" in checks["upstream_acl"]["fix"]
+
+
 def test_upstream_acl_denies_everything_but_the_listed_networks():
     pj, _ = render(replace(conf(1), upstream_nets=("192.0.2.4", "203.0.113.0/24", "2001:db8::/32")))
     up = pj[pj.index("[p1-up]\ntype=endpoint") :]

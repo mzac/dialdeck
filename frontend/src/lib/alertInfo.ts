@@ -5,6 +5,7 @@
 // `X-DialDeck-Alert-Info` and `X-DialDeck-Call-Info` (only when the line's Alert-Info setting is not "off"). We read
 // those first and still understand the standard names for direct SIP setups.
 import type { Call } from "../phone/engine";
+import { uget, uset } from "./storage";
 import type { InviteHeaders } from "../phone/hooks";
 
 export type RingKind = "internal" | "external" | "normal";
@@ -171,29 +172,28 @@ export const PATTERN_MS: Record<NonNullable<AlertHints["pattern"]>, string> = {
 /** `pattern` is a comma-separated vibrate pattern in ms, the format `setRingOverride` (ringStyle.ts) expects. */
 export type RingOverride = { pattern?: string; silent?: boolean; ringtone?: string };
 export type RingMap = { internal: string; external: string }; // ringtone ids ("" = the default tone)
-const RING_KEY = "dialdeck.alertRing";
 let ringMap: RingMap = readRingMap();
 
 function readRingMap(): RingMap {
   try {
-    const v = JSON.parse(localStorage.getItem(RING_KEY) || "{}") as Partial<RingMap>;
+    const v = JSON.parse(uget("alertRing") || "{}") as Partial<RingMap>;
     return { internal: typeof v.internal === "string" ? v.internal : "", external: typeof v.external === "string" ? v.external : "" };
   } catch {
     return { internal: "", external: "" };
   }
 }
 export const getRingMap = () => ringMap;
-/** Forget the ring map in memory (sign-out); storage is wiped by clearUserData. */
+/** Forget the ring map in memory (sign-out); it stays stored for its user. */
 export const resetRingMap = () => {
   ringMap = { internal: "", external: "" };
 };
+/** Load the signed-in user's stored ring map (sign-in). */
+export const reloadRingMap = () => {
+  ringMap = readRingMap();
+};
 export function setRingMap(m: RingMap) {
   ringMap = m;
-  try {
-    localStorage.setItem(RING_KEY, JSON.stringify(m));
-  } catch {
-    /* ignore */
-  }
+  uset("alertRing", JSON.stringify(m));
 }
 
 // Hints of the calls that are ringing now, by call id (the interceptor runs before the ringtone starts).

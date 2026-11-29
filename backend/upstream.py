@@ -78,6 +78,7 @@ async def attach(confs: list[ProfileConf]) -> list[ProfileConf]:
         nets = list(await resolve(c.server_host))
         if c.srv:
             nets.append(c.srv.ip)
+            nets.extend(c.srv.pool)  # in-dialog requests may come from any target of the SRV pool
         nets.extend(extra)
         out.append(replace(c, upstream_nets=tuple(dict.fromkeys(nets))))
     return out

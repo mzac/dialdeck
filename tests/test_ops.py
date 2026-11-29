@@ -698,6 +698,73 @@ async def test_oidc_connect_flow_links_signed_in_user(app, admin, oidc):
         assert "sso_error" in r.headers["location"]
 
 
+async def _link_admin():
+    async with database.SessionLocal() as db:
+        db.add(OidcLink(issuer=ISSUER, subject="s-admin", user_id=1))
+        await db.commit()
+
+
+async def test_sso_session_counts_as_reauthentication(app, admin, oidc, monkeypatch):
+    """An admin who signs in through SSO has no password to type: a recent SSO sign-in confirms sensitive actions."""
+    from backend.api import auth as auth_api
+
+    await _link_admin()
+    oidc.update(sub="s-admin", preferred_username="whatever", nonce="n0nce")
+    new = {"username": "sso-made", "password": "x"}
+    async with client_from(app, "127.0.0.1") as c:
+        assert (await _callback(c)).headers["location"] == "/"
+        assert (await c.post("/api/users", json=new)).status_code == 201  # no password sent
+        assert (await c.post("/api/users", json={**new, "username": "two"})).status_code == 201
+        monkeypatch.setattr(auth_api, "SSO_REAUTH_SECONDS", 0)  # "issued more than 10 minutes ago"
+        r = await c.post("/api/users", json={**new, "username": "three"})
+        assert r.status_code == 401 and r.json()["detail"] == "password_required"
+    # a local password session never gets this shortcut
+    monkeypatch.undo()
+    async with client_from(app, "127.0.0.1") as c:
+        await c.post("/api/auth/login", json={"username": "admin", "password": "admin-pass-1"})
+        assert (await c.post("/api/users", json={**new, "username": "four"})).status_code == 401
+
+
+async def test_sso_reauth_round_trip(app, admin, oidc):
+    await _link_admin()
+    r = await admin.get("/api/auth/oidc/reauth", params={"next": "/users"})
+    assert r.status_code == 302 and "prompt=login" in r.headers["location"]
+    state = parse_qs(urlparse(r.headers["location"]).query)
+    saved = sso.unpack_state(admin.cookies.get("dialdeck_oidc"))
+    assert saved["r"] == "/users" and "c" not in saved
+    oidc.update(sub="s-admin", preferred_username="x", nonce=state["nonce"][0])
+    r = await admin.get("/api/auth/oidc/callback", params={"code": "c", "state": state["state"][0]})
+    assert r.status_code == 303 and r.headers["location"] == "/users"
+    admin.reauth_pw = None
+    assert (await admin.post("/api/users", json={"username": "after-sso", "password": "x"})).status_code == 201
+    # a different identity cannot re-confirm this session
+    r = await admin.get("/api/auth/oidc/reauth")
+    state = parse_qs(urlparse(r.headers["location"]).query)
+    oidc.update(sub="someone-else", nonce=state["nonce"][0])
+    r = await admin.get("/api/auth/oidc/callback", params={"code": "c", "state": state["state"][0]})
+    assert "sso_error=signin_required" in r.headers["location"]
+    async with client_from(app, "127.0.0.1") as anon:
+        assert (await anon.get("/api/auth/oidc/reauth")).status_code == 401
+
+
+def test_reauth_next_is_a_local_path():
+    assert sso.safe_next("/users") == "/users"
+    for bad in ("https://evil.example/", "//evil.example", "users", "/\\evil", "/" + "a" * 300):
+        assert sso.safe_next(bad) == "/"
+
+
+async def test_proxy_session_counts_as_reauthentication(app, proxy_cfg):
+    hdr = {"Remote-User": "boss", "Remote-Groups": "dialdeck-admins"}
+    async with client_from(app, "10.1.2.3") as c:
+        assert (await c.get("/api/auth/me", headers=hdr)).json()["role"] == "admin"
+        r = await c.post("/api/users", json={"username": "viaproxy", "password": "x"}, headers=hdr)
+        assert r.status_code == 201  # the trusted proxy vouches for the admin: no password prompt
+    async with client_from(app, "10.1.2.3") as c:  # a password session through the same proxy still has to type it
+        await c.post("/api/auth/login", json={"username": "admin", "password": "admin"})
+        r = await c.post("/api/users", json={"username": "nope", "password": "x"})
+        assert r.status_code == 401
+
+
 async def test_oidc_dangling_link_does_not_500(app, admin, oidc):
     # Foreign keys normally make a dangling link impossible; simulate a pre-FK database row.
     from sqlalchemy import insert

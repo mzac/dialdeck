@@ -433,6 +433,17 @@ def test_reaper_hangs_up_video_legs_whose_audio_stopped():
     assert seen == {}
 
 
+def test_reaper_reads_asterisks_thousands_format():
+    """Above 100000 packets Asterisk prints the count as "102K": the row must still be parsed (and K means x1000)."""
+    from backend.asterisk.manager import silent_web_legs
+
+    seen: dict = {}
+    assert silent_web_legs(STATS.format(rx1="102K", rx2=5), {1}, seen, set(), 0) == []
+    assert seen == {"p1-web-00000009": (102000, 0)}
+    assert silent_web_legs(STATS.format(rx1="102K", rx2=5), {1}, seen, set(), 60) == ["p1-web-00000009"]
+    assert silent_web_legs(STATS.format(rx1="103K", rx2=5), {1}, seen, set(), 61) == []  # still arriving
+
+
 def test_video_format_modules_are_loaded():
     modules = (Path(__file__).parent.parent / "backend/asterisk/templates/modules.conf").read_text()
     assert "load => res_format_attr_h264.so" in modules and "load => res_format_attr_vp8.so" in modules

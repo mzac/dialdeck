@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Call } from "./engine";
 import { allowedHeaders, Emitter, firstVerdict, inviteHeaders, Registry, type IncomingInterceptor, type PhoneEvents } from "./hooks";
+import { wantsCredRetry } from "./resilience";
 
 const call = { id: "1" } as Call;
 const hdr = inviteHeaders(() => []);
@@ -56,5 +57,16 @@ describe("Emitter", () => {
 describe("allowedHeaders", () => {
   it("keeps only X-DialDeck-* lines", () => {
     expect(allowedHeaders(["X-DialDeck-Intercom: 1", "From: evil", "x-dialdeck-a: b\r\nVia: c", "Alert-Info: x"])).toEqual(["X-DialDeck-Intercom: 1"]);
+  });
+});
+
+describe("wantsCredRetry", () => {
+  it("retries a first auth refusal that came before any provisional response", () => {
+    for (const code of [401, 403, 407]) expect(wantsCredRetry(code, false)).toBe(true);
+  });
+  it("does not retry other codes, a refusal after ringing, or a second time", () => {
+    expect(wantsCredRetry(486, false)).toBe(false);
+    expect(wantsCredRetry(403, true)).toBe(false);
+    expect(wantsCredRetry(403, false, true)).toBe(false);
   });
 });
