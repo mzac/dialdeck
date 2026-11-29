@@ -6,6 +6,7 @@ import hashlib
 import ipaddress
 import json
 import logging
+import os
 import re
 import secrets
 import time
@@ -108,6 +109,11 @@ def validate_startup() -> None:
             "List your reverse proxy's IPs/CIDRs explicitly (never '*'); FORWARDED_ALLOW_IPS is not consulted.",
             problem,
         )
+    if config.AUTH_PROXY_ADMIN_GROUP and not config.AUTH_PROXY_GROUPS_HEADER:
+        log.error(
+            "AUTH_PROXY_ADMIN_GROUP is set but AUTH_PROXY_GROUPS_HEADER is not: no group is ever seen, so the admin "
+            "group is IGNORED (roles are left as they are). Set AUTH_PROXY_GROUPS_HEADER too."
+        )
     if config.OIDC_ENABLED and not config.OIDC_REDIRECT_URL:
         log.warning(
             "OIDC_REDIRECT_URL is not set: the callback URL is derived from the request's Host header. "
@@ -179,7 +185,8 @@ async def proxy_user(request, db: AsyncSession) -> User | None:
     if not USERNAME_RE.match(username):
         return None
     groups_raw = request.headers.get(config.AUTH_PROXY_GROUPS_HEADER, "") if config.AUTH_PROXY_GROUPS_HEADER else ""
-    is_admin = bool(config.AUTH_PROXY_ADMIN_GROUP and config.AUTH_PROXY_ADMIN_GROUP in _groups(groups_raw))
+    group_sync = bool(config.AUTH_PROXY_ADMIN_GROUP and config.AUTH_PROXY_GROUPS_HEADER)  # no header: never demote
+    is_admin = bool(group_sync and config.AUTH_PROXY_ADMIN_GROUP in _groups(groups_raw))
     user = await db.scalar(select(User).where(User.username == username))
     if not user:
         if not config.AUTH_PROXY_AUTOCREATE:
@@ -200,7 +207,7 @@ async def proxy_user(request, db: AsyncSession) -> User | None:
                 return None
     if user.is_disabled:
         return None
-    if config.AUTH_PROXY_ADMIN_GROUP:
+    if group_sync:
         before = user.role
         await sync_admin_role(db, user, is_admin, True, "proxy")
         if user.role != before:
@@ -343,3 +350,22 @@ async def exchange_code(code: str, verifier: str, redirect_uri: str) -> dict:
     if config.OIDC_CLIENT_SECRET:
         data["client_secret"] = config.OIDC_CLIENT_SECRET
     return await asyncio.to_thread(_http, doc["token_endpoint"], data)
+
+
+def forwarded_peer_trusted(scope) -> bool:
+    """Is the direct TCP peer one of FORWARDED_ALLOW_IPS (uvicorn's setting, default 127.0.0.1)? Only then may
+    X-Forwarded-* headers (Host here) be believed."""
+    raw = os.getenv("FORWARDED_ALLOW_IPS", "127.0.0.1")
+    if raw.strip() == "*":
+        return True
+    try:
+        ip = ipaddress.ip_address(peer_host(scope) or "")
+    except ValueError:
+        return False
+    for item in raw.split(","):
+        try:
+            if item.strip() and ip in ipaddress.ip_network(item.strip(), strict=False):
+                return True
+        except ValueError:
+            continue
+    return False

@@ -12,7 +12,9 @@ DialDeck {{ include "dialdeck.image" . }} installed as "{{ include "dialdeck.ful
 {{- end }}
    Browsers only allow the microphone on https:// (or localhost): put TLS in front of it.
    The /ws-sip WebSocket must pass through your proxy (raise its read/send timeouts for long calls).
-   Sign in as {{ with .Values.env.ADMIN_USERNAME }}{{ . }}{{ else }}your admin account{{ end }} / {{ if .Values.secret.adminPassword }}the ADMIN_PASSWORD you set{{ else }}admin (you must change it at first login){{ end }}.
+   Sign in as {{ with .Values.env.ADMIN_USERNAME }}{{ . }}{{ else }}your admin account{{ end }} / {{ if .Values.secret.adminPassword }}the ADMIN_PASSWORD you set{{ else }}the one-time password generated on first start (you must change it at first login):
+     kubectl -n {{ .Release.Namespace }} logs deploy/{{ include "dialdeck.fullname" . }} | grep -A3 "FIRST RUN"
+   (or set secret.adminPassword / ADMIN_PASSWORD in your own Secret before the first start){{ end }}.
 
 2. Call audio ({{ .Values.networking.mode }})
 {{- if eq .Values.networking.mode "hostNetwork" }}

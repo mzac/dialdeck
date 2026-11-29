@@ -3,6 +3,8 @@ import { emitAuthLost } from "./lib/events";
 
 /** 401s on these are normal (wrong password, not signed in yet). */
 const AUTH_PATHS = ["/api/auth/login", "/api/auth/me", "/api/auth/hint"];
+/** 401 details that ask the signed-in admin to re-enter their password / code: not a lost session. */
+const REAUTH_DETAILS = ["password_required", "totp_required", "Wrong code"];
 
 export class ApiError extends Error {
   constructor(
@@ -26,7 +28,7 @@ async function request<T>(method: string, path: string, body?: unknown, opts?: R
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    if (res.status === 401 && !AUTH_PATHS.some((p) => path.startsWith(p))) emitAuthLost();
+    if (res.status === 401 && !AUTH_PATHS.some((p) => path.startsWith(p)) && !REAUTH_DETAILS.includes(data.detail)) emitAuthLost();
     let msg = res.statusText;
     if (typeof data.detail === "string") msg = data.detail;
     else if (Array.isArray(data.detail))

@@ -151,7 +151,7 @@ secret:
   # Escape hatch for throwaway renders with no cluster (CI lint, previews): lets a render with no
   # key and no cluster generate a random key instead of failing. Never use it with GitOps.
   allowGeneratedKey: false
-  adminPassword: ""   # first-start admin password (empty: "admin", must be changed at first login)
+  adminPassword: ""   # first-start admin password (empty: a random one is generated and printed once in the pod log)
 
 # --- Storage ---------------------------------------------------------------------------------
 persistence:

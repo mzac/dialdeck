@@ -16,15 +16,37 @@ from .schemas import PROFILE_COLORS, ProfileOut, validate_alert_info, validate_c
 
 log = logging.getLogger("dialdeck")
 
-# Browser-leg credentials live only in memory: regenerated each container start and
-# whenever a profile is saved. The browser fetches them from /api/profiles/{id}/webrtc.
-_web_passwords: dict[int, str] = {}
+# Browser-leg (pN-web) credentials live only in memory: random per process, bound to the profile's owner and creation
+# time (SQLite reuses ids of deleted rows, and a reused id must never inherit its predecessor's password), and rotated
+# on every create / save / delete. The browser fetches them from /api/profiles/{id}/webrtc; a browser whose password
+# was rotated gets a 401/403 on its next REGISTER and fetches fresh ones (phone/engine.ts).
+_web_passwords: dict[int, tuple[tuple, str]] = {}
 
 
-def web_password(profile_id: int, rotate: bool = False) -> str:
-    if rotate or profile_id not in _web_passwords:
-        _web_passwords[profile_id] = secrets.token_urlsafe(24)
-    return _web_passwords[profile_id]
+def _binding(p: SipProfile) -> tuple:
+    return (p.owner_id, p.created_at.replace(tzinfo=None).isoformat() if p.created_at else "")  # SQLite drops tz
+
+
+def web_password(p: SipProfile, rotate: bool = False) -> str:
+    held = _web_passwords.get(p.id)
+    if rotate or held is None or held[0] != _binding(p):
+        held = (_binding(p), secrets.token_urlsafe(24))
+        _web_passwords[p.id] = held
+    return held[1]
+
+
+async def rotate_web_passwords(db: AsyncSession, user_id: int) -> None:
+    """New browser-leg credentials for all of a user's lines (their credentials or sessions changed) and push them to
+    Asterisk. Browsers that are still signed in fetch fresh ones when their next REGISTER is refused."""
+    rows = (await db.scalars(select(SipProfile).where(SipProfile.owner_id == user_id))).all()
+    for p in rows:
+        web_password(p, rotate=True)
+    if rows:
+        await sync_asterisk(db)
+
+
+def forget_web_password(profile_id: int) -> None:
+    _web_passwords.pop(profile_id, None)
 
 
 def _decryptable(p: SipProfile) -> bool:
@@ -97,7 +119,7 @@ def to_conf(p: SipProfile) -> ProfileConf | None:
         display_name=p.display_name,
         codecs=[c for c in p.codecs.split(",") if c],
         expiry=p.expiry,
-        web_password=web_password(p.id),
+        web_password=web_password(p),
     )
 
 

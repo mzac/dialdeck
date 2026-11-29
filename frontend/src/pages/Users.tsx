@@ -3,6 +3,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { api, type User } from "../api";
 import { useApp } from "../store";
 import PolicyEditor from "../components/PolicyEditor";
+import { useReauth } from "../components/Reauth";
 import { InviteLinks, SignInAnotherDevice } from "./Provision";
 import { ProfileForm, type ProfileEx } from "./Profiles";
 
@@ -35,6 +36,7 @@ function ResetPanel({ u, onDone, onCancel }: { u: UserRow; onDone: () => void; o
   const [force, setForce] = useState(true);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
+  const { ask, node } = useReauth();
   async function copy() {
     try {
       await navigator.clipboard.writeText(pw);
@@ -43,16 +45,15 @@ function ResetPanel({ u, onDone, onCancel }: { u: UserRow; onDone: () => void; o
       setError("Couldn't copy automatically. Select the password and copy it.");
     }
   }
-  async function apply() {
-    try {
-      await api.patch(`/api/users/${u.id}`, { password: pw, must_change_password: force });
+  function apply() {
+    ask(`Set a new password for ${u.username}`, async (c) => {
+      await api.patch(`/api/users/${u.id}`, { password: pw, must_change_password: force, ...c });
       onDone();
-    } catch (e) {
-      setError((e as Error).message);
-    }
+    });
   }
   return (
     <div className="mt-3 space-y-3 rounded-lg bg-surface-2 p-3">
+      {node}
       <p className="text-sm font-medium">New password for {u.username}</p>
       <div className="flex gap-2">
         <input className="input flex-1 font-mono" value={pw} onChange={(e) => { setPw(e.target.value); setCopied(false); }} autoCapitalize="none" spellCheck={false} />
@@ -108,6 +109,7 @@ export default function Users() {
   const [error, setError] = useState("");
   const [managing, setManaging] = useState<User | null>(null);
   const [panel, setPanel] = useState<{ id: number; kind: "reset" | "delete" | "totp" | "policy" | "qr" } | null>(null);
+  const { ask, node: reauthNode } = useReauth();
 
   const load = () => api.get<UserRow[]>("/api/users").then(setUsers).catch((e) => setError(e.message));
   useEffect(() => {
@@ -128,6 +130,7 @@ export default function Users() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-3 p-4">
+      {reauthNode}
       <div className="flex items-center gap-2">
         <button onClick={() => setPage("settings")} className="-ml-2 p-2 text-muted" aria-label="Back">
           <ChevronLeft />
@@ -189,7 +192,12 @@ export default function Users() {
               <>
                 <button
                   className="btn-ghost min-h-9 px-3 text-sm"
-                  onClick={() => act(() => api.patch(`/api/users/${u.id}`, { role: u.role === "admin" ? "user" : "admin" }))}
+                  onClick={() =>
+                    ask(`Make ${u.username} ${u.role === "admin" ? "a user" : "an admin"}`, async (c) => {
+                      await api.patch(`/api/users/${u.id}`, { role: u.role === "admin" ? "user" : "admin", ...c });
+                      await load();
+                    })
+                  }
                 >
                   Make {u.role === "admin" ? "user" : "admin"}
                 </button>
@@ -242,7 +250,10 @@ export default function Users() {
                     className="btn-ghost min-h-9 px-3 text-sm text-danger"
                     onClick={() => {
                       setPanel(null);
-                      void act(() => api.post(`/api/users/${u.id}/totp/reset`));
+                      ask(`Reset two-step sign-in for ${u.username}`, async (c) => {
+                        await api.post(`/api/users/${u.id}/totp/reset`, c);
+                        await load();
+                      });
                     }}
                   >
                     Reset 2FA for {u.username}
@@ -277,19 +288,20 @@ function AddUser({ onDone }: { onDone: () => void }) {
   const [role, setRole] = useState<"user" | "admin">("user");
   const [mustChange, setMustChange] = useState(false);
   const [error, setError] = useState("");
+  const { ask, node } = useReauth();
 
-  async function submit(e: FormEvent) {
+  function submit(e: FormEvent) {
     e.preventDefault();
-    try {
-      await api.post("/api/users", { username, password, role, must_change_password: mustChange });
+    setError("");
+    ask(`Create ${role === "admin" ? "admin" : "user"} ${username}`, async (c) => {
+      await api.post("/api/users", { username, password, role, must_change_password: mustChange, ...c });
       onDone();
-    } catch (err) {
-      setError((err as Error).message);
-    }
+    });
   }
 
   return (
     <form onSubmit={submit} className="card space-y-3 p-4">
+      {node}
       <input className="input" placeholder="Username" autoCapitalize="none" value={username} onChange={(e) => setUsername(e.target.value)} required />
       <input
         className="input"

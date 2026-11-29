@@ -5,6 +5,7 @@ os.environ.setdefault("DATA_DIR", tempfile.mkdtemp(prefix="dialdeck-test-"))
 os.environ["ASTERISK_ENABLED"] = "false"
 os.environ["PUSH_ALLOWED_HOSTS"] = "fcm.googleapis.com, push.example, push.example.com"  # fake endpoints in tests
 os.environ["SECRET_KEY"] = "test-secret-key-not-for-production"
+os.environ["ADMIN_PASSWORD"] = "admin"  # the fixtures sign in as admin/admin; first-run generation is tested explicitly
 
 import pytest  # noqa: E402
 from httpx import ASGITransport, AsyncClient  # noqa: E402
@@ -28,11 +29,32 @@ async def app(tmp_path):
     await database.engine.dispose()
 
 
+_REAUTH_ROUTES = ("/api/users", "/api/provision/qr", "/api/provision/invite", "/totp/reset")
+
+
+class _Client(AsyncClient):
+    """Admin test clients answer the re-authentication prompt of the user-admin routes automatically (set
+    `reauth_pw = None` to see the bare 401 password_required instead)."""
+
+    reauth_pw: str | None = None
+
+    async def request(self, method, url, **kw):
+        hdrs = {k.lower() for k in (kw.get("headers") or {})}
+        if (kw.get("files") or kw.get("content")) and "content-type" not in hdrs:
+            # a browser upload says where it came from; curl-style cookie + non-JSON body is refused (CSRF)
+            kw["headers"] = {"Sec-Fetch-Site": "same-origin", **(kw.get("headers") or {})}
+        body = kw.get("json")
+        if self.reauth_pw and method in ("POST", "PATCH") and any(r in str(url) for r in _REAUTH_ROUTES):
+            if "/profiles" not in str(url) and body is None or isinstance(body, dict):
+                kw["json"] = {"admin_password": self.reauth_pw, **(body or {})}
+        return await super().request(method, url, **kw)
+
+
 async def _client(app) -> AsyncClient:
     from backend import config
 
     # BASE_PATH=/dd pytest: the whole suite runs through the sub-path mount (CI variant)
-    return AsyncClient(
+    return _Client(
         transport=ASGITransport(app=app), base_url="http://test" + ("" if config.BASE_PATH == "/" else config.BASE_PATH)
     )
 
@@ -45,6 +67,7 @@ async def admin(app):
     assert r.status_code == 200
     r = await c.post("/api/auth/change-password", json={"current_password": "admin", "new_password": "admin-pass-1"})
     assert r.status_code == 200
+    c.reauth_pw = "admin-pass-1"
     yield c
     await c.aclose()
 

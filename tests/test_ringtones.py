@@ -25,7 +25,12 @@ def routes(app):
 
 
 def up(c, body, ctype="audio/mpeg", label="My tone"):
-    return c.post("/api/ringtones", params={"label": label}, content=body, headers={"Content-Type": ctype})
+    return c.post(
+        "/api/ringtones",
+        params={"label": label},
+        content=body,
+        headers={"Content-Type": ctype, "Sec-Fetch-Site": "same-origin"},
+    )
 
 
 async def test_upload_list_serve_delete(admin):

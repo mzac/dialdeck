@@ -55,7 +55,7 @@
       "properties": {
         "create": { "type": "boolean" },
         "existingSecret": { "type": "string" },
-        "secretKey": { "type": "string" },
+        "secretKey": { "type": "string", "pattern": "^$|^.{32,}$" },
         "allowGeneratedKey": { "type": "boolean" },
         "adminPassword": { "type": "string" }
       }

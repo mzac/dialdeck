@@ -30,6 +30,41 @@ the server drops a push subscription together with the session it was bound to.
 only, but it is an attack surface: script running in the page (a future XSS) could place calls or answer through it. The
 CSP (scripts only from DialDeck itself) is what keeps that script out; do not loosen `script-src`.
 
+## Sign-in, sessions and the phone socket
+
+- **First run:** with no `ADMIN_PASSWORD`, a random one-time admin password is generated and printed once, in a
+  banner, to the container log (`docker logs dialdeck | grep -A3 "FIRST RUN"`). It must be changed at first sign-in.
+  Nothing else stores it, and the login page only says that the password is in the log. (`docker-compose.demo.yml`
+  sets `ADMIN_PASSWORD=admin`: demo only.)
+- **`SECRET_KEY`** from the environment must be 32+ characters and not a documented example, or the app refuses to
+  start. A generated `/data/secret.key` is created with mode 0600. Session cookies without a device-session id (from
+  before device sessions) are no longer accepted: everybody signs in once after upgrading.
+- **Re-authentication.** Actions that mint or take over access need the acting admin's own password (and a fresh
+  two-step code when enabled): creating a user, changing a role, resetting someone else's password or two-step
+  sign-in, invite links, and sign-in QR codes for other users (`admin_password` / `admin_totp` in the request body;
+  401 `password_required` / `totp_required` otherwise). An admin changes their own password only through
+  *Change password* (which asks for the current one, throttled like every other re-authentication: 10 wrong tries per
+  5 minutes, then 429). Disabling a user needs none (it only removes access).
+- **One-time links die with the credential.** Unused sign-in QR codes are revoked on password change, "sign out other
+  devices", enabling/disabling two-step and admin resets (invites too on an admin reset).
+- **Login throttling** is per IP+username (10 / 5 min) and per username (30 / 5 min). A browser that already holds a
+  genuine session cookie for that user is exempt from the per-username lock, so strangers can't lock a person out of
+  their own device. Unknown usernames cost the same bcrypt time as wrong passwords. TOTP codes are single-use, enforced
+  with a conditional `UPDATE` (no replay race).
+- **CSRF.** On `/api` unsafe methods (POST/PUT/PATCH/DELETE) need `Sec-Fetch-Site: same-origin|none`, or a matching
+  `Origin` (the `Host`, `X-Forwarded-Host` from a `FORWARDED_ALLOW_IPS` peer only, or the `PUBLIC_URL` host). A request
+  with neither header (curl, scripts) is allowed unless it carries the session cookie with a non-JSON body, i.e. what a
+  cross-site HTML form can send. `curl -b cookies -H 'Content-Type: application/json' -d '{}' ...` works.
+- **Phone socket (`/ws-sip`).** Browser-leg passwords (`pN-web`) are random per process, bound to the profile's owner
+  and creation time, and rotated on every profile create/save/delete, so a reused profile id never inherits them. A
+  browser whose password was rotated gets 401/403 on its next REGISTER and fetches fresh ones. The proxy refuses any SIP
+  frame naming a `pN-web/up/out/in` endpoint of a profile the socket's user doesn't own. The socket re-checks its login
+  session every 10 s and closes with 4401 when it is revoked, logged out, disabled or its password changed; sign-out and
+  "sign out other devices" close the sockets immediately. Both `/ws-sip` and the log stream authenticate with the session
+  cookie; with reverse-proxy header auth `/api/auth/me` issues that cookie, so open the app once through the proxy.
+- `AUTH_PROXY_ADMIN_GROUP` without `AUTH_PROXY_GROUPS_HEADER` is logged as an error and ignored (it never demotes).
+- `/ready` reports only `ok`/`error` per check; details go to the log.
+
 ## Health checks
 
 | Endpoint | Use | Checks |
