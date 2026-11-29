@@ -28,7 +28,7 @@ older, still-running CI run; runs on `main` always finish.
 
 ```mermaid
 flowchart LR
-  subgraph CI["ci.yml: every PR and every push to main (jobs run in parallel)"]
+  subgraph CI["ci.yml: every PR and every push to main or release/* (jobs run in parallel)"]
     backend["backend x3 shards<br/>black, pytest"]
     bpath["backend-basepath<br/>pytest BASE_PATH=/dd"]
     frontend["frontend<br/>lint, vitest, i18n:check, build"]
