@@ -204,6 +204,20 @@ shows details.
   are not supported (DialDeck has no TLS SIP transport). SRV targets that resolve to loopback, link-local or
   multicast addresses are ignored. This lookup goes to the system's own resolver, like Asterisk's, and is not an
   outbound HTTP request, so it is not subject to `OUTBOUND_ALLOWED_HOSTS`.
+- **Calls from my provider don't arrive (registration is green, the phone never rings):** each account only accepts
+  incoming calls from the address(es) its server name resolves to (A/AAAA records, or the SRV target), plus the admin
+  setting **Settings > Network & NAT > Trusted upstream networks** (`UPSTREAM_TRUSTED_NETS`, CIDRs or addresses
+  separated by commas). Many providers and PBX clusters send calls from addresses other than the one the name
+  resolves to, and Docker's userland proxy can show the bridge gateway as the source: add those networks there, e.g.
+  `203.0.113.0/24, 198.51.100.7`. The calls are rejected before they reach the dialplan (set `LOG_LEVEL=DEBUG` and look
+  for *Not match Endpoint ACL*). A change is picked up within 30 seconds. `0.0.0.0/0` switches the source check off.
+- **Caller names:** incoming caller names keep printable ASCII and UTF-8 text (accents, other scripts) but lose
+  control characters (bytes 0x00-0x1F and 0x7F), and numbers are reduced to `0-9 A-Z a-z + * # . _ -`, before
+  anything else sees them (a caller can otherwise smuggle line breaks into the phone server's events).
+- **Call forwarding by the PBX (SIP 3xx / Diversion):** DialDeck never follows a redirect (`Dial(...,i)`), so a PBX
+  that answers with *302 Moved* ends the call instead of forwarding it; forward on the PBX side (it then sends a new
+  call). DialDeck also no longer sends a `Diversion` header upstream (`send_diversion=no`).
+- The browser leg (`pN-web`) only accepts SIP from the local app (127.0.0.1), never from the network.
 
 ## Kubernetes
 

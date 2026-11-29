@@ -31,13 +31,50 @@ _REPLACES_RE = re.compile(r"replaces\s*=\s*([^&>\s]+)", re.I)
 _TAG_RE = re.compile(r";\s*tag\s*=\s*([^;>\s,]+)", re.I)
 
 
+_HEAD_END = re.compile(r"\r?\n\r?\n")
+_BLANKISH = re.compile(r"(?:^|\n)[ \t]+\r?(?:\n|$)")  # a line of only whitespace
+_BARE_CR = re.compile(r"\r(?!\n)")
+# Headers that may legitimately contain the word "replaces" (option tags); anywhere else it is refused.
+_REPLACES_OK = ("replaces", "refer-to", "r", "k", "supported", "require", "allow", "proxy-require", "unsupported")
+
+
+def split_message(raw: str) -> tuple[str, str]:
+    """(header block, rest). The header block ends at the first empty line, exactly as pjsip finds it (CRLF or bare LF):
+    a whitespace-only line does NOT end it, which is why the proxy must not treat it as the end either."""
+    raw = raw.lstrip("\r\n")
+    m = _HEAD_END.search(raw)
+    return (raw[: m.start()], raw[m.end() :]) if m else (raw, "")
+
+
+def malformed(raw: str) -> bool:
+    """A header block no honest SIP stack sends: a whitespace-only line or a bare CR before the real end of headers
+    (parsers disagree on where the headers stop, so the proxy and Asterisk could see different headers)."""
+    head, _ = split_message(raw)
+    return bool(_BLANKISH.search(head) or _BARE_CR.search(head))
+
+
+def stray_replaces(raw: str) -> bool:
+    """Backstop: the word "replaces" (also percent-encoded, one or two layers) outside the headers that may carry it (a body, e.g. SDP, is not a header)."""
+    for layer in (raw, unquote(raw), unquote(unquote(raw))):
+        if "replaces" not in layer.lower():
+            continue
+        h, _b = split_message(layer)
+        name = ""
+        for ln in re.split(r"\r?\n", h)[1:]:
+            if ln[:1] not in (" ", "\t"):  # a folded line belongs to the header before it
+                name = ln.partition(":")[0].strip().lower()
+            if "replaces" in ln.lower() and name not in _REPLACES_OK:
+                return True
+    return False
+
+
 def parse_sip(raw: str) -> tuple[str, dict[str, list[str]]] | None:
     """(start line, headers) of a SIP message, or None when it is not one (e.g. a keep-alive).
 
     Header names are lower-cased with compact forms expanded; folded lines are joined; the body is ignored.
     """
-    head = re.split(r"\r?\n[ \t]*\r?\n|\r[ \t]*\r", raw, maxsplit=1)[0]
-    lines = re.split(r"\r\n|\n|\r", head.lstrip("\r\n"))
+    head, _ = split_message(raw)
+    lines = re.split(r"\r?\n", head)
     if not lines or not lines[0].strip():
         return None
     start = lines[0].strip()
@@ -92,7 +129,7 @@ def single_message(raw: str) -> bool:
     """True when the frame holds exactly one SIP message: after the headers there must be Content-Length bytes (a
     missing header counts as 0, as it does for Asterisk's stream transports), nothing more. Otherwise a second
     message could ride along unchecked."""
-    parts = re.split(r"\r?\n[ \t]*\r?\n|\r[ \t]*\r", raw.lstrip("\r\n"), maxsplit=1)
+    parts = split_message(raw)
     msg = parse_sip(raw)
     if msg is None:
         return True
@@ -100,7 +137,7 @@ def single_message(raw: str) -> bool:
     if lengths is None or len(set(lengths)) > 1:
         return False
     want = lengths[0] if lengths else 0
-    body = (parts[1] if len(parts) > 1 else "").encode("utf-8", "replace")
+    body = parts[1].encode("utf-8", "replace")
     if len(body) == want:
         return True
     return len(body) > want and not body[want:].strip(b"\r\n")  # tolerate trailing CRLF keep-alive
@@ -186,6 +223,9 @@ class ReplacesGuard:
             blob = raw.lower() + unquote(raw).lower()
             return ("replaces" not in blob, None, "")
         start, headers = msg
+        if malformed(raw) or stray_replaces(raw):
+            self.reject = 400
+            return False, headers, start
         if not single_message(raw):
             self.reject = 400  # pipelined or truncated: only the first message would have been checked
             return False, headers, start

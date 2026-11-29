@@ -36,8 +36,8 @@ def test_allowlist_requires_match_and_emergency_bypasses_rules_and_policy():
     assert '"^(911|112|999|000)$" ${NUMBER}' in a
     # emergency flag jumps straight to the Dial, over the dial rules
     assert a.index('"${DD_EMERG}"="1"]?go') < a.index("(drplus)") < a.index("(go),Dial(")
-    # the allow-list is not re-checked after rules (the admin's own rewrite of an allowed number is fine)
-    assert "${DIALNUM})}]?deny" not in a
+    # the final number is checked too (a rewrite by user settings must still be an allowed number)
+    assert "${DIALNUM})}]?fok:deny" in a and a.index("?fok:deny") < a.index("(go),Dial(")
 
 
 def test_emergency_skips_dial_rules_even_in_open_mode():

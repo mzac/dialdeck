@@ -28,6 +28,55 @@ def _host(v: str) -> str:
     return v
 
 
+def _literal_ip(v: str):
+    """The IP address `v` spells in any form the system resolver accepts (decimal, hex, short), or None."""
+    try:
+        return ipaddress.ip_address(v)
+    except ValueError:
+        pass
+    if re.fullmatch(r"[0-9a-fA-FxX.]+", v):
+        try:
+            import socket
+
+            return ipaddress.ip_address(socket.inet_ntoa(socket.inet_aton(v)))
+        except (OSError, ValueError):
+            pass
+    return None
+
+
+def refused_server_address(ip) -> bool:
+    """Loopback, link-local and unspecified addresses are never a SIP server (private LAN ranges are fine)."""
+    if getattr(ip, "ipv4_mapped", None):
+        ip = ip.ipv4_mapped
+    return ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast
+
+
+def _server_host(v: str) -> str:
+    v = _host(v)
+    ip = _literal_ip(v)
+    if (ip is not None and refused_server_address(ip)) or v.lower() == "localhost" or v.lower().endswith(".localhost"):
+        raise ValueError("loopback, link-local and unspecified addresses cannot be used as the server")
+    return v
+
+
+def validate_cidr_list(v: str) -> str:
+    """UPSTREAM_TRUSTED_NETS: comma/space separated IPv4/IPv6 addresses or CIDRs, normalised, at most 64."""
+    items = [i for i in re.split(r"[,\s]+", v.strip()) if i]
+    if len(items) > 64:
+        raise ValueError("at most 64 networks")
+    out: list[str] = []
+    for i in items:
+        try:
+            net = ipaddress.ip_network(i, strict=False)
+        except ValueError:
+            raise ValueError(f"not an address or CIDR network: {i[:40]}") from None
+        if net.prefixlen > 0 and (net.network_address.is_loopback or net.network_address.is_link_local):
+            raise ValueError("loopback and link-local networks are not allowed")
+        if str(net) not in out:
+            out.append(str(net))
+    return ", ".join(out)
+
+
 def _secret(v: str) -> str:
     if any(ord(c) < 32 or ord(c) == 127 for c in v):
         raise ValueError("control characters are not allowed")
@@ -105,7 +154,7 @@ class ProfileBase(BaseModel):
     @field_validator("server_host")
     @classmethod
     def _sh(cls, v: str) -> str:
-        return _host(v)
+        return _server_host(v)
 
     @field_validator("domain")
     @classmethod

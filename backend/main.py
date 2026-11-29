@@ -64,6 +64,7 @@ from .asterisk.manager import asterisk
 from . import sipsrv
 from .auth import hash_password
 from .models import User
+from . import profiles as profiles_mod
 from .profiles import active_confs, sipsrv_refresh_loop
 
 if "OUTBOUND_ALLOWED_HOSTS" not in app_settings.SPECS:  # once per process (tests import main repeatedly)
@@ -138,6 +139,7 @@ async def lifespan(app: FastAPI):
         async with database.SessionLocal() as db:
             confs = await active_confs(db)
             sipsrv.applied = {c.id: c.srv for c in confs}
+            profiles_mod.applied_nets.update({c.id: c.upstream_nets for c in confs})
             await asterisk.start(confs)
     sync_task = asyncio.create_task(carddav.sync_loop())
     reminder_task = asyncio.create_task(reminders.reminder_loop())

@@ -37,7 +37,7 @@ def test_alert_info_is_filtered_truncated_and_local_to_the_profile(mode):
     assert r"Set(DD_AI=${FILTER(-A-Za-z0-9<>:\;=._/@,${PJSIP_HEADER(read,Alert-Info)})})" in inb
     assert r"Set(DD_CI=${FILTER(-A-Za-z0-9<>:\;=._/@,${PJSIP_HEADER(read,Call-Info)})})" in inb
     assert "Set(DD_AI=${DD_AI:0:128})" in inb and "Set(DD_CI=${DD_CI:0:128})" in inb
-    assert "Dial(${TARGETS},45,b(p1-in^ddpre^1))" in inb
+    assert "Dial(${TARGETS},45,ib(p1-in^ddpre^1))" in inb
     assert "X-DialDeck-Alert-Info" in inb
     # profile 2 (off) never sees any of it
     other = ctx["p2-in"] + ctx["p2-out"]
@@ -95,7 +95,7 @@ def test_privacy_header_mode():
     files = render_profiles([replace(conf(1), cid_privacy="header"), conf(2)])
     ctx = contexts(files["extensions_profiles.conf"])
     out = ctx["p1-out"]
-    assert 'GotoIf($["${PJSIP_HEADER(read,X-DialDeck-Privacy)}"!="1"]?pvend)' in out
+    assert 'GotoIf($["${PVH}"!="1"]?pvend)' in out
     assert "Set(CALLERID(pres)=prohib)" in out
     assert out.index("CALLERID(pres)") < out.index("n(go),Dial(")
     assert "Privacy" not in ctx["p2-out"]
