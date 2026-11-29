@@ -65,7 +65,7 @@ def test_caller_id_sanitised_before_anything_else_in_inbound():
     lines = ctx["p1-in"].split("\n")
     first = next(i for i, ln in enumerate(lines) if ln.startswith("exten => _"))
     assert lines[first].endswith("Set(CALLERID(num)=${FILTER(0-9A-Za-z+*#._-,${CALLERID(num)})})")
-    assert "Set(CALLERID(name)=${FILTER( -~,${CALLERID(name)})})" in lines[first + 1]
+    assert r"Set(CALLERID(name)=${FILTER(\x20-\x7e\x80-\xff,${CALLERID(name)})})" in lines[first + 1]
     assert ctx["p1-in"].index("CALLERID(num)=${FILTER") < ctx["p1-in"].index("UserEvent(DialDeckCallStart")
 
 

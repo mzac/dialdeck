@@ -285,9 +285,9 @@ HEADER_MAX = 128
 # The caller's number and name come straight from the From header of a request that anyone with the line token can
 # send (pjsip percent-decodes the user part, so a CR/LF could be smuggled in). Asterisk writes them unescaped into AMI
 # event headers, so they are cut down before anything else in `pN-in` runs: number to a dial-string alphabet, name to
-# printable ASCII (space..tilde; no control characters).
+# printable ASCII plus the bytes 0x80-0xFF (UTF-8 text such as accents or other scripts), i.e. no control characters.
 CID_NUM_FILTER = "0-9A-Za-z+*#._-"
-CID_NAME_FILTER = " -~"
+CID_NAME_FILTER = r"\x20-\x7e\x80-\xff"
 
 
 def esc(value: str) -> str:
