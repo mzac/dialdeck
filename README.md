@@ -42,6 +42,28 @@
   </tr>
 </table>
 
+<details>
+<summary>More screenshots</summary>
+
+<table align="center">
+  <tr>
+    <td><img src="docs/images/12-recents.png" alt="Recents with a missed call" width="200"></td>
+    <td><img src="docs/images/13-call-detail.png" alt="Call detail with note, tags and rating" width="200"></td>
+    <td><img src="docs/images/14-contacts.png" alt="Contacts" width="200"></td>
+    <td><img src="docs/images/17-settings.png" alt="Settings" width="200"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/20-intercom-settings.png" alt="Intercom and auto-answer settings" width="200"></td>
+    <td><img src="docs/images/23-page-buttons.png" alt="Page buttons (hold to talk)" width="200"></td>
+    <td><img src="docs/images/16-status.png" alt="Connection status" width="200"></td>
+    <td><img src="docs/images/06-dialer-light.png" alt="Dial pad in the light theme" width="200"></td>
+  </tr>
+</table>
+
+<p align="center"><img src="docs/images/18-desktop.png" alt="DialDeck on a desktop browser: dial pad, favorites and recent calls" width="720"></p>
+
+</details>
+
 > **Status: proof of concept.** Calls work end to end (see [What's tested](#whats-tested)), but expect rough edges.
 
 ## Why

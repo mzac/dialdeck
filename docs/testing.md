@@ -366,6 +366,20 @@ Notes:
 - **Debugging:** `LOG_LEVEL=DEBUG docker compose -f docker-compose.demo.yml up -d` shows Asterisk call steps;
   `docker exec dialdeck-demo-dialdeck-1 ast -rx "pjsip show registrations"`. Screenshots and per-page browser
   console logs are in `tools/out/`.
+- **README and docs screenshots:** `tools/screenshots.py` regenerates `docs/images/*.png` (390x844 phone, dark; a few light;
+  one desktop). It signs in to a **fresh throwaway stack** as `admin / admin`, creates made-up users (alice 1001, bob 1002,
+  carol), contacts, favorites, speed dials and feature buttons, places real calls through the demo PBX, and captures.
+  Never point it at a stack with real data. Use a separate compose project and port so a running demo is untouched:
+  ```bash
+  docker compose -p dialdeck-shots -f docker-compose.demo.yml -f tools/docker-compose.e2e.yml up -d --build --wait
+  docker build -q -t dialdeck-e2e -f tools/Dockerfile.e2e tools
+  docker run --rm --network host --ipc=host -e BASE_URL=http://localhost:18080 \
+    -v "$PWD/tools":/tools -v "$PWD/docs/images":/out -w /tools dialdeck-e2e python screenshots.py /out
+  docker compose -p dialdeck-shots down -v
+  ```
+  `SCALE=2` (default) sets the device scale factor and `ONLY=06-dialer,11-incoming` captures just those files. Each PNG
+  should stay under about 250 KB (run `pngquant` or `oxipng` over them if a change makes them larger). Look at every image
+  before committing: no real names, numbers or addresses.
 
 ## 7. Adding a test
 
