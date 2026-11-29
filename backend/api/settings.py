@@ -3,7 +3,7 @@
 import logging
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -52,7 +52,9 @@ async def get_settings(_: User = Depends(require_admin)):
 
 
 @router.put("")
-async def put_settings(body: SettingsIn, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
+async def put_settings(
+    body: SettingsIn, request: Request, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_db)
+):
     if settings.locked_all():
         raise HTTPException(409, "Settings are locked by DIALDECK_SETTINGS_LOCKED")
     locked = [k for k in body.values if k in settings.SPECS and settings.env_value(k) is not None]
@@ -64,7 +66,7 @@ async def put_settings(body: SettingsIn, admin: User = Depends(require_admin), d
     if unknown:
         return JSONResponse({"detail": "Invalid settings", "errors": unknown}, status_code=400)
     if any(settings.SPECS[k].sensitive for k in body.values):
-        await _reauth(admin, db, body.password, body.totp)
+        await _reauth(admin, db, body.password, body.totp, request)
     try:
         result = await settings.put(db, body.values, admin.id)
     except settings.SettingsError as exc:

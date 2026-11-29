@@ -1,6 +1,8 @@
 """Admin "setup checks": common misconfigurations, explained with a fix."""
 
 import os
+import re
+import time
 
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy import select
@@ -9,11 +11,27 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import config, push, sso
 from ..asterisk.manager import asterisk
 from ..database import get_db
+from ..logbuffer import buffer
 from ..deps import require_admin
 from ..models import SipProfile, User
 from ..profiles import _decryptable
 
 router = APIRouter(prefix="/api/system", tags=["system"])
+
+
+_ACL_REJECT = re.compile(r"failed for '\[?([0-9a-fA-F:.]+?)\]?(?::\d+)?'.*Not match Endpoint ACL")
+
+
+def acl_rejections(now: float | None = None, window: int = 3600) -> dict[str, int]:
+    """Source address -> how many requests an upstream endpoint's ACL refused in the last hour (from Asterisk's own log
+    lines: "Request 'BYE' from '...' failed for '203.0.113.7:5060' (callid: ...) - Not match Endpoint ACL")."""
+    floor = (time.time() if now is None else now) - window
+    out: dict[str, int] = {}
+    for ln in buffer.query("asterisk", q="Not match Endpoint ACL", limit=5000):
+        m = _ACL_REJECT.search(ln.text) if ln.ts >= floor else None
+        if m:
+            out[m[1]] = out.get(m[1], 0) + 1
+    return dict(sorted(out.items(), key=lambda kv: -kv[1]))
 
 
 def _check(id: str, level: str, title: str, detail: str, fix: str = "") -> dict:
@@ -89,6 +107,21 @@ async def checks(request: Request, _: User = Depends(require_admin), db: AsyncSe
                 "Set STUN_URL (and TURN_URL/TURN_USERNAME/TURN_PASSWORD) if remote browsers have one-way or no audio.",
             )
         )  # fmt: skip
+
+    # Requests the upstream ACL refused (a provider's BYE/re-INVITE from an address we do not know)
+    refused = acl_rejections()
+    if refused:
+        top = ", ".join(f"{ip} ({n}x)" for ip, n in list(refused.items())[:5])
+        out.append(
+            _check(
+                "upstream_acl",
+                "warn",
+                "Requests from your SIP provider were refused by the upstream ACL",
+                f"In the last hour: {top}. A refused BYE or re-INVITE can leave calls hanging or one-way.",
+                "If these addresses belong to your provider, add their network under Settings > Network & NAT > "
+                "Trusted upstream networks (UPSTREAM_TRUSTED_NETS).",
+            )
+        )
 
     # Cookies / HTTPS
     https = request.url.scheme == "https"

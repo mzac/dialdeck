@@ -94,13 +94,13 @@ class QrIn(BaseModel):
 
 
 @router.post("/qr", status_code=201)
-async def create_qr(body: QrIn, me: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+async def create_qr(body: QrIn, request: Request, me: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     """Your own account, or (admin) any user's."""
     target = me
     if body.user_id is not None and body.user_id != me.id:
         if me.role != "admin":
             raise HTTPException(404, "User not found")
-        await reauth(me, db, body.admin_password, body.admin_totp)
+        await reauth(me, db, body.admin_password, body.admin_totp, request)
         target = await db.get(User, body.user_id)
     if not target or target.is_disabled:
         raise HTTPException(404, "User not found")
@@ -126,8 +126,10 @@ class InviteIn(BaseModel):
 
 
 @router.post("/invite", status_code=201)
-async def create_invite(body: InviteIn, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
-    await reauth(admin, db, body.admin_password, body.admin_totp)
+async def create_invite(
+    body: InviteIn, request: Request, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_db)
+):
+    await reauth(admin, db, body.admin_password, body.admin_totp, request)
     if (body.user_id is None) == (body.username is None):
         raise HTTPException(400, "Give either user_id or username")
     if body.user_id is not None:

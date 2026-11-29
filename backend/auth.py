@@ -52,12 +52,12 @@ def cookie_secure(request) -> bool:
 
 
 def set_session_cookie(
-    resp, request, user, hours: int | None = None, via: str | None = None, sid: str | None = None
+    resp, request, user, hours: int | None = None, via: str | None = None, sid: str | None = None, sso: bool = False
 ) -> None:
     hours = hours or config.SESSION_HOURS
     resp.set_cookie(
         COOKIE_NAME,
-        make_token(user.id, user.token_version, hours, via, sid),
+        make_token(user.id, user.token_version, hours, via, sid, sso),
         max_age=hours * 3600,
         httponly=True,
         secure=cookie_secure(request),
@@ -69,7 +69,12 @@ def set_session_cookie(
 
 
 def make_token(
-    user_id: int, token_version: int, hours: int | None = None, via: str | None = None, sid: str | None = None
+    user_id: int,
+    token_version: int,
+    hours: int | None = None,
+    via: str | None = None,
+    sid: str | None = None,
+    sso: bool = False,
 ) -> str:
     """`via="proxy"` marks a session minted from the trusted proxy header (see deps.current_user_any).
     `sid` ties the token to a row in user_sessions (revocable per device); old tokens have none and stay valid."""
@@ -79,20 +84,34 @@ def make_token(
         claims["via"] = via
     if sid:
         claims["sid"] = sid
+    if sso:  # when the identity provider last vouched for this person (see api/auth.reauth)
+        claims["sso"] = int(time.time())
     return jwt.encode(claims, derive("jwt"), algorithm="HS256")
 
 
-def token_via(token: str | None) -> str | None:
+def token_sso_at(token: str | None) -> int | None:
+    """Unix time of the OIDC sign-in this session came from (or was last re-confirmed by), if any."""
     try:
-        return jwt.decode(token or "", derive("jwt"), algorithms=["HS256"]).get("via")
+        at = jwt.decode(token or "", derive("jwt"), algorithms=["HS256"]).get("sso")
+    except jwt.PyJWTError:
+        return None
+    return at if isinstance(at, int) else None
+
+
+def token_via(token: str | None, verify_exp: bool = True) -> str | None:
+    try:
+        return jwt.decode(token or "", derive("jwt"), algorithms=["HS256"], options={"verify_exp": verify_exp}).get(
+            "via"
+        )
     except jwt.PyJWTError:
         return None
 
 
-def read_token(token: str) -> tuple[int, int] | None:
-    """(user id, token_version). The sid, if any, is read with token_sid()."""
+def read_token(token: str, verify_exp: bool = True) -> tuple[int, int] | None:
+    """(user id, token_version). The sid, if any, is read with token_sid(). `verify_exp=False` is for a live phone
+    socket, which only has to notice revocation (the expiry was checked when it opened)."""
     try:
-        data = jwt.decode(token, derive("jwt"), algorithms=["HS256"])
+        data = jwt.decode(token, derive("jwt"), algorithms=["HS256"], options={"verify_exp": verify_exp})
         return int(data["sub"]), int(data["ver"])
     except (jwt.PyJWTError, KeyError, ValueError):
         return None
@@ -121,9 +140,11 @@ async def claim_totp_step(db, user_id: int, step: int) -> bool:
     return res.rowcount == 1
 
 
-def token_sid(token: str | None) -> str | None:
+def token_sid(token: str | None, verify_exp: bool = True) -> str | None:
     try:
-        sid = jwt.decode(token or "", derive("jwt"), algorithms=["HS256"]).get("sid")
+        sid = jwt.decode(token or "", derive("jwt"), algorithms=["HS256"], options={"verify_exp": verify_exp}).get(
+            "sid"
+        )
     except jwt.PyJWTError:
         return None
     return sid if isinstance(sid, str) and len(sid) <= 36 else None
@@ -195,7 +216,7 @@ async def create_session(db, request, user, alert: bool = True) -> UserSession:
     return row
 
 
-async def issue_session(db, request, response, user, hours=None, via=None, reuse=False) -> str:
+async def issue_session(db, request, response, user, hours=None, via=None, reuse=False, sso=False) -> str:
     """Set the login cookie. `reuse` keeps the caller's live session (password change, token_version bump);
     otherwise this is a new sign-in and gets a new session."""
     row = None
@@ -205,7 +226,7 @@ async def issue_session(db, request, response, user, hours=None, via=None, reuse
             row = None
     if row is None:
         row = await create_session(db, request, user, alert=not reuse)
-    set_session_cookie(response, request, user, hours=hours, via=via, sid=row.id)
+    set_session_cookie(response, request, user, hours=hours, via=via, sid=row.id, sso=sso)
     return row.id
 
 

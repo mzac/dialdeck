@@ -240,6 +240,19 @@ shows details.
   resolves to, and Docker's userland proxy can show the bridge gateway as the source: add those networks there, e.g.
   `203.0.113.0/24, 198.51.100.7`. The calls are rejected before they reach the dialplan (set `LOG_LEVEL=DEBUG` and look
   for *Not match Endpoint ACL*). A change is picked up within 30 seconds. `0.0.0.0/0` switches the source check off.
+  The ACL applies to **every** request on the account's endpoint, not only the first INVITE: a BYE or re-INVITE that
+  arrives from another address of the provider's SBC pool is refused too, which can leave a call hanging on the other
+  end or lose its audio changes. For SRV accounts all targets of the SRV record are allowed, not only the one in use.
+  Refusals in the last hour are listed, per source address, under **Status > Setup checks** (admin) with the advice to add
+  that network to *Trusted upstream networks*.
+- **"Phone connection refused" / the phone dot stays red behind a reverse proxy:** the phone WebSocket and every
+  state-changing API call must come from the same origin as the page. If the proxy rewrites the `Host` header (for
+  example to the container name) and DialDeck does not trust it, the browser's `Origin` no longer matches and the
+  request is refused (WebSocket close 4403, or HTTP 403 *Cross-site request blocked*). The server log then has a warning
+  such as `phone WebSocket refused: Origin='https://dd.example.com' Host='dialdeck:8000' X-Forwarded-Host=None ...`
+  listing what it saw. Fix it by keeping the original `Host` on the proxy (`proxy_set_header Host $host;`, Caddy and
+  Traefik do), or by setting `PUBLIC_URL` to the public address, and by putting the proxy's IP in
+  `FORWARDED_ALLOW_IPS` so `X-Forwarded-Host` is honoured.
 - **Caller names:** incoming caller names keep printable ASCII and UTF-8 text (accents, other scripts) but lose
   control characters (bytes 0x00-0x1F and 0x7F), and numbers are reduced to `0-9 A-Z a-z + * # . _ -`, before
   anything else sees them (a caller can otherwise smuggle line breaks into the phone server's events).

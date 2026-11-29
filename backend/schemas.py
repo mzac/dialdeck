@@ -108,6 +108,7 @@ class UserOut(BaseModel):
     lines_total: int | None = None  # only set by GET /api/users
     lines_registered: int | None = None
     totp_enabled: bool = False  # only set by GET /api/users
+    sso_linked: bool = False  # only set by GET /api/auth/me: signs in through the identity provider (UI offers SSO re-confirm)
 
     model_config = {"from_attributes": True}
 

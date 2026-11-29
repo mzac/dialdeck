@@ -17,7 +17,7 @@ from sqlalchemy import select
 
 from .. import sso
 from ..auth import COOKIE_NAME, SocketHandle, register_socket, token_sid, token_via, unregister_socket
-from ..csrf import origin_matches
+from ..csrf import origin_matches, origin_mismatch_detail
 from ..models import SipProfile
 from ..deps import user_from_cookie
 
@@ -296,7 +296,10 @@ RECHECK_SECONDS = 10  # how often an open socket re-validates its login session
 
 def foreign_endpoints(raw: str, own: set[int]) -> set[int]:
     """Profile ids named by pN-(web|up|out|in) tokens in the frame that are not in `own`."""
-    blob = raw.lower() + "\n" + unquote(raw).lower()
+    head = split_message(raw)[
+        0
+    ]  # only the SIP header block names endpoints; an SDP/body line that looks like one is data
+    blob = head.lower() + "\n" + unquote(head).lower()
     return {int(n) for n in _ENDPOINT_RE.findall(blob)} - own
 
 
@@ -308,18 +311,22 @@ async def _own_profile_ids(user_id: int) -> set[int]:
 def _same_origin(ws: WebSocket) -> bool:
     if not ws.headers.get("origin"):
         return True  # non-browser client; still needs the cookie
-    return origin_matches(ws.headers, ws.scope)
+    ok = origin_matches(ws.headers, ws.scope)
+    if not ok:
+        log.warning("phone WebSocket refused: %s", origin_mismatch_detail(ws.headers, ws.scope))
+    return ok
 
 
-async def _ws_user(ws: WebSocket, token: str | None):
+async def _ws_user(ws: WebSocket, token: str | None, verify_exp: bool = True):
     """The signed-in user of this socket, by the same rules as deps.current_user_any: a trusted proxy's header wins,
-    and a session minted from the proxy header dies when the proxy stops vouching for it."""
+    and a session minted from the proxy header dies when the proxy stops vouching for it. A call in progress is not cut
+    at the cookie's absolute expiry: `verify_exp=False` re-checks revocation only (the expiry gates the open)."""
     async with database.SessionLocal() as db:
         if sso.proxy_header_active(ws):
             return await sso.proxy_user(ws, db)
-        if sso.request_from_trusted_proxy(ws) and token_via(token) == "proxy":
+        if sso.request_from_trusted_proxy(ws) and token_via(token, verify_exp) == "proxy":
             return None
-        return await user_from_cookie(token, db)
+        return await user_from_cookie(token, db, verify_exp)
 
 
 @router.websocket("/ws-sip")
@@ -400,7 +407,7 @@ async def ws_sip(ws: WebSocket):
         """A logged-out, revoked, disabled or password-changed session must not keep a phone line open."""
         while True:
             await asyncio.sleep(RECHECK_SECONDS)
-            current = await _ws_user(ws, token)
+            current = await _ws_user(ws, token, verify_exp=False)
             if not current or current.id != user.id or current.must_change_password:
                 raise _SessionEnded
 

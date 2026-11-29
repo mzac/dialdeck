@@ -3,7 +3,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -40,11 +40,13 @@ async def backup_get():
 
 
 @router.post("/backup")
-async def download_backup(body: BackupIn, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
+async def download_backup(
+    body: BackupIn, request: Request, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_db)
+):
     """Encrypted backup download. Off by default; needs the admin's password (and TOTP code if enabled)."""
     if not config.ADMIN_BACKUP_HTTP:
         raise HTTPException(404, DISABLED)
-    await reauth(admin, db, body.password, body.totp)
+    await reauth(admin, db, body.password, body.totp, request)
     fd, enc = tempfile.mkstemp(prefix="dialdeck-backup-", suffix=".tar.gz.enc")
     os.close(fd)
     db_file = Path(database.engine.url.database)
@@ -70,6 +72,7 @@ class ResetTotpIn(BaseModel):
 @users_router.post("/{user_id}/totp/reset")
 async def reset_user_totp(
     user_id: int,
+    request: Request,
     body: ResetTotpIn | None = None,
     admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
@@ -78,7 +81,7 @@ async def reset_user_totp(
     admin's own password (and code); your own second factor is switched off under Settings, with its code."""
     if user_id == admin.id:
         raise HTTPException(400, "Turn off your own two-step sign-in in Settings")
-    await reauth(admin, db, body.admin_password if body else None, body.admin_totp if body else None)
+    await reauth(admin, db, body.admin_password if body else None, body.admin_totp if body else None, request)
     user = await db.get(User, user_id)
     if not user:
         raise HTTPException(404, "User not found")

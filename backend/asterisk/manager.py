@@ -92,8 +92,9 @@ def _local_nets() -> tuple[str, ...]:
     return tuple(sorted(nets))
 
 
-# `pjsip show channelstats` row: [BridgeId] ChannelId UpTime Codec RxCount ... (the first stream = audio)
-_STATS_ROW = re.compile(r"^\s*(?:([0-9a-f]{8})\s+)?(p(\d+)-web-[0-9a-f]+)\s+\S+\s+\S+\s+(\d+)\s", re.M)
+# `pjsip show channelstats` row: [BridgeId] ChannelId UpTime Codec RxCount ... (the first stream = audio). Asterisk prints
+# counts above 100000 as thousands with a "K" suffix ("102K", format %6u%s).
+_STATS_ROW = re.compile(r"^\s*(?:([0-9a-f]{8})\s+)?(p(\d+)-web-[0-9a-f]+)\s+\S+\s+\S+\s+(\d+)(K?)\s", re.M)
 REAP_INTERVAL = 15
 
 
@@ -108,7 +109,7 @@ def silent_web_legs(
     out: list[str] = []
     live: set[str] = set()
     for m in _STATS_ROW.finditer(stats):
-        bridge, chan, pid, rx = m[1], m[2], int(m[3]), int(m[4])
+        bridge, chan, pid, rx = m[1], m[2], int(m[3]), int(m[4]) * (1000 if m[5] else 1)
         if not bridge or pid not in video_pids:
             continue
         live.add(chan)

@@ -137,11 +137,17 @@ def lookup(
     answer = query(service_name(domain, transport))
     ttl = min(max(answer.ttl, MIN_TTL), MAX_TTL)
     recs = [r for r in answer.records if 1 <= r.port <= 65535 and HOST_RE.match(r.target)]
-    for rec in order(recs, prefer):
+    chosen: tuple[dnssrv.SrvRecord, list[str]] | None = None
+    pool: list[str] = []
+    for rec in order(recs, prefer)[:12]:
         ips = addresses(rec.target)
-        if ips:
-            return SrvTarget(ips[0], rec.port, rec.target), ttl
-    return None, ttl
+        if ips and chosen is None:
+            chosen = (rec, ips)
+        pool.extend(i for i in ips if i not in pool)
+    if chosen is None:
+        return None, ttl
+    rec, ips = chosen
+    return SrvTarget(ips[0], rec.port, rec.target, tuple(pool)), ttl
 
 
 async def _resolve_one(c: ProfileConf, now: float, old: _Entry | None) -> None:

@@ -304,12 +304,24 @@ def pkce_pair() -> tuple[str, str]:
     return verifier, challenge
 
 
-def pack_state(state: str, nonce: str, verifier: str, connect_user: int | None = None) -> str:
-    """Signed state cookie. `connect_user` marks the "Connect SSO" flow, bound to that signed-in user id."""
+def safe_next(path: str) -> str:
+    """A same-site path to return to after re-confirming at the provider: never another origin."""
+    if not path.startswith("/") or path.startswith("//") or "\\" in path or len(path) > 200:
+        return "/"
+    return path
+
+
+def pack_state(
+    state: str, nonce: str, verifier: str, connect_user: int | None = None, reauth_next: str | None = None
+) -> str:
+    """Signed state cookie. `connect_user` marks the "Connect SSO" flow, bound to that signed-in user id; `reauth_next`
+    marks a re-confirmation of the current session (where to go afterwards)."""
     exp = datetime.now(timezone.utc) + timedelta(minutes=10)
     claims = {"s": state, "n": nonce, "v": verifier, "exp": exp}
     if connect_user is not None:
         claims["c"] = connect_user
+    if reauth_next is not None:
+        claims["r"] = reauth_next
     return jwt.encode(claims, derive("oidc-state"), algorithm="HS256")
 
 

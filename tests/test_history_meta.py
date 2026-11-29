@@ -227,6 +227,38 @@ async def test_retention_deletes_only_own_old_unpinned_rows(admin, make_user):
     assert sum(1 for _, u in left if u.startswith("b")) == 3  # Bob has no retention: all kept
 
 
+async def test_clear_and_prune_keep_pinned_rows(admin):
+    from backend.api.history import MAX_PER_USER
+
+    pid = await make_profile(admin)
+    async with database.SessionLocal() as db:
+        owner = await db.scalar(select(SipProfile.owner_id).where(SipProfile.id == pid))
+        base = now() - timedelta(days=2)
+        db.add(
+            CallRecord(
+                owner_id=owner, profile_id=pid, uniqueid="old-pinned", direction="out", started_at=base, pinned=True
+            )
+        )
+        db.add_all(
+            CallRecord(
+                owner_id=owner,
+                profile_id=pid,
+                uniqueid=f"x{i}",
+                direction="out",
+                started_at=base + timedelta(seconds=i + 1),
+            )
+            for i in range(MAX_PER_USER)
+        )
+        await db.commit()
+    await history.handle_event(start(pid, "fresh", "out", "999"))  # pushes the oldest (the pinned one) past the cap
+    async with database.SessionLocal() as db:
+        assert await db.scalar(select(CallRecord.id).where(CallRecord.uniqueid == "old-pinned"))
+    assert (await admin.delete("/api/history")).status_code == 204
+    async with database.SessionLocal() as db:
+        left = (await db.scalars(select(CallRecord.uniqueid))).all()
+    assert left == ["old-pinned"]
+
+
 async def test_digest_batches_missed_calls(admin, monkeypatch):
     from backend import push
 

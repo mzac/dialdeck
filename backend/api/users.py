@@ -1,6 +1,6 @@
 import shutil
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -42,8 +42,10 @@ async def list_users(_: User = Depends(require_admin), db: AsyncSession = Depend
 
 
 @router.post("", response_model=UserOut, status_code=201)
-async def create_user(body: UserCreate, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
-    await reauth(admin, db, body.admin_password, body.admin_totp)
+async def create_user(
+    body: UserCreate, request: Request, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_db)
+):
+    await reauth(admin, db, body.admin_password, body.admin_totp, request)
     if await db.scalar(select(User).where(User.username == body.username)):
         raise HTTPException(409, "That username is taken")
     user = User(
@@ -59,7 +61,11 @@ async def create_user(body: UserCreate, admin: User = Depends(require_admin), db
 
 @router.patch("/{user_id}", response_model=UserOut)
 async def update_user(
-    user_id: int, body: UserUpdate, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_db)
+    user_id: int,
+    body: UserUpdate,
+    request: Request,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
 ):
     user = await db.get(User, user_id)
     if not user:
@@ -68,7 +74,7 @@ async def update_user(
     if body.password and user.id == admin.id:  # a hijacked admin session must not be able to set its own password
         raise HTTPException(400, "Change your own password under Settings (it asks for the current one)")
     if role_change or (body.password and user.id != admin.id):
-        await reauth(admin, db, body.admin_password, body.admin_totp)
+        await reauth(admin, db, body.admin_password, body.admin_totp, request)
     demoting = body.role == "user" and user.role == "admin"
     disabling = body.is_disabled is True and not user.is_disabled
     if (demoting or disabling) and user.role == "admin" and await _active_admins(db) <= 1:
@@ -87,10 +93,9 @@ async def update_user(
     if body.must_change_password is not None and user.id != admin.id:
         user.must_change_password = body.must_change_password
     await db.commit()
-    if role_change or body.is_disabled or body.password:
+    if body.is_disabled or body.password:  # a role change alone must not drop the user's live calls
         close_user_sockets(user.id)
-        if body.is_disabled or body.password:
-            await rotate_web_passwords(db, user.id)
+        await rotate_web_passwords(db, user.id)
     if body.is_disabled is not None:
         await sync_asterisk(db)  # disabled users' profiles stop registering
     return user

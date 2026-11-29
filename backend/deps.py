@@ -7,16 +7,16 @@ from .models import User
 from .sso import proxy_header_active, proxy_user, request_from_trusted_proxy
 
 
-async def user_from_cookie(token: str | None, db: AsyncSession) -> User | None:
+async def user_from_cookie(token: str | None, db: AsyncSession, verify_exp: bool = True) -> User | None:
     if not token:
         return None
-    parsed = read_token(token)
+    parsed = read_token(token, verify_exp)
     if not parsed:
         return None
     user = await db.get(User, parsed[0])
     if not user or user.is_disabled or user.token_version != parsed[1]:
         return None
-    sid = token_sid(token)  # a token without a session id (pre-device-sessions) is no longer accepted
+    sid = token_sid(token, verify_exp)  # a token without a session id (pre-device-sessions) is no longer accepted
     if not sid or not await session_valid(sid, user.id):
         return None
     return user
