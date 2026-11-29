@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { type FormEvent, type ReactNode, useCallback, useState } from "react";
 
 /** What the user-admin routes want on top of their normal body (see backend/api/auth.py `reauth`). */
@@ -51,7 +52,9 @@ export function useReauth(): { ask: (title: string, run: (c: Creds) => Promise<u
     }
   }
 
-  const node = pending ? (
+  // A portal to <body>: callers render {node} inside their own <form>, and a form inside a form submits the outer one.
+  const node = pending
+    ? createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-4 sm:items-center" role="dialog" aria-modal="true" aria-label="Confirm with your password">
       <form onSubmit={submit} className="card w-full max-w-sm space-y-3 p-4">
         <p className="text-sm font-medium">{pending.title}</p>
@@ -71,7 +74,8 @@ export function useReauth(): { ask: (title: string, run: (c: Creds) => Promise<u
         </div>
       </form>
     </div>
-  ) : null;
+  , document.body)
+    : null;
 
   return { ask, node };
 }

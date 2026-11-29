@@ -23,6 +23,7 @@ DD = os.getenv("DIALDECK_CONTAINER", "dialdeck-demo-dialdeck-1")
 PBX = os.getenv("PBX_CONTAINER", "dialdeck-demo-pbx-1")
 OUT = Path(__file__).parent / "out"
 OUT.mkdir(exist_ok=True)
+ADMIN_PW = "admin-pass-1"  # the demo admin's password after the first-run change (see login())
 PHONE = {"width": 390, "height": 844}  # iPhone 14-ish
 results: list[tuple[str, bool, str]] = []
 
@@ -118,18 +119,40 @@ def new_page(browser: Browser, mobile: bool = True) -> Page:
 def login(page: Page, user: str, pw: str, new_pw: str | None = None, use_hint: bool = False) -> None:
     page.goto(BASE)
     if use_hint:
-        # First run: the login page no longer shows default credentials, only a pointer to the container log.
-        expect(page.get_by_text("First run", exact=False)).to_be_visible(timeout=15000)
+        # First run: the login page shows no default credentials. The demo compose sets ADMIN_PASSWORD=admin, so the
+        # "First run" pointer to the container log is not shown there; just wait for the form and take the screenshot.
+        expect(page.get_by_label("Username")).to_be_visible(timeout=15000)
         shot(page, "01-login-first-run")
     page.get_by_label("Username").fill(user)
     page.get_by_label("Password").fill(pw)
     page.get_by_role("button", name="Sign in").click()
-    if new_pw:
-        expect(page.get_by_text("Choose your own password")).to_be_visible()
+    if new_pw and not wait_until(lambda: page.get_by_text("Choose your own password").count() or page.get_by_role("button", name="Settings").count(), timeout=20):
+        raise AssertionError("neither the forced password change nor the app appeared after sign-in")
+    if new_pw and not page.get_by_text("Choose your own password").count():
+        # ADMIN_PASSWORD is set (demo compose): the admin is not forced to change it. Change it through the API
+        # (same-origin, session cookie) so later steps can rely on new_pw, then reload.
+        status = page.evaluate(
+            """async ([cur, nw]) => (await fetch('api/auth/change-password', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                 body: JSON.stringify({current_password: cur, new_password: nw})})).status""",
+            [pw, new_pw],
+        )
+        if status != 200:
+            raise AssertionError(f"change-password returned {status}")
+        page.reload()
+    elif new_pw:
         page.get_by_label("Current password").fill(pw)
         page.get_by_label("New password", exact=True).fill(new_pw)
         page.get_by_label("Confirm new password").fill(new_pw)
         page.get_by_role("button", name="Change password").click()
+
+
+def confirm_admin(page: Page, pw: str = "admin-pass-1") -> None:
+    """The admin password prompt (components/Reauth.tsx) that guards user creation, role changes and invites."""
+    dlg = page.get_by_role("dialog", name="Confirm with your password")
+    expect(dlg).to_be_visible(timeout=15000)
+    dlg.get_by_label("Your password").fill(pw)
+    dlg.get_by_role("button", name="Confirm").click()
+    expect(dlg).to_be_hidden(timeout=15000)
 
 
 def wait_ready(page: Page, timeout: float = 30) -> bool:
@@ -178,7 +201,13 @@ def grows(page: Page, secs: float = 3, timeout: float = 30, key: str = "bytesRec
 
 
 def api(page: Page, method: str, path: str, body: dict | None = None):
-    """Same-origin API call from the logged-in browser. Returns (status, json-or-None)."""
+    """Same-origin API call from the logged-in browser. Returns (status, json-or-None).
+    Admin routes that mint or take over access (create user, role/password change, invites) want the admin's own
+    password in the body: it is added here for the routes that read it (a non-admin caller just gets its 403/404)."""
+    if isinstance(body, dict) and "admin_password" not in body and re.fullmatch(
+        r"/api/users|/api/users/\d+|/api/provision/invite", path.split("?")[0]
+    ) and method in ("POST", "PATCH"):
+        body = {**body, "admin_password": ADMIN_PW}
     return page.evaluate(
         """async ([m, p, b]) => {
             const r = await fetch(p, {method: m, credentials: 'same-origin',
@@ -414,6 +443,7 @@ def main() -> int:
         alice.get_by_placeholder("Username", exact=True).fill("bob")
         alice.get_by_placeholder("Password").fill("bob-temp-1")
         alice.get_by_role("button", name="Create user").click()
+        confirm_admin(alice)
         expect(alice.get_by_role("list").get_by_text("bob", exact=True)).to_be_visible()
         shot(alice, "10-users")
         check("admin creates user", True)
