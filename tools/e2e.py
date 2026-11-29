@@ -39,7 +39,7 @@ ASSIGN = {
     # shard 1 (~170 s): the long attended-transfer / merge module plus the fixtures modules
     "e2e_calls2": 1, "e2e_carddav": 1, "e2e_ldap": 1, "e2e_lines": 1, "e2e_devices": 1, "inline_screens": 1,
     # shard 2 (~170 s): video (CPU heavy: its own shard keeps the runner free for it) and network
-    "e2e_video": 2, "e2e_network": 2, "e2e_ring": 2, "e2e_ux": 2, "e2e_search": 2, "e2e_audio": 2,
+    "e2e_video": 2, "e2e_lateoffer": 2, "e2e_network": 2, "e2e_ring": 2, "e2e_ux": 2, "e2e_search": 2, "e2e_audio": 2,
     # shard 3 (~160 s): call policy and PWA
     "e2e_pwa": 3, "e2e_screening": 3, "e2e_policy": 3, "e2e_dialing": 3, "e2e_incall": 3, "e2e_features": 2, "inline_call": 3, "e2e_contacts": 3, "e2e_contacts2": 3,
     # shard 4 (~165 s): the rest; e2e_i18n is last because it switches bob's locale and back
@@ -50,8 +50,13 @@ timings: list[tuple[str, float]] = []
 _cur: tuple[str, float] | None = None
 
 
+ONLY = {x for x in os.getenv("E2E_ONLY", "").split(",") if x}  # e.g. E2E_ONLY=e2e_video: setup + these sections only
+
+
 def mine(name: str) -> bool:
     """True when this section belongs to the current shard (always True without E2E_SHARD)."""
+    if ONLY:
+        return name in ONLY
     if SHARD_N == 1:
         return True
     if name in ASSIGN:
@@ -119,31 +124,38 @@ def new_page(browser: Browser, mobile: bool = True) -> Page:
 def login(page: Page, user: str, pw: str, new_pw: str | None = None, use_hint: bool = False) -> None:
     page.goto(BASE)
     if use_hint:
-        # First run: the login page shows no default credentials. The demo compose sets ADMIN_PASSWORD=admin, so the
-        # "First run" pointer to the container log is not shown there; just wait for the form and take the screenshot.
-        expect(page.get_by_label("Username")).to_be_visible(timeout=15000)
+        # A generated first-run password shows a pointer to the container log; with ADMIN_PASSWORD set there is none.
+        try:
+            expect(page.get_by_text("First run", exact=False)).to_be_visible(timeout=3000)
+        except AssertionError:
+            pass
         shot(page, "01-login-first-run")
     page.get_by_label("Username").fill(user)
     page.get_by_label("Password").fill(pw)
     page.get_by_role("button", name="Sign in").click()
-    if new_pw and not wait_until(lambda: page.get_by_text("Choose your own password").count() or page.get_by_role("button", name="Settings").count(), timeout=20):
-        raise AssertionError("neither the forced password change nor the app appeared after sign-in")
-    if new_pw and not page.get_by_text("Choose your own password").count():
-        # ADMIN_PASSWORD is set (demo compose): the admin is not forced to change it. Change it through the API
-        # (same-origin, session cookie) so later steps can rely on new_pw, then reload.
-        status = page.evaluate(
-            """async ([cur, nw]) => (await fetch('api/auth/change-password', {method: 'POST', headers: {'Content-Type': 'application/json'},
-                 body: JSON.stringify({current_password: cur, new_password: nw})})).status""",
-            [pw, new_pw],
-        )
-        if status != 200:
-            raise AssertionError(f"change-password returned {status}")
-        page.reload()
-    elif new_pw:
+    if not new_pw:
+        return
+    forced = page.get_by_text("Choose your own password")
+    try:
+        expect(forced).to_be_visible(timeout=8000)
+    except AssertionError:
+        forced = None
+    if forced is not None:
         page.get_by_label("Current password").fill(pw)
         page.get_by_label("New password", exact=True).fill(new_pw)
         page.get_by_label("Confirm new password").fill(new_pw)
         page.get_by_role("button", name="Change password").click()
+        return
+    # No forced change (ADMIN_PASSWORD was set): change it anyway so later steps can sign in with new_pw.
+    st = page.evaluate(
+        """async ([cur, nw]) => (await fetch('api/auth/change-password', {method: 'POST',
+             headers: {'Content-Type': 'application/json'},
+             body: JSON.stringify({current_password: cur, new_password: nw})})).status""",
+        [pw, new_pw],
+    )
+    if st not in (200, 204):
+        raise AssertionError(f"change-password -> {st}")
+
 
 
 def confirm_admin(page: Page, pw: str = "admin-pass-1") -> None:
@@ -255,7 +267,7 @@ def main() -> int:
         browser = p.chromium.launch(
             args=[
                 "--use-fake-ui-for-media-stream",
-                "--use-fake-device-for-media-stream=fps=15",  # a lighter fake camera: 2 vCPU runners stall VP8 at 30 fps
+                f"--use-fake-device-for-media-stream=fps={os.getenv('E2E_CAMERA_FPS', '30')}",
                 f"--use-file-for-fake-audio-capture={tone}",
                 "--autoplay-policy=no-user-gesture-required",
             ]
@@ -572,6 +584,11 @@ def main() -> int:
             import e2e_video
 
             e2e_video.video_checks(browser, alice, bob, sys.modules[__name__])
+
+        if begin("e2e_lateoffer"):
+            import e2e_lateoffer
+
+            e2e_lateoffer.checks(browser, alice, bob, sys.modules[__name__])
 
         if begin("e2e_directory"):
             import e2e_directory

@@ -268,6 +268,22 @@ class Runtime:
     verbose_level: int = 0  # temporary console verbosity from the admin log viewer (0 = off)
 
 
+# Survive a brief network gap (an ICE restart takes a few seconds) yet still reap dead calls on the browser leg.
+WEB_RTP_TIMEOUT = 60
+WEB_RTP_TIMEOUT_HOLD = 600
+WEB_RTP_TIMEOUTS = f"""; Survive a brief network gap (ICE restart takes a few seconds) yet still reap dead calls:
+; no RTP for {WEB_RTP_TIMEOUT} s ({WEB_RTP_TIMEOUT_HOLD} s on hold) hangs the channel up.
+rtp_timeout={WEB_RTP_TIMEOUT}
+rtp_timeout_hold={WEB_RTP_TIMEOUT_HOLD}
+"""
+# Video profiles: Asterisk applies rtp_timeout to EVERY stream, and its bundled video stream never sees its own
+# packets counted (they arrive on the audio transport), so every video call was hung up after 60 s ("lack of video RTP
+# activity") even with pictures flowing both ways. A video stream is also legitimately silent (camera off, answered
+# audio only). So no Asterisk timer here: AsteriskManager's reaper hangs up a bridged browser leg whose AUDIO stopped.
+WEB_RTP_TIMEOUTS_VIDEO = """; No rtp_timeout: it would hang up every bundled video call after 60 s. DialDeck reaps dead
+; calls itself from the audio packet count (AsteriskManager._reap_silent).
+"""
+
 # Same order on both legs: Asterisk relays video frames untouched, so the legs must agree on the codec.
 VIDEO_CODECS = ("vp8", "h264")
 
@@ -353,6 +369,7 @@ def render_profile_pjsip(p: ProfileConf) -> str:
     web_codecs = "opus,ulaw,alaw" + ("," + ",".join(VIDEO_CODECS) if p.video else "")
     video_opt = "max_video_streams=1\n" if p.video else ""
     web_video_opt = video_opt + ("bundle=yes\n" if p.video else "")
+    rtp_timeouts = WEB_RTP_TIMEOUTS if not p.video else WEB_RTP_TIMEOUTS_VIDEO
     callerid = f'"{esc(p.display_name)}" <{esc(p.username)}>' if p.display_name else f"<{esc(p.username)}>"
     return f"""
 ; ---- profile {p.id}: upstream leg (plain SIP to the PBX/provider) ----
@@ -436,11 +453,7 @@ allow={web_codecs}
 aors={n['web']}
 callerid={callerid}
 dtmf_mode=rfc4733
-; Survive a brief network gap (ICE restart takes a few seconds) yet still reap dead calls:
-; no RTP for 60 s (600 s on hold) hangs the channel up.
-rtp_timeout=60
-rtp_timeout_hold=600
-; Asterisk would otherwise use its hostname (a container ID like "200b1afb66f9"), which
+{rtp_timeouts}; Asterisk would otherwise use its hostname (a container ID like "200b1afb66f9"), which
 ; isn't a valid SIP host when it starts with a digit, and SIP.js drops the INVITE.
 from_domain={BROWSER_DOMAIN}
 ; Blind transfer (REFER from the browser): the target is looked up in this profile's own
