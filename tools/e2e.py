@@ -682,7 +682,9 @@ def main() -> int:
 
             # ---- 6c. callee offline: the call keeps ringing until their phone comes online --------
             bob.context.close()
-            time.sleep(2)
+            # wait until Asterisk has dropped bob's browser contact: a call placed while it lingers is dialled into a
+            # dead socket and fails at once instead of waiting for a push
+            wait_until(lambda: "p2-web/" not in subprocess.run(["docker", "exec", DD, "ast", "-rx", "pjsip show contacts"], capture_output=True, text=True).stdout, timeout=20, interval=0.5)
             alice.get_by_label("Number").fill("1002")
             alice.get_by_role("button", name="Call", exact=True).click()
             time.sleep(4)  # bob is "asleep"; Asterisk holds the call and announces it (push)
