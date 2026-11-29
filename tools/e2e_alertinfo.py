@@ -28,7 +28,8 @@ def _set_line(h, page, **body) -> None:
 
 def _allow_intercom(page, mode: str = "all", **extra) -> None:
     s = {"mode": mode, "numbers": [], "contacts": False, "chime": False, "muted": True, "maxSeconds": 60, **extra}
-    page.evaluate("v => localStorage.setItem('dialdeck.intercom', v)", json.dumps(s))
+    # the setting is stored per user (dialdeck.intercom.<uid>), see frontend/src/lib/storage.ts
+    page.evaluate("async v => { const me = await (await fetch('api/auth/me')).json(); localStorage.setItem('dialdeck.intercom.' + me.id, v); }", json.dumps(s))
     page.reload()
     expect(page.get_by_label("Number", exact=True)).to_be_visible(timeout=15000)
 
