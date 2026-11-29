@@ -218,9 +218,13 @@ class AsteriskManager:
                     if ev.get("Event") == "MessageWaiting":
                         self._on_mwi(ev)
                         continue
-                    if self.on_event and (ev.get("UserEvent") or self._is_wait_bridge(ev)):
+                    if ev.get("Event") == "UserEvent" and not self.trusted_user_event(ev):
+                        log.warning("dropped a malformed or forged AMI UserEvent: %r", ev.get("UserEvent"))
+                        continue
+                    is_user = ev.get("Event") == "UserEvent"
+                    if self.on_event and ((is_user and ev.get("UserEvent")) or self._is_wait_bridge(ev)):
                         self._event_queue.put_nowait(ev)
-                    if ev.get("UserEvent") == "DialDeckIncomingOffline" and self.on_incoming_offline:
+                    if is_user and ev.get("UserEvent") == "DialDeckIncomingOffline" and self.on_incoming_offline:
                         try:
                             pid = int(ev.get("Profile", "0"))
                         except ValueError:
@@ -239,6 +243,16 @@ class AsteriskManager:
             except (OSError, ami.AMIError, asyncio.IncompleteReadError):
                 pass
             await asyncio.sleep(2)  # Asterisk starting/restarting
+
+    @staticmethod
+    def trusted_user_event(ev: dict[str, str]) -> bool:
+        """A UserEvent is only believed when no header appears twice (caller-controlled text that smuggled CR/LF into
+        CallerIDNum/Name would repeat `UserEvent:`/`Profile:`) and its `Profile` is the profile whose channel raised it:
+        `Channel:` is written by Asterisk before any caller-supplied value, so it cannot be overridden."""
+        if ev.get(ami.DUPLICATE_KEY):
+            return False
+        m = re.match(r"PJSIP/p(\d+)-(?:up|web)-", ev.get("Channel", ""))
+        return bool(m) and m.group(1) == ev.get("Profile", "")
 
     @staticmethod
     def _is_wait_bridge(ev: dict[str, str]) -> bool:

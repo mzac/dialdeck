@@ -152,6 +152,11 @@ SPECS: dict[str, Spec] = {
            "https://example.com/dialdeck). Reserved for upcoming features (passkeys, QR links, webhooks); "
            "currently unused.",
            validate=_public_url, placeholder="https://phone.example.com/dialdeck"),
+        _S("UPSTREAM_TRUSTED_NETS", "str", "", "network", "Trusted upstream networks",
+           "Incoming calls on an account are only accepted from the address(es) its server name resolves to. Add "
+           "the networks your PBX or provider also sends calls from (clusters, provider ranges, a Docker gateway): "
+           "CIDR or addresses, separated by commas. Applies to every account; picked up within 30 seconds.",
+           validate=schemas.validate_cidr_list, placeholder="203.0.113.0/24, 198.51.100.7"),
         _S("SIP_PORT", "int", 5060, "network", "SIP port (to the PBX)",
            "Local UDP/TCP port the phone server uses toward your PBX or provider. Restarts the phone server.",
            apply="asterisk_restart", validate=schemas.validate_port, min=1024, max=65535),
