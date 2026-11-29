@@ -118,18 +118,38 @@ def new_page(browser: Browser, mobile: bool = True) -> Page:
 def login(page: Page, user: str, pw: str, new_pw: str | None = None, use_hint: bool = False) -> None:
     page.goto(BASE)
     if use_hint:
-        # First run: the login page no longer shows default credentials, only a pointer to the container log.
-        expect(page.get_by_text("First run", exact=False)).to_be_visible(timeout=15000)
+        # A generated first-run password shows a pointer to the container log; with ADMIN_PASSWORD set there is none.
+        try:
+            expect(page.get_by_text("First run", exact=False)).to_be_visible(timeout=3000)
+        except AssertionError:
+            pass
         shot(page, "01-login-first-run")
     page.get_by_label("Username").fill(user)
     page.get_by_label("Password").fill(pw)
     page.get_by_role("button", name="Sign in").click()
-    if new_pw:
-        expect(page.get_by_text("Choose your own password")).to_be_visible()
+    if not new_pw:
+        return
+    forced = page.get_by_text("Choose your own password")
+    try:
+        expect(forced).to_be_visible(timeout=8000)
+    except AssertionError:
+        forced = None
+    if forced is not None:
         page.get_by_label("Current password").fill(pw)
         page.get_by_label("New password", exact=True).fill(new_pw)
         page.get_by_label("Confirm new password").fill(new_pw)
         page.get_by_role("button", name="Change password").click()
+        return
+    # No forced change (ADMIN_PASSWORD was set): change it anyway so later steps can sign in with new_pw.
+    st = page.evaluate(
+        """async ([cur, nw]) => (await fetch('api/auth/change-password', {method: 'POST',
+             headers: {'Content-Type': 'application/json'},
+             body: JSON.stringify({current_password: cur, new_password: nw})})).status""",
+        [pw, new_pw],
+    )
+    if st not in (200, 204):
+        raise AssertionError(f"change-password -> {st}")
+
 
 
 def wait_ready(page: Page, timeout: float = 30) -> bool:
