@@ -284,6 +284,7 @@ type Leg = {
   rejecting?: boolean; // a REGISTER was refused and is being handled (no blind re-register meanwhile)
   reregTimer?: number;
   reregTries?: number;
+  authRetries?: number; // consecutive refused REGISTERs whose credential did not change
   stopped: boolean;
   forcing?: boolean; // we are tearing the socket down on purpose: not a failure
 };
@@ -618,6 +619,7 @@ class PhoneEngine {
       if (leg.stopped) return;
       if (s === RegistererState.Registered) {
         leg.reregTries = 0;
+        leg.authRetries = 0;
         this.setLeg(profileId, "registered");
       } else if (s === RegistererState.Unregistered) {
         if (usePhone.getState().regByProfile[profileId]?.reg === "registered") this.setLeg(profileId, "connecting");
@@ -657,8 +659,17 @@ class PhoneEngine {
             void this.refreshPassword(leg)
               .then((changed) => {
                 if (leg.stopped) return;
-                if (changed) void this.register(leg);
-                else this.setLeg(leg.profileId, "failed", "The phone server refused this browser. Reload the page.");
+                if (changed) {
+                  void this.register(leg);
+                  return;
+                }
+                // Asterisk applies a rotated credential a moment after the server hands it out: a REGISTER sent right
+                // away can still be refused with the right password. Try a few more times before giving up.
+                const n = (leg.authRetries = (leg.authRetries ?? 0) + 1);
+                if (n <= 4) {
+                  logEvent(`registration refused again, retry ${n}`);
+                  window.setTimeout(() => !leg.stopped && void this.register(leg), 1500 * n);
+                } else this.setLeg(leg.profileId, "failed", "The phone server refused this browser. Reload the page.");
               })
               .finally(() => (leg.rejecting = false));
             return;
@@ -1374,7 +1385,10 @@ class PhoneEngine {
         if (e.postDial?.length) void this.runPostDial(e, 800);
       } else if (state === SessionState.Terminated) {
         stopTones();
-        this.finish(e);
+        // An INVITE refused during authentication terminates the session before the Inviter's onReject runs: give it a
+        // moment so finish() knows about a credential retry (e.retryCreds). Only for an outgoing call that never rang.
+        if (getCall(id)?.direction === "out" && getCall(id)?.state === "dialing") window.setTimeout(() => this.finish(e), 30);
+        else this.finish(e);
       }
     });
     return e;
@@ -1448,7 +1462,7 @@ class PhoneEngine {
     const rc = e.retryCreds;
     if (rc) {
       removeCall(e.id);
-      void this.retryWithFreshCreds(rc, call);
+      void this.retryWithFreshCreds(rc);
       return;
     }
     if (retry) {
@@ -1497,19 +1511,18 @@ class PhoneEngine {
     }, 1500);
   }
 
-  /** An INVITE was refused with 401/403/407: if the line's credential really changed, register with it and dial once more
-   * (no questions asked again); otherwise show the original failure. */
-  private async retryWithFreshCreds(rc: NonNullable<Entry["retryCreds"]>, call: Call | undefined) {
+  /** An INVITE was refused with 401/403/407: refresh the line's credential, make sure the registration works with it and
+   * dial once more (no questions asked again). Asterisk applies a rotated credential a moment after the server hands it
+   * out, so an unchanged credential is still worth one more try after a short pause; a second refusal shows its reason. */
+  private async retryWithFreshCreds(rc: NonNullable<Entry["retryCreds"]>) {
     const leg = this.legs.get(rc.profileId);
-    const changed = leg ? await this.refreshPassword(leg) : false;
-    if (leg && changed) {
-      await this.register(leg, 5000);
-      void this.dial(rc.number, rc.profileId, { video: rc.video, postDial: rc.postDial, headers: rc.headers, credRetry: true });
-      return;
-    }
-    if (!call || this.entries.size) return;
-    this.addRecent({ direction: "out", remote: call.remote, remoteName: call.remoteName, seconds: 0, answered: false, profileId: call.profileId });
-    setCalls([...usePhone.getState().calls, { ...call, state: "ended", ...describe(rc.code, rc.reason, false) }]);
+    if (!leg) return;
+    logEvent(`call refused (${rc.code}): refreshing credentials and dialling again`);
+    const changed = await this.refreshPassword(leg);
+    if (!changed) await sleep(2500);
+    if (leg.stopped) return;
+    await this.register(leg, 5000);
+    void this.dial(rc.number, rc.profileId, { video: rc.video, postDial: rc.postDial, headers: rc.headers, credRetry: true });
   }
 
   clearRecents() {
