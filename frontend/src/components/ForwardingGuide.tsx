@@ -3,25 +3,25 @@ import { useState } from "react";
 import { forwardingCode, forwardingPresets, presetById } from "../lib/featurePresets";
 import { haptic } from "../lib/haptics";
 import { useT } from "../lib/i18n";
+import { uget, uset } from "../lib/storage";
 import { toast } from "../lib/toast";
 import { phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
 
 type Last = { action: "on" | "off"; number: string; at: number; preset: string };
-const KEY = "dialdeck.forwarding";
 const nowMs = () => Date.now();
 
 function readLast(profileId: number | null): Last | null {
   try {
-    return (JSON.parse(localStorage.getItem(KEY) ?? "{}") as Record<string, Last>)[String(profileId)] ?? null;
+    return (JSON.parse(uget("forwarding") ?? "{}") as Record<string, Last>)[String(profileId)] ?? null;
   } catch {
     return null;
   }
 }
 function writeLast(profileId: number, last: Last) {
   try {
-    const all = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Record<string, Last>;
-    localStorage.setItem(KEY, JSON.stringify({ ...all, [String(profileId)]: last }));
+    const all = JSON.parse(uget("forwarding") ?? "{}") as Record<string, Last>;
+    uset("forwarding", JSON.stringify({ ...all, [String(profileId)]: last }));
   } catch {
     /* private mode: the reminder is a convenience */
   }

@@ -2,7 +2,7 @@ import { currentPushEndpoint, unsubscribeThisDevice } from "./lib/push";
 import { create } from "zustand";
 import { useContacts } from "./lib/contactsStore";
 import { onAuthLost } from "./lib/events";
-import { clearUserData } from "./lib/storage";
+import { adoptLegacyKeys, clearLegacyKeys, clearUserData, setStorageUser, uget, uset } from "./lib/storage";
 import { api, type Favorite, type Profile, type Status, type User } from "./api";
 
 export type Page = "phone" | "recents" | "contacts" | "profiles" | "settings" | "users" | "status" | "diag" | "adminsettings" | "logs" | "directory" | "features" | "calldetail";
@@ -35,11 +35,11 @@ const safeSet = (k: string, v: string) => {
   }
 };
 
-const ORDER_KEY = "dialdeck.favorder";
+const ORDER_KEY = "favorder"; // per-user setting (lib/storage.ts)
 /** Fallback when the server can't store the order: sort by the order saved in this browser. */
 function applyLocalOrder(list: Favorite[]): Favorite[] {
   try {
-    const ids: number[] = JSON.parse(safeGet(ORDER_KEY) || "[]");
+    const ids: number[] = JSON.parse(uget(ORDER_KEY) || "[]");
     if (!ids.length) return list;
     const rank = (f: Favorite) => (ids.includes(f.id) ? ids.indexOf(f.id) : ids.length);
     return [...list].sort((a, b) => rank(a) - rank(b));
@@ -86,10 +86,12 @@ type AppState = {
 };
 
 /** Sign-out state reset shared by logout and dropSession: UI state, stored user data (lib/storage.ts), history. */
-function wipeUser(set: (p: Partial<AppState>) => void) {
+function wipeUser(set: (p: Partial<AppState>) => void, explicit: boolean) {
   history.replaceState(null, "", "#phone");
   useContacts.getState().reset();
-  clearUserData();
+  // Sign out removes this person's call history and hand-offs; a lost session removes nothing of theirs (lib/storage.ts).
+  if (explicit) clearUserData();
+  else clearLegacyKeys();
   set({ user: null, profiles: [], favorites: [], status: null, page: "phone", authLost: false, activeProfileId: null, recentsSeenAt: Date.now() });
 }
 
@@ -128,19 +130,19 @@ export const useApp = create<AppState>((set, get) => ({
     const ids = list.map((f) => f.id);
     try {
       await api.put("/api/favorites/order", { ids });
-      safeSet(ORDER_KEY, "");
+      uset(ORDER_KEY, "");
     } catch {
-      safeSet(ORDER_KEY, JSON.stringify(ids)); // server has no reorder endpoint (yet): keep the order in this browser
+      uset(ORDER_KEY, JSON.stringify(ids)); // server has no reorder endpoint (yet): keep the order in this browser
     }
   },
   status: null,
-  activeProfileId: Number(safeGet("dialdeck.profile")) || null,
+  activeProfileId: null, // restored from the per-user setting once the user is known (subscription below)
   theme: (safeGet("dialdeck.theme") as Theme) || "system",
 
-  recentsSeenAt: Number(safeGet("dialdeck.recentsSeen")) || Date.now(),
+  recentsSeenAt: Date.now(),
   markRecentsSeen: () => {
     const now = Date.now();
-    safeSet("dialdeck.recentsSeen", String(now));
+    uset("recentsSeen", String(now));
     set({ recentsSeenAt: now });
   },
 
@@ -183,7 +185,7 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   setActiveProfile: (id) => {
-    safeSet("dialdeck.profile", id ? String(id) : "");
+    uset("profile", id ? String(id) : "");
     set({ activeProfileId: id });
   },
 
@@ -198,16 +200,26 @@ export const useApp = create<AppState>((set, get) => ({
     await api.post("/api/auth/logout", { push_endpoint }).catch(() => {});
     // Drop this browser's push subscription too: it must not ring for the next person who signs in here.
     await unsubscribeThisDevice().catch(() => {});
-    wipeUser(set);
+    wipeUser(set, true);
   },
 
   authLost: false,
   dropSession: () => {
     // The session is gone server-side, so the push subscription is useless (and would ring for the next user).
     void unsubscribeThisDevice().catch(() => {});
-    wipeUser(set);
+    wipeUser(set, false);
   },
 }));
+
+// Follow the signed-in user: per-user settings are read and written under their id (lib/storage.ts).
+useApp.subscribe((s, prev) => {
+  const id = s.user?.id ?? null;
+  if (id === (prev.user?.id ?? null)) return;
+  setStorageUser(id);
+  if (id === null) return;
+  adoptLegacyKeys(id);
+  useApp.setState({ activeProfileId: Number(uget("profile")) || null, recentsSeenAt: Number(uget("recentsSeen")) || Date.now() });
+});
 
 // Session expired (a 401 from the API or the phone socket). Only flag it: App signs out right away,
 // or once the current call ends (signing out tears down the phone and would hang up a live call).

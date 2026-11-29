@@ -3,6 +3,7 @@ import { useSyncExternalStore } from "react";
 import { api, ApiError } from "../api";
 import { forgetRingtone, getRegion, type Region, REGIONS, setDefaultRingtone, setRegion } from "../phone/tones";
 import { apiUrl } from "./base";
+import { uget, uset } from "./storage";
 
 export type Builtin = { id: string; label: string; file: string; seconds: number };
 export type Custom = { id: number; label: string; mime: string; size: number };
@@ -10,14 +11,13 @@ type Prefs = { ringtone: string; ring_region: string };
 
 export const MAX_CUSTOM = 5;
 export const MAX_BYTES = 2 * 1024 * 1024;
-const CACHE_KEY = "dialdeck.ringtones";
 const FALLBACK = "builtin:classic";
 
 type State = { builtins: Builtin[]; customs: Custom[]; choice: string; adminDefault: string; loaded: boolean };
 
 function readCache(): Partial<State> {
   try {
-    return JSON.parse(localStorage.getItem(CACHE_KEY) || "{}");
+    return JSON.parse(uget("ringtones") || "{}");
   } catch {
     return {};
   }
@@ -36,12 +36,8 @@ const listeners = new Set<() => void>();
 function commit(patch: Partial<State>) {
   state = { ...state, ...patch };
   setDefaultRingtone(effectiveChoice());
-  try {
-    const { builtins, customs, choice, adminDefault } = state;
-    localStorage.setItem(CACHE_KEY, JSON.stringify({ builtins, customs, choice, adminDefault }));
-  } catch {
-    /* ignore */
-  }
+  const { builtins, customs, choice, adminDefault } = state;
+  uset("ringtones", JSON.stringify({ builtins, customs, choice, adminDefault }));
   listeners.forEach((fn) => fn());
 }
 
@@ -60,7 +56,15 @@ export function effectiveChoice(): string {
 
 setDefaultRingtone(effectiveChoice());
 
-/** Drop the user's choice and custom tones from memory (sign-out); storage is wiped by clearUserData. */
+/** Load the signed-in user's cached choice and tones (sign-in); the server answer follows. */
+export function reloadRingtones() {
+  const c = readCache();
+  state = { ...state, customs: c.customs ?? [], choice: c.choice ?? "", adminDefault: c.adminDefault ?? "", loaded: false };
+  setDefaultRingtone(effectiveChoice());
+  listeners.forEach((fn) => fn());
+}
+
+/** Drop the user's choice and custom tones from memory (sign-out); the cache stays stored for its user. */
 export function resetRingtones() {
   state = { ...state, customs: [], choice: "", adminDefault: "", loaded: false };
   setDefaultRingtone(effectiveChoice());

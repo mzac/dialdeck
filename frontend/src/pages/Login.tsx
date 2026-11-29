@@ -43,16 +43,19 @@ function LoginForm() {
   const [totp, setTotp] = useState("");
   const [needTotp, setNeedTotp] = useState(false);
   const [firstRun, setFirstRun] = useState(false);
+  const [legacy, setLegacy] = useState<{ username: string; password: string } | null>(null);
   const [oidc, setOidc] = useState<{ enabled: boolean; label: string } | null>(null);
 
   useEffect(() => {
     api
       .get<{
         first_run?: boolean;
+        default_login?: { username: string; password: string };
         oidc?: { enabled: boolean; label: string };
       }>("/api/auth/hint")
       .then((r) => {
         setFirstRun(!!r.first_run);
+        setLegacy(r.default_login ?? null);
         if (r.oidc?.enabled) setOidc(r.oidc);
       })
       .catch(() => {});
@@ -97,6 +100,11 @@ function LoginForm() {
             </a>
             <p className="text-center text-xs text-muted">{t("login.orUseAccount")}</p>
           </>
+        )}
+        {legacy && (
+          <div className="rounded-xl border border-accent/40 bg-accent/10 p-3 text-sm">
+            {t("login.firstRunDefault", { user: legacy.username, pass: legacy.password })}
+          </div>
         )}
         {firstRun && <div className="rounded-xl border border-accent/40 bg-accent/10 p-3 text-sm">{t("login.firstRunLog")}</div>}
         <div>

@@ -54,6 +54,7 @@ export type User = {
   role: "admin" | "user";
   is_disabled: boolean;
   must_change_password: boolean;
+  sso_linked?: boolean; // signs in through the identity provider (only on /api/auth/me)
 };
 
 export type Codec = "ulaw" | "alaw" | "g722" | "opus";
