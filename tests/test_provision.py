@@ -6,7 +6,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 
 from backend import database, totp
-from backend.crypto import encrypt
+from backend.crypto import ctx_totp, encrypt
 from backend.models import User
 from backend.models_ops import UserTotp
 from backend.models_provision import ProvisionToken
@@ -109,8 +109,9 @@ async def test_wrong_purpose_and_unknown(app, make_user, admin):
 async def test_totp_required_on_redeem(app, make_user):
     alice = await make_user("alice")
     secret = totp.new_secret()
+    user_id = await uid(alice)
     async with database.SessionLocal() as db:
-        db.add(UserTotp(user_id=await uid(alice), secret_encrypted=encrypt(secret), enabled=True))
+        db.add(UserTotp(user_id=user_id, secret_encrypted=encrypt(secret, ctx_totp(user_id)), enabled=True))
         await db.commit()
     tok = (await alice.post("/api/provision/qr", json={})).json()["token"]
     async with await anon(app) as dev:

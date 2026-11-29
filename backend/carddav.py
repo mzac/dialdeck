@@ -383,7 +383,9 @@ async def sync_account(db: AsyncSession, account_id: int) -> CarddavAccount | No
 
 
 async def _sync(db: AsyncSession, acc: CarddavAccount) -> None:
-    s = _Session(acc, crypto.decrypt(acc.secret_ciphertext) if acc.secret_ciphertext else "")
+    s = _Session(
+        acc, crypto.decrypt(acc.secret_ciphertext, crypto.ctx_carddav(acc.owner_id)) if acc.secret_ciphertext else ""
+    )
     if not acc.book_url:
         acc.book_url = await s.discover()
     existing = {c.href: c for c in await db.scalars(select(CarddavCard).where(CarddavCard.account_id == acc.id))}

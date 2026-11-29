@@ -8,15 +8,12 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import config, settings, totp
+from .. import config, settings
 from ..asterisk.manager import asterisk
-from ..auth import totp_throttle
-from ..crypto import decrypt
 from ..database import get_db
 from ..deps import current_user, require_admin
 from ..models import User
-from ..models_ops import UserTotp
-from .auth import check_password
+from .auth import reauth
 
 log = logging.getLogger("dialdeck.settings")
 router = APIRouter(prefix="/api/admin/settings", tags=["settings"])
@@ -46,24 +43,7 @@ async def _body(extra: dict | None = None) -> dict:
     }
 
 
-async def _reauth(admin: User, db: AsyncSession, password: str | None, code: str | None) -> None:
-    if not password:
-        raise HTTPException(401, "password_required")
-    check_password(admin, password)
-    row = await db.get(UserTotp, admin.id)
-    if row and row.enabled:
-        key = str(admin.id)
-        if totp_throttle.blocked(key):
-            raise HTTPException(429, "Too many wrong codes. Try again in a few minutes.")
-        if not code:
-            raise HTTPException(401, "totp_required")
-        step = totp.verify(decrypt(row.secret_encrypted), code, row.last_step)
-        if step is None:
-            totp_throttle.fail(key)
-            raise HTTPException(401, "Wrong code")
-        totp_throttle.reset(key)
-        row.last_step = step
-        await db.commit()
+_reauth = reauth  # password (+ TOTP) re-entry, shared with the user admin routes
 
 
 @router.get("")

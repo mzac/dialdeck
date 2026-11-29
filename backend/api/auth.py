@@ -16,17 +16,22 @@ from ..auth import (
     current_sid,
     hash_password,
     issue_session,
+    claim_totp_step,
+    close_user_sockets,
+    device_known,
     reauth_throttle,
     revoke_sessions,
     throttle,
     totp_throttle,
     user_throttle,
+    verify_or_dummy,
     verify_password,
 )
-from ..crypto import decrypt, encrypt
+from ..crypto import ctx_totp, decrypt, encrypt
 from ..database import get_db
 from ..deps import current_user, current_user_any, user_from_cookie
 from ..models import User
+from ..profiles import rotate_web_passwords
 from ..models_ops import OidcLink, UserTotp
 from ..schemas import ChangePasswordIn, LoginIn, UserOut
 
@@ -39,35 +44,29 @@ class LoginBody(LoginIn):
 
 @router.get("/hint")
 async def login_hint(db: AsyncSession = Depends(get_db)):
-    """Tells the login page the default credentials (fresh install, until changed) and whether OIDC is on."""
-    out = {"default_login": None, "oidc": {"enabled": config.OIDC_ENABLED, "label": config.OIDC_LABEL}}
+    """Tells the login page whether OIDC is on and whether this is a first run (the generated admin password is
+    in the container log). Never returns a credential."""
+    out = {"first_run": False, "oidc": {"enabled": config.OIDC_ENABLED, "label": config.OIDC_LABEL}}
     if config.ADMIN_PASSWORD:
         return out
     admin = await db.scalar(select(User).where(User.username == config.ADMIN_USERNAME))
-    if admin and admin.must_change_password and _is_default_password(admin.password_hash):
-        out["default_login"] = {"username": config.ADMIN_USERNAME, "password": "admin"}
+    out["first_run"] = bool(admin and admin.must_change_password and admin.last_login_at is None)
     return out
-
-
-_default_checked: dict[str, bool] = {}
-
-
-def _is_default_password(password_hash: str) -> bool:
-    """Cached per hash so this unauthenticated endpoint can't be used to burn CPU on bcrypt."""
-    if password_hash not in _default_checked:
-        _default_checked.clear()
-        _default_checked[password_hash] = verify_password("admin", password_hash)
-    return _default_checked[password_hash]
 
 
 @router.post("/login", response_model=UserOut)
 async def login(body: LoginBody, request: Request, response: Response, db: AsyncSession = Depends(get_db)):
     username = body.username.strip().lower()
     key = f"{request.client.host if request.client else '?'}|{username}"
-    if throttle.blocked(key) or user_throttle.blocked(username):
-        raise HTTPException(429, "Too many failed sign-ins. Try again in a few minutes.")
     user = await db.scalar(select(User).where(User.username == username))
-    if not user or user.is_disabled or not verify_password(body.password, user.password_hash):
+    # The per-username budget (any source IP) exists to stop IP-rotating guessers, but strangers must not be able to
+    # lock a person out of their own browser: a cookie genuinely issued to this user bypasses it (the per-IP budget
+    # still applies).
+    known_device = bool(user) and device_known(request.cookies.get(COOKIE_NAME), user.id)
+    if throttle.blocked(key) or (user_throttle.blocked(username) and not known_device):
+        raise HTTPException(429, "Too many failed sign-ins. Try again in a few minutes.")
+    pw_ok = verify_or_dummy(body.password, user.password_hash if user else None)  # same cost for unknown users
+    if not user or user.is_disabled or not pw_ok:
         throttle.fail(key)
         user_throttle.fail(username)
         raise HTTPException(401, "Wrong username or password")
@@ -78,13 +77,12 @@ async def login(body: LoginBody, request: Request, response: Response, db: Async
             raise HTTPException(429, "Too many wrong codes. Try again in a few minutes.")
         if not body.totp:
             raise HTTPException(401, "totp_required")
-        step = totp.verify(decrypt(row.secret_encrypted), body.totp, row.last_step)
-        if step is None:
+        step = totp.verify(decrypt(row.secret_encrypted, ctx_totp(row.user_id)), body.totp, row.last_step)
+        if step is None or not await claim_totp_step(db, user.id, step):  # the claim also stops a replay race
             throttle.fail(key)
             user_throttle.fail(username)
             totp_throttle.fail(str(user.id))
             raise HTTPException(401, "Wrong code")
-        row.last_step = step
         totp_throttle.reset(str(user.id))
     throttle.reset(key)
     user.last_login_at = datetime.now(timezone.utc)
@@ -125,9 +123,12 @@ async def logout(request: Request, response: Response, db: AsyncSession = Depend
         from ..auth import forget_session
         from ..models_sessions import UserSession
 
+        owner = await db.scalar(select(UserSession.user_id).where(UserSession.id == sid))
         await db.execute(update(UserSession).where(UserSession.id == sid).values(revoked=True))
         await db.commit()
         forget_session(sid)
+        if owner is not None:
+            close_user_sockets(owner, only_sid=sid)
     response.delete_cookie(COOKIE_NAME, path=config.BASE_PATH)
     if config.BASE_PATH != "/":  # a leftover Path=/ cookie from before the move would shadow this one
         response.delete_cookie(COOKIE_NAME, path="/")
@@ -157,8 +158,7 @@ async def change_password(
     user: User = Depends(current_user_any),
     db: AsyncSession = Depends(get_db),
 ):
-    if not verify_password(body.current_password, user.password_hash):
-        raise HTTPException(400, "Current password is wrong")
+    check_password(user, body.current_password, "Current password is wrong")
     if body.new_password == body.current_password:
         raise HTTPException(400, "Choose a different password")
     user.password_hash = hash_password(body.new_password)
@@ -168,6 +168,7 @@ async def change_password(
     keep = await issue_session(db, request, response, user, reuse=True)
     await revoke_sessions(db, user.id, keep=keep)
     await db.commit()
+    await rotate_web_passwords(db, user.id)
     return user
 
 
@@ -184,6 +185,7 @@ async def logout_others(
     keep = await issue_session(db, request, response, user, reuse=True)
     await revoke_sessions(db, user.id, keep=keep)
     await db.commit()
+    await rotate_web_passwords(db, user.id)
     return {"ok": True}
 
 
@@ -210,15 +212,36 @@ def _totp_guard(user: User) -> str:
     return key
 
 
-def check_password(user: User, password: str) -> None:
+def check_password(user: User, password: str, wrong: str = "Wrong password") -> None:
     """Re-authentication for sensitive actions: right password or 400, throttled per user."""
     key = str(user.id)
     if reauth_throttle.blocked(key):
         raise HTTPException(429, "Too many wrong passwords. Try again in a few minutes.")
     if not verify_password(password, user.password_hash):
         reauth_throttle.fail(key)
-        raise HTTPException(400, "Wrong password")
+        raise HTTPException(400, wrong)
     reauth_throttle.reset(key)
+
+
+async def reauth(user: User, db: AsyncSession, password: str | None, code: str | None) -> None:
+    """Full re-authentication for admin actions that could mint or take over access: the current password and, when
+    two-step sign-in is on, a fresh code. 401 `password_required` / `totp_required` tell the UI what to ask for."""
+    if not password:
+        raise HTTPException(401, "password_required")
+    check_password(user, password)
+    row = await db.get(UserTotp, user.id)
+    if row and row.enabled:
+        key = str(user.id)
+        if totp_throttle.blocked(key):
+            raise HTTPException(429, "Too many wrong codes. Try again in a few minutes.")
+        if not code:
+            raise HTTPException(401, "totp_required")
+        step = totp.verify(decrypt(row.secret_encrypted, ctx_totp(row.user_id)), code, row.last_step)
+        if step is None or not await claim_totp_step(db, user.id, step):
+            totp_throttle.fail(key)
+            raise HTTPException(401, "Wrong code")
+        totp_throttle.reset(key)
+        await db.commit()
 
 
 @router.get("/totp")
@@ -236,9 +259,9 @@ async def totp_setup(body: PasswordIn, user: User = Depends(current_user), db: A
         raise HTTPException(409, "Two-step sign-in is already on")
     secret = totp.new_secret()
     if row:
-        row.secret_encrypted = encrypt(secret)
+        row.secret_encrypted = encrypt(secret, ctx_totp(user.id))
     else:
-        db.add(UserTotp(user_id=user.id, secret_encrypted=encrypt(secret), enabled=False))
+        db.add(UserTotp(user_id=user.id, secret_encrypted=encrypt(secret, ctx_totp(user.id)), enabled=False))
     await db.commit()
     return {"secret": secret, "uri": totp.otpauth_uri(secret, user.username)}
 
@@ -255,7 +278,7 @@ async def totp_enable(
     row = await db.get(UserTotp, user.id)
     if not row:
         raise HTTPException(400, "Start setup first")
-    step = totp.verify(decrypt(row.secret_encrypted), body.code)
+    step = totp.verify(decrypt(row.secret_encrypted, ctx_totp(row.user_id)), body.code)
     if step is None:
         totp_throttle.fail(key)
         raise HTTPException(400, "That code is wrong. Check the time on your phone and try again.")
@@ -266,6 +289,7 @@ async def totp_enable(
     keep = await issue_session(db, request, response, user, reuse=True)
     await revoke_sessions(db, user.id, keep=keep)
     await db.commit()
+    await rotate_web_passwords(db, user.id)
     return {"enabled": True}
 
 
@@ -283,8 +307,12 @@ async def totp_disable(
     row = await db.get(UserTotp, user.id)
     if not row:
         return {"enabled": False}
-    step = totp.verify(decrypt(row.secret_encrypted), body.code, row.last_step) if row.enabled else 0
-    if step is None:
+    step = (
+        totp.verify(decrypt(row.secret_encrypted, ctx_totp(row.user_id)), body.code, row.last_step)
+        if row.enabled
+        else 0
+    )
+    if step is None or (row.enabled and not await claim_totp_step(db, user.id, step)):
         totp_throttle.fail(key)
         raise HTTPException(400, "Wrong code")
     totp_throttle.reset(key)
@@ -306,8 +334,9 @@ def _oidc_redirect_uri(request: Request) -> str:
     return config.OIDC_REDIRECT_URL or str(request.base_url).rstrip("/") + config.under_base("/api/auth/oidc/callback")
 
 
-def _oidc_fail(message: str) -> RedirectResponse:
-    resp = RedirectResponse(config.under_base("/?") + urllib.parse.urlencode({"sso_error": message}), status_code=303)
+# The login page maps these short codes to translated messages (Login.tsx); never put free text or names here.
+def _oidc_fail(code: str) -> RedirectResponse:
+    resp = RedirectResponse(config.under_base("/?") + urllib.parse.urlencode({"sso_error": code}), status_code=303)
     resp.delete_cookie(OIDC_COOKIE, path=config.under_base("/api/auth/oidc"))
     return resp
 
@@ -317,7 +346,7 @@ async def _oidc_redirect(request: Request, connect_user: int | None):
         endpoint = (await sso.discovery())["authorization_endpoint"]
     except (sso.OIDCError, KeyError) as exc:
         sso.log.warning("OIDC discovery failed: %s", exc)
-        return _oidc_fail("The sign-in provider is unreachable")
+        return _oidc_fail("unreachable")
     state, nonce = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
     verifier, challenge = sso.pkce_pair()
     params = {
@@ -371,9 +400,9 @@ async def oidc_callback(
         raise HTTPException(404, "OIDC is not configured")
     saved = sso.unpack_state(request.cookies.get(OIDC_COOKIE, ""))
     if error:
-        return _oidc_fail("Sign-in was cancelled or refused")
+        return _oidc_fail("refused")
     if not saved or not code or not secrets.compare_digest(saved["s"], state):
-        return _oidc_fail("Sign-in expired. Please try again")
+        return _oidc_fail("expired")
     issuer, client_id = config.OIDC_ISSUER, config.OIDC_CLIENT_ID
     try:
         tokens = await sso.exchange_code(code, saved["v"], _oidc_redirect_uri(request))
@@ -384,7 +413,7 @@ async def oidc_callback(
             claims = sso.validate_id_token(id_token, await sso.jwks(force=True), issuer, client_id, saved["n"])
     except (sso.OIDCError, KeyError) as exc:
         sso.log.warning("OIDC sign-in failed: %s", exc)
-        return _oidc_fail("Sign-in failed")
+        return _oidc_fail("failed")
 
     subject = str(claims["sub"])[:255]
     link = await db.scalar(select(OidcLink).where(OidcLink.issuer == issuer, OidcLink.subject == subject))
@@ -393,18 +422,18 @@ async def oidc_callback(
     if saved.get("c") is not None:
         me_user = await user_from_cookie(request.cookies.get(COOKIE_NAME), db)
         if not me_user or me_user.id != saved["c"]:
-            return _oidc_fail("Sign in again before connecting SSO")
+            return _oidc_fail("signin_required")
         if link and link.user_id != me_user.id:
-            return _oidc_fail("That identity is already connected to another account")
+            return _oidc_fail("identity_taken")
         if not link:
             if await db.scalar(select(OidcLink).where(OidcLink.issuer == issuer, OidcLink.user_id == me_user.id)):
-                return _oidc_fail("Your account is already connected to a different identity")
+                return _oidc_fail("account_linked")
             db.add(OidcLink(issuer=issuer, subject=subject, user_id=me_user.id))
             try:
                 await db.commit()
             except IntegrityError:
                 await db.rollback()
-                return _oidc_fail("That identity is already connected")
+                return _oidc_fail("identity_connected")
         resp = RedirectResponse(config.under_base("/?sso_connected=1"), status_code=303)
         resp.delete_cookie(OIDC_COOKIE, path=config.under_base("/api/auth/oidc"))
         return resp
@@ -417,7 +446,7 @@ async def oidc_callback(
     if not user:
         username = sso.username_from_claims(claims)
         if not username:
-            return _oidc_fail("Your account has no usable username")
+            return _oidc_fail("no_username")
         existing = await db.scalar(select(User).where(User.username == username))
         if existing:
             # Never link by name by default: whoever controls a username at the provider must not get that local
@@ -431,10 +460,7 @@ async def oidc_callback(
             )
             if not linkable:
                 sso.log.warning("OIDC sign-in refused: a local account %r exists and is not linked", username)
-                return _oidc_fail(
-                    f"A local account named {username!r} already exists. Sign in with its password, "
-                    "then use Connect SSO in your settings"
-                )
+                return _oidc_fail("local_exists")
             user = existing
         elif config.OIDC_AUTOCREATE:
             user = User(username=username, password_hash=hash_password(secrets.token_urlsafe(32)), role="user")
@@ -446,21 +472,21 @@ async def oidc_callback(
                 link = await db.scalar(select(OidcLink).where(OidcLink.issuer == issuer, OidcLink.subject == subject))
                 user = await db.get(User, link.user_id) if link else None
                 if not user:
-                    return _oidc_fail("Sign-in conflicted with another request. Please try again")
+                    return _oidc_fail("conflict")
         else:
-            return _oidc_fail(f"No DialDeck account for {username!r}. Ask an admin to create it")
+            return _oidc_fail("no_account")
         if not link:
             db.add(OidcLink(issuer=issuer, subject=subject, user_id=user.id))
     if user.is_disabled:
         await db.rollback()
-        return _oidc_fail("This account is disabled")
+        return _oidc_fail("disabled")
     await sso.sync_admin_role(db, user, sso.claims_are_admin(claims), bool(config.OIDC_ADMIN_GROUP), "OIDC")
     user.last_login_at = datetime.now(timezone.utc)
     try:
         await db.commit()
     except IntegrityError:
         await db.rollback()
-        return _oidc_fail("Sign-in conflicted with another request. Please try again")
+        return _oidc_fail("conflict")
     resp = RedirectResponse(config.under_base("/"), status_code=303)
     await issue_session(db, request, resp, user, hours=config.OIDC_SESSION_HOURS)
     resp.delete_cookie(OIDC_COOKIE, path=config.under_base("/api/auth/oidc"))

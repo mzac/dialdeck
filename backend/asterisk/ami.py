@@ -7,6 +7,13 @@ from .. import config
 HOST, USER = "127.0.0.1", "dialdeck"
 
 
+DUPLICATE_KEY = "\0duplicate"  # cannot occur as a real header name
+
+
+# Our own UserEvents repeat these two on purpose (the channel's own header, then the one the dialplan adds).
+_EXPECTED_DUPLICATES = ("Uniqueid", "Channel")
+
+
 class AMIError(Exception):
     pass
 
@@ -23,9 +30,15 @@ async def _read_message(reader: asyncio.StreamReader) -> dict[str, str]:
                 return msg
             continue
         key, _, value = line.partition(":")
-        # Keep the FIRST value of a duplicate header: values we don't control (e.g. caller name) must
-        # never be able to override the headers the dialplan wrote before them.
-        msg.setdefault(key.strip(), value.strip())
+        # Keep the FIRST value of a duplicate header, and flag the message: Asterisk never sends one header twice, so
+        # a repeat (other than the two we add ourselves) means attacker-controlled text (a caller name with CR/LF) was written into an event. Consumers of
+        # UserEvents drop flagged messages (manager._trusted_user_event).
+        key = key.strip()
+        if key in msg:
+            if key not in _EXPECTED_DUPLICATES:
+                msg[DUPLICATE_KEY] = "1"
+        else:
+            msg[key] = value.strip()
 
 
 def _encode(fields: dict[str, str]) -> bytes:

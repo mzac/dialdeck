@@ -4,15 +4,21 @@ import asyncio
 import logging
 import re
 import secrets
+import time
 from collections import OrderedDict
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
 from .. import config, database
-from ..auth import COOKIE_NAME
+from sqlalchemy import select
+
+from .. import sso
+from ..auth import COOKIE_NAME, SocketHandle, register_socket, token_sid, token_via, unregister_socket
+from ..csrf import origin_matches
+from ..models import SipProfile
 from ..deps import user_from_cookie
 
 router = APIRouter()
@@ -31,13 +37,50 @@ _REPLACES_RE = re.compile(r"replaces\s*=\s*([^&>\s]+)", re.I)
 _TAG_RE = re.compile(r";\s*tag\s*=\s*([^;>\s,]+)", re.I)
 
 
+_HEAD_END = re.compile(r"\r?\n\r?\n")
+_BLANKISH = re.compile(r"(?:^|\n)[ \t]+\r?(?:\n|$)")  # a line of only whitespace
+_BARE_CR = re.compile(r"\r(?!\n)")
+# Headers that may legitimately contain the word "replaces" (option tags); anywhere else it is refused.
+_REPLACES_OK = ("replaces", "refer-to", "r", "k", "supported", "require", "allow", "proxy-require", "unsupported")
+
+
+def split_message(raw: str) -> tuple[str, str]:
+    """(header block, rest). The header block ends at the first empty line, exactly as pjsip finds it (CRLF or bare LF):
+    a whitespace-only line does NOT end it, which is why the proxy must not treat it as the end either."""
+    raw = raw.lstrip("\r\n")
+    m = _HEAD_END.search(raw)
+    return (raw[: m.start()], raw[m.end() :]) if m else (raw, "")
+
+
+def malformed(raw: str) -> bool:
+    """A header block no honest SIP stack sends: a whitespace-only line or a bare CR before the real end of headers
+    (parsers disagree on where the headers stop, so the proxy and Asterisk could see different headers)."""
+    head, _ = split_message(raw)
+    return bool(_BLANKISH.search(head) or _BARE_CR.search(head))
+
+
+def stray_replaces(raw: str) -> bool:
+    """Backstop: the word "replaces" (also percent-encoded, one or two layers) outside the headers that may carry it (a body, e.g. SDP, is not a header)."""
+    for layer in (raw, unquote(raw), unquote(unquote(raw))):
+        if "replaces" not in layer.lower():
+            continue
+        h, _b = split_message(layer)
+        name = ""
+        for ln in re.split(r"\r?\n", h)[1:]:
+            if ln[:1] not in (" ", "\t"):  # a folded line belongs to the header before it
+                name = ln.partition(":")[0].strip().lower()
+            if "replaces" in ln.lower() and name not in _REPLACES_OK:
+                return True
+    return False
+
+
 def parse_sip(raw: str) -> tuple[str, dict[str, list[str]]] | None:
     """(start line, headers) of a SIP message, or None when it is not one (e.g. a keep-alive).
 
     Header names are lower-cased with compact forms expanded; folded lines are joined; the body is ignored.
     """
-    head = re.split(r"\r?\n[ \t]*\r?\n|\r[ \t]*\r", raw, maxsplit=1)[0]
-    lines = re.split(r"\r\n|\n|\r", head.lstrip("\r\n"))
+    head, _ = split_message(raw)
+    lines = re.split(r"\r?\n", head)
     if not lines or not lines[0].strip():
         return None
     start = lines[0].strip()
@@ -92,7 +135,7 @@ def single_message(raw: str) -> bool:
     """True when the frame holds exactly one SIP message: after the headers there must be Content-Length bytes (a
     missing header counts as 0, as it does for Asterisk's stream transports), nothing more. Otherwise a second
     message could ride along unchecked."""
-    parts = re.split(r"\r?\n[ \t]*\r?\n|\r[ \t]*\r", raw.lstrip("\r\n"), maxsplit=1)
+    parts = split_message(raw)
     msg = parse_sip(raw)
     if msg is None:
         return True
@@ -100,7 +143,7 @@ def single_message(raw: str) -> bool:
     if lengths is None or len(set(lengths)) > 1:
         return False
     want = lengths[0] if lengths else 0
-    body = (parts[1] if len(parts) > 1 else "").encode("utf-8", "replace")
+    body = parts[1].encode("utf-8", "replace")
     if len(body) == want:
         return True
     return len(body) > want and not body[want:].strip(b"\r\n")  # tolerate trailing CRLF keep-alive
@@ -135,6 +178,10 @@ def _split_replaces(value: str) -> tuple[str, set[str]]:
         if p.lower().startswith(("to-tag=", "from-tag=")) and "=" in p
     }
     return parts[0], tags
+
+
+class _SessionEnded(Exception):
+    pass
 
 
 class ReplacesGuard:
@@ -186,6 +233,9 @@ class ReplacesGuard:
             blob = raw.lower() + unquote(raw).lower()
             return ("replaces" not in blob, None, "")
         start, headers = msg
+        if malformed(raw) or stray_replaces(raw):
+            self.reject = 400
+            return False, headers, start
         if not single_message(raw):
             self.reject = 400  # pipelined or truncated: only the first message would have been checked
             return False, headers, start
@@ -234,12 +284,42 @@ def forbidden_response(start: str, headers: dict[str, list[str]], status: int = 
     return "\r\n".join(lines)
 
 
+# ---- Endpoint binding ----------------------------------------------------------------------------------------
+# The browser legs are Asterisk endpoints pN-web (N = profile id). A socket may only talk as the endpoints of profiles
+# its own user owns: any frame naming another profile's endpoint (From/To/Contact/Authorization username/request URI,
+# percent-encoded or not) is refused, so a signed-in user can't REGISTER as, or call through, someone else's line even
+# if they somehow learned that line's browser password.
+
+_ENDPOINT_RE = re.compile(r"(?<![a-z0-9])p(\d{1,12})-(?:web|up|out|in)(?![a-z0-9-])")
+RECHECK_SECONDS = 10  # how often an open socket re-validates its login session
+
+
+def foreign_endpoints(raw: str, own: set[int]) -> set[int]:
+    """Profile ids named by pN-(web|up|out|in) tokens in the frame that are not in `own`."""
+    blob = raw.lower() + "\n" + unquote(raw).lower()
+    return {int(n) for n in _ENDPOINT_RE.findall(blob)} - own
+
+
+async def _own_profile_ids(user_id: int) -> set[int]:
+    async with database.SessionLocal() as db:
+        return set((await db.scalars(select(SipProfile.id).where(SipProfile.owner_id == user_id))).all())
+
+
 def _same_origin(ws: WebSocket) -> bool:
-    origin = ws.headers.get("origin")
-    if not origin:
+    if not ws.headers.get("origin"):
         return True  # non-browser client; still needs the cookie
-    host = ws.headers.get("x-forwarded-host") or ws.headers.get("host", "")
-    return urlparse(origin).netloc == host.split(",")[0].strip()
+    return origin_matches(ws.headers, ws.scope)
+
+
+async def _ws_user(ws: WebSocket, token: str | None):
+    """The signed-in user of this socket, by the same rules as deps.current_user_any: a trusted proxy's header wins,
+    and a session minted from the proxy header dies when the proxy stops vouching for it."""
+    async with database.SessionLocal() as db:
+        if sso.proxy_header_active(ws):
+            return await sso.proxy_user(ws, db)
+        if sso.request_from_trusted_proxy(ws) and token_via(token) == "proxy":
+            return None
+        return await user_from_cookie(token, db)
 
 
 @router.websocket("/ws-sip")
@@ -247,11 +327,13 @@ async def ws_sip(ws: WebSocket):
     if not _same_origin(ws):
         await ws.close(code=4403)
         return
-    async with database.SessionLocal() as db:
-        user = await user_from_cookie(ws.cookies.get(COOKIE_NAME), db)
+    token = ws.cookies.get(COOKIE_NAME)
+    user = await _ws_user(ws, token)
     if not user or user.must_change_password:
         await ws.close(code=4401)
         return
+    own = await _own_profile_ids(user.id)
+    own_checked = time.monotonic()
 
     try:
         upstream = await connect(
@@ -277,6 +359,20 @@ async def ws_sip(ws: WebSocket):
             raw = data if isinstance(data, str) else data.decode("utf-8", "replace")
             if len(raw) > _FRAME_LIMIT:
                 continue  # Asterisk's own limit is far lower; nothing legitimate is this big
+            nonlocal own, own_checked
+            foreign = foreign_endpoints(raw, own)
+            if foreign and time.monotonic() - own_checked > 2:  # a line added since this socket opened?
+                own, own_checked = await _own_profile_ids(user.id), time.monotonic()
+                foreign = foreign_endpoints(raw, own)
+            if foreign:
+                log.warning(
+                    "user %s: blocked SIP frame naming another account's endpoint (%s)", user.id, sorted(foreign)
+                )
+                parsed = parse_sip(raw)
+                resp = forbidden_response(parsed[0], parsed[1]) if parsed else None
+                if resp:
+                    await ws.send_text(resp)
+                continue
             ok, headers, start = guard.from_browser(raw)
             if not ok:
                 log.warning(
@@ -298,17 +394,43 @@ async def ws_sip(ws: WebSocket):
             else:
                 await ws.send_text(data)
 
-    tasks = [asyncio.create_task(browser_to_asterisk()), asyncio.create_task(asterisk_to_browser())]
+    close_code = 1000
+
+    async def revalidate():
+        """A logged-out, revoked, disabled or password-changed session must not keep a phone line open."""
+        while True:
+            await asyncio.sleep(RECHECK_SECONDS)
+            current = await _ws_user(ws, token)
+            if not current or current.id != user.id or current.must_change_password:
+                raise _SessionEnded
+
+    tasks = [
+        asyncio.create_task(browser_to_asterisk()),
+        asyncio.create_task(asterisk_to_browser()),
+        asyncio.create_task(revalidate()),
+    ]
+
+    def kill() -> None:  # revoke_sessions() / logout: close this socket right now
+        for t in tasks:
+            t.cancel()
+
+    handle = SocketHandle(user.id, token_sid(token), kill)
+    register_socket(handle)
     try:
-        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        if all(t.cancelled() for t in done) or any(
+            not t.cancelled() and isinstance(t.exception(), _SessionEnded) for t in done
+        ):
+            close_code = 4401
     except (WebSocketDisconnect, ConnectionClosed):
         pass
     finally:
+        unregister_socket(handle)
         for t in tasks:
             t.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         await upstream.close()
         try:
-            await ws.close()
+            await ws.close(code=close_code)
         except Exception:  # noqa: BLE001  browser already gone
             pass

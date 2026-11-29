@@ -13,6 +13,7 @@ import { ringOverrideFor } from "./lib/alertInfo";
 import Layout from "./components/Layout";
 import { parseCallIntent } from "./lib/push";
 import { useKeyboard } from "./lib/keyboard";
+import "./lib/userReset";
 import { phone, usePhone } from "./phone/engine";
 import ChangePassword from "./pages/ChangePassword";
 import Login from "./pages/Login";
@@ -43,7 +44,7 @@ export default function App() {
   useEffect(() => {
     void loadMe();
     // Opened from a call notification: switch to the called account so the call reaches us.
-    const openFrom = (url: string, answer = false) => {
+    const openFrom = (url: string, answer = false, caller?: string) => {
       const intent = parseCallIntent(url);
       // Reminder notification: ?dial=<n> pre-fills the dialer (a fresh window reads it from its own URL instead).
       try {
@@ -59,7 +60,7 @@ export default function App() {
       }
       if (intent) useApp.getState().setActiveProfile(intent.profile);
       // Answering only ever comes from the service worker (the notification's Answer button), never from the URL.
-      if (intent && answer) phone.autoAnswerNext(intent.profile);
+      if (intent && answer) phone.autoAnswerNext(intent.profile, 10000, caller);
       useApp.getState().setPage("phone");
       history.replaceState(null, "", "#phone");
     };
@@ -72,7 +73,9 @@ export default function App() {
     }
     const onMsg = (e: MessageEvent) => {
       if (e.data?.type !== "open") return;
-      openFrom(e.data.url, e.data.answer === true && Date.now() - Number(e.data.ts) < 10000);
+      openFrom(e.data.url, e.data.answer === true && Date.now() - Number(e.data.ts) < 10000,
+        typeof e.data.caller === "string" ? e.data.caller : undefined,
+      );
     };
     navigator.serviceWorker?.addEventListener("message", onMsg);
     navigator.serviceWorker?.controller?.postMessage({ type: "ready" }); // a window opened by the notification gets its intent now

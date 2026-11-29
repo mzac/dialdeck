@@ -123,12 +123,11 @@ def new_page(browser: Browser, mobile: bool = True) -> Page:
 def login(page: Page, user: str, pw: str, new_pw: str | None = None, use_hint: bool = False) -> None:
     page.goto(BASE)
     if use_hint:
-        expect(page.get_by_text("First run")).to_be_visible()
+        # First run: the login page no longer shows default credentials, only a pointer to the container log.
+        expect(page.get_by_text("First run", exact=False)).to_be_visible(timeout=15000)
         shot(page, "01-login-first-run")
-        page.get_by_role("button", name="Fill in for me").click()
-    else:
-        page.get_by_label("Username").fill(user)
-        page.get_by_label("Password").fill(pw)
+    page.get_by_label("Username").fill(user)
+    page.get_by_label("Password").fill(pw)
     page.get_by_role("button", name="Sign in").click()
     if new_pw:
         expect(page.get_by_text("Choose your own password")).to_be_visible()

@@ -18,7 +18,11 @@ spec:
       # Call audio is a range of UDP ports, which Kubernetes Services can't expose as a
       # range. hostNetwork lets Asterisk use the node's IP and ports directly, the usual
       # way to run VoIP on Kubernetes. See loadbalancer/ for the alternative.
+      # NOTE: the Helm chart (deploy/helm/dialdeck) is the recommended path: it defaults to a LoadBalancer Service (no
+      # hostNetwork, works under Pod Security "baseline"/"restricted") and can restrict SIP to your PBX. hostNetwork
+      # needs a namespace labelled pod-security.kubernetes.io/enforce=privileged and opens SIP/RTP/8000 on the node.
       hostNetwork: true
+      automountServiceAccountToken: false  # the app never talks to the Kubernetes API
       dnsPolicy: ClusterFirstWithHostNet
       securityContext:
         runAsUser: 1000
@@ -28,11 +32,13 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: dialdeck
-          image: ghcr.io/mzac/dialdeck:latest
+          # "edge" tracks main (hence Always). For production pin a release: kustomization.yaml `images:` newTag: 1.2.3
+          # (and then imagePullPolicy IfNotPresent), or a digest.
+          image: ghcr.io/mzac/dialdeck:edge
           imagePullPolicy: Always
           envFrom:
             - configMapRef: { name: dialdeck }
-            - secretRef: { name: dialdeck, optional: true }
+            - secretRef: { name: dialdeck, optional: false }  # SECRET_KEY: create it first, see secret.example.yaml
           ports:
             - { name: http, containerPort: 8000, protocol: TCP }
           volumeMounts:

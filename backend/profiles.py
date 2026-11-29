@@ -8,7 +8,7 @@ import secrets
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import config, crypto, sipsrv
+from . import config, crypto, sipsrv, upstream
 from .asterisk.manager import asterisk
 from .asterisk.render import ProfileConf, endpoint_names
 from .models import ProfileSettings, SipProfile, User
@@ -16,20 +16,42 @@ from .schemas import PROFILE_COLORS, ProfileOut, validate_alert_info, validate_c
 
 log = logging.getLogger("dialdeck")
 
-# Browser-leg credentials live only in memory: regenerated each container start and
-# whenever a profile is saved. The browser fetches them from /api/profiles/{id}/webrtc.
-_web_passwords: dict[int, str] = {}
+# Browser-leg (pN-web) credentials live only in memory: random per process, bound to the profile's owner and creation
+# time (SQLite reuses ids of deleted rows, and a reused id must never inherit its predecessor's password), and rotated
+# on every create / save / delete. The browser fetches them from /api/profiles/{id}/webrtc; a browser whose password
+# was rotated gets a 401/403 on its next REGISTER and fetches fresh ones (phone/engine.ts).
+_web_passwords: dict[int, tuple[tuple, str]] = {}
 
 
-def web_password(profile_id: int, rotate: bool = False) -> str:
-    if rotate or profile_id not in _web_passwords:
-        _web_passwords[profile_id] = secrets.token_urlsafe(24)
-    return _web_passwords[profile_id]
+def _binding(p: SipProfile) -> tuple:
+    return (p.owner_id, p.created_at.replace(tzinfo=None).isoformat() if p.created_at else "")  # SQLite drops tz
+
+
+def web_password(p: SipProfile, rotate: bool = False) -> str:
+    held = _web_passwords.get(p.id)
+    if rotate or held is None or held[0] != _binding(p):
+        held = (_binding(p), secrets.token_urlsafe(24))
+        _web_passwords[p.id] = held
+    return held[1]
+
+
+async def rotate_web_passwords(db: AsyncSession, user_id: int) -> None:
+    """New browser-leg credentials for all of a user's lines (their credentials or sessions changed) and push them to
+    Asterisk. Browsers that are still signed in fetch fresh ones when their next REGISTER is refused."""
+    rows = (await db.scalars(select(SipProfile).where(SipProfile.owner_id == user_id))).all()
+    for p in rows:
+        web_password(p, rotate=True)
+    if rows:
+        await sync_asterisk(db)
+
+
+def forget_web_password(profile_id: int) -> None:
+    _web_passwords.pop(profile_id, None)
 
 
 def _decryptable(p: SipProfile) -> bool:
     try:
-        crypto.decrypt(p.secret_ciphertext)
+        crypto.decrypt(p.secret_ciphertext, crypto.ctx_profile(p.owner_id))
         return True
     except Exception:  # noqa: BLE001
         return False
@@ -80,7 +102,7 @@ def to_out(p: SipProfile, color: str = "") -> ProfileOut:
 
 def to_conf(p: SipProfile) -> ProfileConf | None:
     try:
-        password = crypto.decrypt(p.secret_ciphertext)
+        password = crypto.decrypt(p.secret_ciphertext, crypto.ctx_profile(p.owner_id))
     except Exception:  # noqa: BLE001  wrong SECRET_KEY or corrupt row
         log.error("profile %s: cannot decrypt SIP password (was SECRET_KEY changed?); skipping", p.id)
         return None
@@ -97,7 +119,7 @@ def to_conf(p: SipProfile) -> ProfileConf | None:
         display_name=p.display_name,
         codecs=[c for c in p.codecs.split(",") if c],
         expiry=p.expiry,
-        web_password=web_password(p.id),
+        web_password=web_password(p),
     )
 
 
@@ -153,7 +175,7 @@ async def active_confs(db: AsyncSession, retry: frozenset[int] = frozenset()) ->
         pols = {r.user_id: to_policy(r) for r in await db.scalars(select(PolicyRow))}
         confs = [replace(c, policy=pols[owners[c.id]]) if owners.get(c.id) in pols else c for c in confs]
     # DNS SRV for domain servers without a port (no database access while the lookups run)
-    return await sipsrv.attach(confs, retry)
+    return await upstream.attach(await sipsrv.attach(confs, retry))
 
 
 async def sync_asterisk(db: AsyncSession) -> str:
@@ -164,11 +186,14 @@ async def sync_asterisk(db: AsyncSession) -> str:
         confs = await active_confs(db)
         await asterisk.apply_profiles(confs)
         sipsrv.applied = {c.id: c.srv for c in confs}
+        applied_nets.clear()
+        applied_nets.update({c.id: c.upstream_nets for c in confs})
         return ""
     except Exception as exc:  # noqa: BLE001
         return str(exc)
 
 
+applied_nets: dict[int, tuple[str, ...] | None] = {}  # the inbound ACL last written, by profile id
 SRV_TICK = 30  # seconds between refresh checks (lookups themselves follow the record TTL)
 
 
@@ -185,7 +210,7 @@ async def sipsrv_refresh_once() -> bool:
     )
     async with database.SessionLocal() as db:
         confs = await active_confs(db, retry)
-        if {c.id: c.srv for c in confs} == sipsrv.applied:
+        if {c.id: c.srv for c in confs} == sipsrv.applied and {c.id: c.upstream_nets for c in confs} == applied_nets:
             return False
         error = await sync_asterisk(db)
         if error:

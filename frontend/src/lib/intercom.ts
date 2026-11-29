@@ -44,6 +44,8 @@ export function loadIntercomSettings(): IntercomSettings {
 }
 
 export const useIntercomSettings = create<IntercomSettings>(() => loadIntercomSettings());
+/** Forget the stored settings in memory (sign-out); storage is wiped by clearUserData. */
+export const resetIntercomSettings = () => useIntercomSettings.setState({ ...DEFAULT_INTERCOM });
 export function saveIntercomSettings(patch: Partial<IntercomSettings>) {
   const next = { ...useIntercomSettings.getState(), ...patch };
   useIntercomSettings.setState(next);

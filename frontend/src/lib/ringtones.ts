@@ -60,6 +60,13 @@ export function effectiveChoice(): string {
 
 setDefaultRingtone(effectiveChoice());
 
+/** Drop the user's choice and custom tones from memory (sign-out); storage is wiped by clearUserData. */
+export function resetRingtones() {
+  state = { ...state, customs: [], choice: "", adminDefault: "", loaded: false };
+  setDefaultRingtone(effectiveChoice());
+  listeners.forEach((fn) => fn());
+}
+
 export function useRingtones(): State {
   return useSyncExternalStore(
     (fn) => {

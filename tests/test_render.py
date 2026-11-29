@@ -92,7 +92,7 @@ def test_outbound_dial_only_uses_filtered_number():
     assert "FILTER(0-9A-Za-z+*#,${EXTEN})" in ctx
     assert "Dial(PJSIP/${DIALNUM}@p1-up" in ctx and "Dial(PJSIP/${EXTEN}" not in ctx
     assert "Set(DIALNUM=${NUMBER})" in ctx
-    assert '"${NUMBER}"!="${EXTEN}"]?bad' in ctx
+    assert "${LEN(${NUMBER})}!=${LEN(${EXTEN})}]?bad" in ctx
 
 
 def test_upstream_endpoint_not_identified_by_username():
@@ -315,7 +315,11 @@ def test_no_rules_adds_no_dialplan():
 
 def test_dial_rules_render_inside_own_context_after_the_guard():
     out = rules_ctx(plus_replacement="011", strip_country_code="1", outside_line_prefix="9", min_length_for_prefix=7)
-    assert out.index('"${NUMBER}"!="${EXTEN}"]?bad') < out.index("Set(DIALNUM=${NUMBER})") < out.index("(drplus)")
+    assert (
+        out.index("${LEN(${NUMBER})}!=${LEN(${EXTEN})}]?bad")
+        < out.index("Set(DIALNUM=${NUMBER})")
+        < out.index("(drplus)")
+    )
     assert out.index("(drend)") < out.index("Dial(PJSIP/${DIALNUM}@p1-up")
     assert '"${DIALNUM:0:2}"!="+1"' in out and "Set(DIALNUM=${DIALNUM:2})" in out
     assert "Set(DIALNUM=011${DIALNUM:1})" in out

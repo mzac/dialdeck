@@ -4,7 +4,24 @@ import Logo from "../components/Logo";
 import { useApp } from "../store";
 import Provision, { provisionToken } from "./Provision";
 import { apiUrl } from "../lib/base";
-import { tRich, useT } from "../lib/i18n";
+import { type MessageKey, t as translate, useT } from "../lib/i18n";
+
+// Error codes the OIDC callback redirects with (backend/api/auth.py _oidc_fail) -> message keys.
+const SSO_ERRORS: Record<string, MessageKey> = {
+  unreachable: "login.sso.unreachable",
+  refused: "login.sso.refused",
+  expired: "login.sso.expired",
+  failed: "login.sso.failed",
+  signin_required: "login.sso.signinRequired",
+  identity_taken: "login.sso.identityTaken",
+  account_linked: "login.sso.accountLinked",
+  identity_connected: "login.sso.identityConnected",
+  no_username: "login.sso.noUsername",
+  local_exists: "login.sso.localExists",
+  no_account: "login.sso.noAccount",
+  disabled: "login.sso.disabled",
+  conflict: "login.sso.conflict",
+};
 
 export default function Login() {
   const [token, setToken] = useState(provisionToken());
@@ -25,17 +42,17 @@ function LoginForm() {
   const [busy, setBusy] = useState(false);
   const [totp, setTotp] = useState("");
   const [needTotp, setNeedTotp] = useState(false);
-  const [hint, setHint] = useState<{ username: string; password: string } | null>(null);
+  const [firstRun, setFirstRun] = useState(false);
   const [oidc, setOidc] = useState<{ enabled: boolean; label: string } | null>(null);
 
   useEffect(() => {
     api
       .get<{
-        default_login: { username: string; password: string } | null;
+        first_run?: boolean;
         oidc?: { enabled: boolean; label: string };
       }>("/api/auth/hint")
       .then((r) => {
-        setHint(r.default_login);
+        setFirstRun(!!r.first_run);
         if (r.oidc?.enabled) setOidc(r.oidc);
       })
       .catch(() => {});
@@ -43,7 +60,7 @@ function LoginForm() {
     const params = new URLSearchParams(window.location.search);
     const ssoError = params.get("sso_error");
     if (ssoError) {
-      setError(ssoError);
+      setError(translate(Object.hasOwn(SSO_ERRORS, ssoError) ? SSO_ERRORS[ssoError]! : "login.sso.generic")); // a code only: never show the URL's text
       window.history.replaceState(null, "", window.location.pathname);
     }
   }, []);
@@ -81,21 +98,7 @@ function LoginForm() {
             <p className="text-center text-xs text-muted">{t("login.orUseAccount")}</p>
           </>
         )}
-        {hint && (
-          <div className="rounded-xl border border-accent/40 bg-accent/10 p-3 text-sm">
-            {tRich("login.firstRun", { user: <b>{hint.username}</b>, pass: <b>{hint.password}</b> })}
-            <button
-              type="button"
-              className="mt-2 block font-medium text-accent"
-              onClick={() => {
-                setUsername(hint.username);
-                setPassword(hint.password);
-              }}
-            >
-              {t("login.fillIn")}
-            </button>
-          </div>
-        )}
+        {firstRun && <div className="rounded-xl border border-accent/40 bg-accent/10 p-3 text-sm">{t("login.firstRunLog")}</div>}
         <div>
           <label className="label" htmlFor="username">
             {t("login.username")}

@@ -9,14 +9,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
 
-from .. import backup, config, database, totp
-from ..auth import totp_throttle
-from ..crypto import decrypt
+from .. import backup, config, database
+from ..auth import revoke_sessions, totp_throttle
 from ..database import get_db
 from ..deps import require_admin
 from ..models import User
 from ..models_ops import UserTotp
-from .auth import check_password
+from ..profiles import rotate_web_passwords
+from .auth import reauth
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 users_router = APIRouter(prefix="/api/users", tags=["users"])
@@ -44,21 +44,7 @@ async def download_backup(body: BackupIn, admin: User = Depends(require_admin), 
     """Encrypted backup download. Off by default; needs the admin's password (and TOTP code if enabled)."""
     if not config.ADMIN_BACKUP_HTTP:
         raise HTTPException(404, DISABLED)
-    check_password(admin, body.password)
-    row = await db.get(UserTotp, admin.id)
-    if row and row.enabled:
-        key = str(admin.id)
-        if totp_throttle.blocked(key):
-            raise HTTPException(429, "Too many wrong codes. Try again in a few minutes.")
-        if not body.totp:
-            raise HTTPException(401, "totp_required")
-        step = totp.verify(decrypt(row.secret_encrypted), body.totp, row.last_step)
-        if step is None:
-            totp_throttle.fail(key)
-            raise HTTPException(401, "Wrong code")
-        totp_throttle.reset(key)
-        row.last_step = step
-        await db.commit()
+    await reauth(admin, db, body.password, body.totp)
     fd, enc = tempfile.mkstemp(prefix="dialdeck-backup-", suffix=".tar.gz.enc")
     os.close(fd)
     db_file = Path(database.engine.url.database)
@@ -76,9 +62,23 @@ async def download_backup(body: BackupIn, admin: User = Depends(require_admin), 
     )
 
 
+class ResetTotpIn(BaseModel):
+    admin_password: str | None = Field(default=None, max_length=256)
+    admin_totp: str | None = Field(default=None, max_length=16)
+
+
 @users_router.post("/{user_id}/totp/reset")
-async def reset_user_totp(user_id: int, _: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
-    """Admin: remove a user's two-step sign-in (lost authenticator) and sign out their sessions."""
+async def reset_user_totp(
+    user_id: int,
+    body: ResetTotpIn | None = None,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Admin: remove another user's two-step sign-in (lost authenticator) and sign out their sessions. Needs the
+    admin's own password (and code); your own second factor is switched off under Settings, with its code."""
+    if user_id == admin.id:
+        raise HTTPException(400, "Turn off your own two-step sign-in in Settings")
+    await reauth(admin, db, body.admin_password if body else None, body.admin_totp if body else None)
     user = await db.get(User, user_id)
     if not user:
         raise HTTPException(404, "User not found")
@@ -86,6 +86,8 @@ async def reset_user_totp(user_id: int, _: User = Depends(require_admin), db: As
     if row:
         await db.delete(row)
     user.token_version += 1
+    await revoke_sessions(db, user_id)
     await db.commit()
     totp_throttle.reset(str(user_id))
+    await rotate_web_passwords(db, user_id)
     return {"enabled": False}

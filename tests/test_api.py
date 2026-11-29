@@ -5,19 +5,8 @@ from backend import config, crypto
 from .conftest import PROFILE
 
 
-async def test_default_admin_must_change_password(app):
-    from httpx import ASGITransport, AsyncClient
-
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
-        hint = (await c.get("/api/auth/hint")).json()
-        assert hint["default_login"] == {"username": "admin", "password": "admin"}
-        await c.post("/api/auth/login", json={"username": "admin", "password": "admin"})
-        assert (await c.get("/api/profiles")).status_code == 403  # must change password first
-        assert (await c.get("/api/auth/me")).json()["must_change_password"] is True
-
-
 async def test_hint_disappears_after_change(admin):
-    assert (await admin.get("/api/auth/hint")).json()["default_login"] is None
+    assert (await admin.get("/api/auth/hint")).json()["first_run"] is False
 
 
 async def test_wrong_password_and_throttle(app):
@@ -78,8 +67,8 @@ async def test_sip_password_never_leaves_the_server(make_user, admin):
     db = sqlite3.connect(str(_db_path()))
     dump = "\n".join(db.iterdump())
     assert secret not in dump
-    (ct,) = db.execute("select secret_ciphertext from sip_profiles where id=?", (pid,)).fetchone()
-    assert crypto.decrypt(ct) == secret
+    ct, owner = db.execute("select secret_ciphertext, owner_id from sip_profiles where id=?", (pid,)).fetchone()
+    assert ct.startswith("v2:") and crypto.decrypt(ct, crypto.ctx_profile(owner)) == secret
 
 
 def _db_path():
@@ -163,7 +152,7 @@ async def test_hint_hidden_after_admin_reset_by_other_admin(admin):
     """Hint only shows while the admin password is literally still 'admin'."""
     r = await admin.post("/api/users", json={"username": "boss", "password": "boss1", "role": "admin"})
     assert r.status_code == 201
-    assert (await admin.get("/api/auth/hint")).json()["default_login"] is None
+    assert (await admin.get("/api/auth/hint")).json()["first_run"] is False
 
 
 async def test_new_user_not_forced_to_change_password_by_default(app, admin):

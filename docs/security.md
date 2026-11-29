@@ -17,6 +17,54 @@ forces `Secure` even when DialDeck can't tell the request was HTTPS; `false` (th
 Passwords have no minimum length (by design). **Sign out other devices** (`POST /api/auth/logout-others`) invalidates
 every other session and keeps the current one.
 
+`Permissions-Policy` allows only the microphone and camera (own origin) and denies geolocation, display capture, USB,
+serial, HID, Bluetooth, MIDI, payment, motion sensors and idle detection.
+
+**Shared devices.** Anything user-specific the browser keeps (call history, intercom and ringing choices, the ringtone
+cache, the selected line) is wiped on sign-out and when the session is lost, and call history is stored per user.
+Device-wide preferences (theme, audio devices, ring volume...) stay. The classification lives in
+`frontend/src/lib/storage.ts`. Signing out, or losing the session, also removes this browser's push subscription, and
+the server drops a push subscription together with the session it was bound to.
+
+**`window.dialdeck`** exposes the phone engine to the page console. It exists for the end-to-end tests and is same-origin
+only, but it is an attack surface: script running in the page (a future XSS) could place calls or answer through it. The
+CSP (scripts only from DialDeck itself) is what keeps that script out; do not loosen `script-src`.
+
+## Sign-in, sessions and the phone socket
+
+- **First run:** with no `ADMIN_PASSWORD`, a random one-time admin password is generated and printed once, in a
+  banner, to the container log (`docker logs dialdeck | grep -A3 "FIRST RUN"`). It must be changed at first sign-in.
+  Nothing else stores it, and the login page only says that the password is in the log. (`docker-compose.demo.yml`
+  sets `ADMIN_PASSWORD=admin`: demo only.)
+- **`SECRET_KEY`** from the environment must be 32+ characters and not a documented example, or the app refuses to
+  start. A generated `/data/secret.key` is created with mode 0600. Session cookies without a device-session id (from
+  before device sessions) are no longer accepted: everybody signs in once after upgrading.
+- **Re-authentication.** Actions that mint or take over access need the acting admin's own password (and a fresh
+  two-step code when enabled): creating a user, changing a role, resetting someone else's password or two-step
+  sign-in, invite links, and sign-in QR codes for other users (`admin_password` / `admin_totp` in the request body;
+  401 `password_required` / `totp_required` otherwise). An admin changes their own password only through
+  *Change password* (which asks for the current one, throttled like every other re-authentication: 10 wrong tries per
+  5 minutes, then 429). Disabling a user needs none (it only removes access).
+- **One-time links die with the credential.** Unused sign-in QR codes are revoked on password change, "sign out other
+  devices", enabling/disabling two-step and admin resets (invites too on an admin reset).
+- **Login throttling** is per IP+username (10 / 5 min) and per username (30 / 5 min). A browser that already holds a
+  genuine session cookie for that user is exempt from the per-username lock, so strangers can't lock a person out of
+  their own device. Unknown usernames cost the same bcrypt time as wrong passwords. TOTP codes are single-use, enforced
+  with a conditional `UPDATE` (no replay race).
+- **CSRF.** On `/api` unsafe methods (POST/PUT/PATCH/DELETE) need `Sec-Fetch-Site: same-origin|none`, or a matching
+  `Origin` (the `Host`, `X-Forwarded-Host` from a `FORWARDED_ALLOW_IPS` peer only, or the `PUBLIC_URL` host). A request
+  with neither header (curl, scripts) is allowed unless it carries the session cookie with a non-JSON body, i.e. what a
+  cross-site HTML form can send. `curl -b cookies -H 'Content-Type: application/json' -d '{}' ...` works.
+- **Phone socket (`/ws-sip`).** Browser-leg passwords (`pN-web`) are random per process, bound to the profile's owner
+  and creation time, and rotated on every profile create/save/delete, so a reused profile id never inherits them. A
+  browser whose password was rotated gets 401/403 on its next REGISTER and fetches fresh ones. The proxy refuses any SIP
+  frame naming a `pN-web/up/out/in` endpoint of a profile the socket's user doesn't own. The socket re-checks its login
+  session every 10 s and closes with 4401 when it is revoked, logged out, disabled or its password changed; sign-out and
+  "sign out other devices" close the sockets immediately. Both `/ws-sip` and the log stream authenticate with the session
+  cookie; with reverse-proxy header auth `/api/auth/me` issues that cookie, so open the app once through the proxy.
+- `AUTH_PROXY_ADMIN_GROUP` without `AUTH_PROXY_GROUPS_HEADER` is logged as an error and ignored (it never demotes).
+- `/ready` reports only `ok`/`error` per check; details go to the log.
+
 ## Health checks
 
 | Endpoint | Use | Checks |
@@ -26,6 +74,47 @@ every other session and keeps the current one.
 
 The image's healthcheck has a 30 s start period so Asterisk can boot. Kubernetes uses `/ready` for the readiness
 probe and `/health` for liveness (a stuck Asterisk takes the pod out of rotation without restarting it).
+
+## Logs
+
+Everything DialDeck writes to stdout (the container log), the in-app log viewer and the SSE feed passes the same
+scrubber (`backend/logbuffer.py`, attached to every log handler): `Authorization`/`WWW-Authenticate` and cookie headers,
+digest `response`/`nonce`/`cnonce`/`opaque`, `password=`/`secret=`/`token=` values, bearer/basic credentials and JWTs
+become `[scrubbed]`, also in Asterisk's relayed output and in tracebacks. What is *not* removed: phone numbers, names,
+IP addresses. At `LOG_LEVEL=DEBUG` and with Asterisk SIP tracing on, full SIP messages (numbers, names, Call-IDs) are
+logged, so do not run verbose levels permanently and give the log driver a size/age limit (`max-size`, `max-file`).
+
+## Secrets at rest
+
+SIP and address-book passwords, two-step (TOTP) seeds and secret settings are AES-256-GCM encrypted with a key derived
+from `SECRET_KEY`. New values are written as `v2:` and bound (as GCM associated data) to their table, column and owner
+or setting key, so a ciphertext copied into another user's row or another column does not decrypt. Older `v1:` values
+still decrypt and are rewritten as `v2:` the next time they are saved.
+
+Rotate the key (stop DialDeck, take a backup first):
+
+```bash
+docker run --rm -v dialdeck-data:/data -e OLD_SECRET_KEY='old value' -e NEW_SECRET_KEY="$(openssl rand -base64 48)" \
+  ghcr.io/mzac/dialdeck:latest python -m backend.cli rekey
+# then set SECRET_KEY to the new value (and remove /data/secret.key if you used that); everyone is signed out
+```
+
+Without `--new-key` it keeps the key and only upgrades every value to the `v2:` format. Wrong old key: nothing is changed.
+
+## Database copies and deleted data
+
+- SQLite runs with `secure_delete=ON`, so rows removed by an admin (deleted users, history) are overwritten rather than
+  left readable in free pages.
+- Before a schema upgrade DialDeck copies the database to `/data/dialdeck.db.bak-v<N>` (mode 0600). Only the newest two
+  are kept; delete them yourself once the upgrade is confirmed good. They hold everything that was in the database then,
+  including users deleted later and the (encrypted) secrets, so treat them like backups.
+- Files DialDeck creates in `/data` and `/tmp` are private to its own user (`umask 077` in the entrypoint).
+
+## Network exposure
+
+Only the web port (behind HTTPS) should be reachable by users. SIP (`5060`) is for your PBX/provider only: restrict it
+by firewall, bind it to one interface, or in Kubernetes set `networking.sipSourceRanges` (see
+[deployment.md](deployment.md#restrict-sip-to-your-pbx)). The RTP range must stay open to browsers.
 
 ## Backup and restore
 

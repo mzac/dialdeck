@@ -10,7 +10,7 @@ from ..deps import current_user, require_admin
 from ..models_contacts import Contact, bump_rev
 from ..models_paging import PageButton
 from ..models import CallRecord, ProfileSettings, SipProfile, User
-from ..profiles import registration, sync_asterisk, outs, video_enabled, web_password
+from ..profiles import forget_web_password, registration, sync_asterisk, outs, video_enabled, web_password
 from ..schemas import ProfileCreate, ProfileOut, ProfileUpdate
 
 router = APIRouter(prefix="/api/profiles", tags=["profiles"])
@@ -40,7 +40,7 @@ def _apply(p: SipProfile, body: ProfileCreate | ProfileUpdate) -> None:
     p.server_port_explicit = body.server_port is not None
     p.codecs = ",".join(body.codecs)
     if body.password:
-        p.secret_ciphertext = crypto.encrypt(body.password)
+        p.secret_ciphertext = crypto.encrypt(body.password, crypto.ctx_profile(p.owner_id))
 
 
 async def _save(p: SipProfile, user: User, db: AsyncSession) -> dict:
@@ -50,6 +50,7 @@ async def _save(p: SipProfile, user: User, db: AsyncSession) -> dict:
         p.is_default = True
         await _clear_other_defaults(db, user, p.id)
     await db.commit()
+    web_password(p, rotate=True)  # new/changed account: the browser leg gets a fresh credential
     error = await sync_asterisk(db)
     return {**(await outs(db, [p]))[0].model_dump(), "apply_error": error}
 
@@ -88,6 +89,7 @@ async def _delete(p: SipProfile, owner: User, db: AsyncSession) -> None:
         if nxt:
             nxt.is_default = True
     await db.commit()
+    forget_web_password(p.id)
     asterisk.forget_profile(p.id)
     push.forget_profile(p.id)
     sipsrv.forget(p.id)
@@ -138,7 +140,7 @@ async def webrtc_session(profile_id: int, user: User = Depends(current_user), db
     return {
         "ws_path": config.under_base("/ws-sip"),
         "username": names["web"],
-        "password": web_password(p.id),
+        "password": web_password(p),
         "domain": BROWSER_DOMAIN,
         "display_name": p.display_name or p.username,
         "ice_servers": ice,
