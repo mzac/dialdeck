@@ -64,7 +64,7 @@
 
 </details>
 
-> **Status: proof of concept.** Calls work end to end (see [What's tested](#whats-tested)), but expect rough edges.
+> **Status: stable (v1.0).** Calls work end to end and every change is tested in CI with real calls (see [What's tested](#whats-tested) and [Testing & CI](docs/testing.md)). Four independent security reviews were done before 1.0; see [SECURITY.md](SECURITY.md). Planned next: the [1.1 milestone](https://github.com/mzac/dialdeck/milestone/2).
 
 ## Why
 

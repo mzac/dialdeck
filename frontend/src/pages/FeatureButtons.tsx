@@ -1,4 +1,4 @@
-import { Pencil, Trash2 } from "lucide-react";
+import { ChevronLeft, Pencil, Trash2 } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import ForwardingGuide from "../components/ForwardingGuide";
 import { KIND_KEY, WHERE_KEY, useFeatures } from "../lib/features";
@@ -98,9 +98,14 @@ export default function FeatureButtons() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-xl space-y-4 pb-6">
+    <div className="mx-auto w-full max-w-xl space-y-4 p-4 pb-6">
       <div>
-        <h1 className="text-xl font-semibold">{t("features.page.title")}</h1>
+        <div className="flex items-center gap-2">
+          <button onClick={() => useApp.getState().setPage("settings")} className="-ms-2 p-2 text-muted" aria-label="Back">
+            <ChevronLeft className="rtl:-scale-x-100" />
+          </button>
+          <h1 className="text-xl font-semibold">{t("features.page.title")}</h1>
+        </div>
         <p className="mt-1 text-sm text-muted">{t("features.page.help")}</p>
       </div>
 

@@ -356,11 +356,15 @@ function Dialer() {
       {reg === "registered" && upstream === "down" && <Banner tone="warn">{t("dialer.pbxDown")}</Banner>}
 
       <FirstRunChecklist />
-      <FavoritesStrip />
-      <PageButtonsStrip />
-      <FeatureStrip where="phone" />
+      {/* The quick-action strips may not push the keypad and Call button off a phone screen: cap their height and let them
+          scroll, and let the number area shrink when they are present. */}
+      <div className="max-h-[28vh] shrink-0 overflow-y-auto overscroll-contain">
+        <FavoritesStrip />
+        <PageButtonsStrip />
+        <FeatureStrip where="phone" />
+      </div>
 
-      <div className="flex min-h-[10.5rem] flex-1 flex-col justify-center">
+      <div className="flex min-h-[7rem] flex-1 flex-col justify-center">
         <div className="relative flex min-h-[4.5rem] items-center justify-center">
           <button
             type="button"
