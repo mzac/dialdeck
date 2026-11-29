@@ -223,9 +223,9 @@ export function ProfileForm({
           : await api.post<Profile & { apply_error: string }>(base, body);
       setSavedId(res.id);
       setHasPassword(true);
-      // Every save gives the browser leg a fresh credential (server side): pick it up now, or the next call from this
-      // device would be refused until its registration refreshes. Other devices recover at their next REGISTER.
-      if (!/^\/api\/users\//.test(base)) void phone.connect(res.id, true);
+      // Every save gives the browser leg a fresh credential (server side): swap it into this device's live registration
+      // (no teardown). Other devices notice at their next REGISTER refresh or INVITE and do the same.
+      if (!/^\/api\/users\//.test(base) && f.is_enabled) void phone.refreshLine(res.id);
       setF((s) => ({ ...s, password: "" }));
       if (res.apply_error) setError(`Saved, but the phone server couldn't apply it: ${res.apply_error}`);
       else if (!f.is_enabled) onClose();

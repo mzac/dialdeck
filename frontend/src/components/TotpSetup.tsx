@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { api } from "../api";
+import { phone } from "../phone/engine";
 
 /** Two-step sign-in (authenticator app). Self-contained: drop <TotpSetup /> into a settings page. */
 export default function TotpSetup() {
@@ -45,6 +46,7 @@ export default function TotpSetup() {
     e.preventDefault();
     return run(async () => {
       await api.post("/api/auth/totp/enable", { code });
+      void phone.refreshAllLines();
       setEnabled(true);
       setPending(null);
       setCode("");
@@ -55,6 +57,7 @@ export default function TotpSetup() {
     e.preventDefault();
     return run(async () => {
       await api.post("/api/auth/totp/disable", { password, code });
+      void phone.refreshAllLines();
       setEnabled(false);
       setAsking(false);
       setPassword("");
