@@ -725,13 +725,14 @@ def main() -> int:
             alice.get_by_role("button", name=re.compile(r"(^|\s)Recents$")).click()
             alice.reload()
             try:
-                expect(alice.get_by_role("button", name="Favorites")).to_be_visible(timeout=60000)  # full reload: slow on CI
+                # Exact: a plain "Favorites" also matches every row's "Add to favorites" star once history loads.
+                expect(alice.get_by_role("button", name=re.compile(r"^favorites$", re.I))).to_be_visible(timeout=60000)  # full reload: slow on CI
                 ok_reload = alice.url.endswith("#recents")
                 alice.go_back()
                 expect(alice.get_by_label("Number")).to_be_visible(timeout=30000)
                 check("tab in URL: reload stays, back returns", ok_reload, alice.url)
             except AssertionError as e:
-                check("tab in URL: reload stays, back returns", False, str(e).splitlines()[0])
+                check("tab in URL: reload stays, back returns", False, " | ".join(l.strip() for l in str(e).splitlines() if l.strip())[:600])
 
         if begin("e2e_devices"):
             import e2e_devices
