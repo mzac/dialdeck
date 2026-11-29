@@ -20,7 +20,17 @@ from pathlib import Path
 from .. import config, settings
 from ..logbuffer import buffer as logbuffer
 from . import ami
-from .render import MAILBOX_CONTEXT, ProfileConf, Runtime, Screening, render_base, render_profiles, validate_rules
+from .render import (
+    MAILBOX_CONTEXT,
+    WEB_RTP_TIMEOUT,
+    WEB_RTP_TIMEOUT_HOLD,
+    ProfileConf,
+    Runtime,
+    Screening,
+    render_base,
+    render_profiles,
+    validate_rules,
+)
 
 log = logging.getLogger("dialdeck.asterisk")
 
@@ -82,6 +92,39 @@ def _local_nets() -> tuple[str, ...]:
     return tuple(sorted(nets))
 
 
+# `pjsip show channelstats` row: [BridgeId] ChannelId UpTime Codec RxCount ... (the first stream = audio)
+_STATS_ROW = re.compile(r"^\s*(?:([0-9a-f]{8})\s+)?(p(\d+)-web-[0-9a-f]+)\s+\S+\s+\S+\s+(\d+)\s", re.M)
+REAP_INTERVAL = 15
+
+
+def silent_web_legs(
+    stats: str, video_pids: set[int], seen: dict[str, tuple[int, float]], held: set[str], now: float
+) -> list[str]:
+    """Browser legs of video profiles whose audio stopped arriving: the stand-in for Asterisk's rtp_timeout there.
+
+    `seen` maps channel -> (audio packets received, when that number last changed) and is updated in place; channels
+    that are gone are dropped from it. Only bridged (answered) channels count. `held` = channels on hold (longer limit).
+    """
+    out: list[str] = []
+    live: set[str] = set()
+    for m in _STATS_ROW.finditer(stats):
+        bridge, chan, pid, rx = m[1], m[2], int(m[3]), int(m[4])
+        if not bridge or pid not in video_pids:
+            continue
+        live.add(chan)
+        last = seen.get(chan)
+        if last is None or last[0] != rx:
+            seen[chan] = (rx, now)
+            continue
+        limit = WEB_RTP_TIMEOUT_HOLD if f"PJSIP/{chan}" in held else WEB_RTP_TIMEOUT
+        if now - last[1] >= limit:
+            out.append(chan)
+    for chan in list(seen):
+        if chan not in live:
+            del seen[chan]
+    return out
+
+
 def _stun_host(url: str) -> str:
     # "stun:stun.example.com:3478" → "stun.example.com:3478"
     return url.split(":", 1)[1] if url.startswith("stun:") else ""
@@ -112,6 +155,10 @@ class AsteriskManager:
         self._console: subprocess.Popen | None = None
         self._console_fd = -1
         self._console_buf = b""
+        self._video_pids: set[int] = set()  # profiles with video on: no Asterisk rtp_timeout, reaped by _reap_silent
+        self._rx_seen: dict[str, tuple[int, float]] = {}
+        self._held: set[str] = set()  # "PJSIP/pN-web-..." channels on hold (AMI Hold/Unhold)
+        self._reap_task: asyncio.Task | None = None
         self._verbose_until = 0.0  # time.monotonic() deadline of the admin's temporary verbose mode (0 = off)
         self._verbose_sip = False
 
@@ -148,6 +195,7 @@ class AsteriskManager:
         for sub in ("etc", "db", "spool", "run", "log"):
             (self.run_dir / sub).mkdir(parents=True, mode=0o700)
         rt = self._runtime()
+        self._video_pids = {p.id for p in profiles if p.video}
         for name, content in {**render_base(rt), **render_profiles(profiles)}.items():
             self._write(name, content)
 
@@ -200,6 +248,23 @@ class AsteriskManager:
         self._task = asyncio.create_task(self._supervise())
         self._events_task = asyncio.create_task(self._listen())
         self._consumer_task = asyncio.create_task(self._consume_events())
+        self._reap_task = asyncio.create_task(self._reap_silent())
+
+    async def _reap_silent(self) -> None:
+        """Hang up answered browser legs of video profiles whose audio stopped (dead browser, no BYE): see render.py."""
+        while not self._stopping:
+            await asyncio.sleep(REAP_INTERVAL)
+            if not self._video_pids or not (self.proc and self.proc.returncode is None):
+                self._rx_seen.clear()
+                continue
+            try:
+                stats = await self.cli("pjsip show channelstats", timeout=5)
+                for chan in silent_web_legs(stats, self._video_pids, self._rx_seen, self._held, time.monotonic()):
+                    log.warning("hanging up %s: no audio from the browser for %s s", chan, WEB_RTP_TIMEOUT)
+                    self._rx_seen.pop(chan, None)
+                    await self.hangup_channel(f"PJSIP/{chan}", cause=44)  # like Asterisk's own rtp_timeout
+            except Exception:  # noqa: BLE001  (never let the reaper die)
+                log.exception("dead-call reaper failed")
 
     async def _consume_events(self) -> None:
         while True:
@@ -215,6 +280,9 @@ class AsteriskManager:
         while not self._stopping:
             try:
                 async for ev in ami.events(self.ami_secret):
+                    if ev.get("Event") in ("Hold", "Unhold", "Hangup") and "-web-" in ev.get("Channel", ""):
+                        (self._held.add if ev["Event"] == "Hold" else self._held.discard)(ev["Channel"])
+                        continue
                     if ev.get("Event") == "MessageWaiting":
                         self._on_mwi(ev)
                         continue
@@ -313,7 +381,7 @@ class AsteriskManager:
             except TimeoutError:
                 self.proc.kill()
         self._close_console()
-        for task in (self._task, self._events_task, self._consumer_task, self._verbose_task):
+        for task in (self._task, self._events_task, self._consumer_task, self._verbose_task, self._reap_task):
             if task:
                 task.cancel()
 
@@ -465,6 +533,7 @@ class AsteriskManager:
         profiles = await self._with_rules(profiles)
         async with self._lock:
             files = render_profiles(profiles)
+            self._video_pids = {p.id for p in profiles if p.video}
             backups = {n: (self.etc / n).read_text() for n in files if (self.etc / n).exists()}
             try:
                 for name, content in files.items():

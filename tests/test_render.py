@@ -382,6 +382,53 @@ def test_video_on_allows_same_video_codecs_on_both_legs_only_for_that_profile():
     assert "max_video_streams" not in eps["p2-web"] and "bundle" not in eps["p2-web"]
 
 
+def test_video_profile_web_leg_has_no_asterisk_rtp_timeout():
+    """Asterisk's rtp_timeout also times the bundled video stream, whose packets it never counts: it hung up every video
+    call after 60 s. Video profiles are reaped by AsteriskManager instead; audio-only profiles keep the Asterisk timer.
+    """
+    eps = _eps(video=True)
+    assert "rtp_timeout" not in eps["p1-web"] and "rtp_timeout_hold" not in eps["p1-web"]
+    assert eps["p2-web"]["rtp_timeout"] == "60" and eps["p2-web"]["rtp_timeout_hold"] == "600"
+
+
+STATS = """
+                                             ...........Receive......... .........Transmit..........
+ BridgeId ChannelId ........ UpTime.. Codec.   Count    Lost Pct  Jitter   Count    Lost Pct  Jitter RTT....
+ ===========================================================================================================
+
+ 470d80d9 p1-up-0000000a     00:00:43 ulaw     2151       0    0   0.000      8       0    0   0.000   0.001
+ 470d80d9 p1-web-00000009    00:00:43 opus     {rx1}       0    0   0.000   2151       0    0   0.000   0.000
+ 56bb5669 p2-web-0000000c    00:00:43 slin48   {rx2}       0    0   0.000      8       0    0   0.000   0.000
+          p1-web-0000000d    00:00:03 opus        0       0    0   0.000      0       0    0   0.000   0.000
+
+Objects found: 4
+"""
+
+
+def test_reaper_hangs_up_video_legs_whose_audio_stopped():
+    from backend.asterisk.manager import silent_web_legs
+
+    seen: dict = {}
+    held: set = set()
+    assert silent_web_legs(STATS.format(rx1=8, rx2=5), {1}, seen, held, 0) == []
+    assert set(seen) == {"p1-web-00000009"}  # p2 is audio-only (Asterisk times it), unbridged p1 leg is ringing
+    assert silent_web_legs(STATS.format(rx1=8, rx2=5), {1}, seen, held, 59) == []
+    assert silent_web_legs(STATS.format(rx1=8, rx2=5), {1}, seen, held, 60) == ["p1-web-00000009"]
+    # packets still arriving: never reaped
+    seen.clear()
+    for t in range(0, 300, 15):
+        assert silent_web_legs(STATS.format(rx1=100 + t, rx2=5 + t), {1, 2}, seen, held, t) == []
+    # on hold: the longer limit
+    seen.clear()
+    held.add("PJSIP/p1-web-00000009")
+    silent_web_legs(STATS.format(rx1=8, rx2=5), {1}, seen, held, 0)
+    assert silent_web_legs(STATS.format(rx1=8, rx2=5), {1}, seen, held, 120) == []
+    assert silent_web_legs(STATS.format(rx1=8, rx2=5), {1}, seen, held, 600) == ["p1-web-00000009"]
+    # a channel that is gone is forgotten
+    silent_web_legs("Objects found: 0", {1}, seen, held, 601)
+    assert seen == {}
+
+
 def test_video_format_modules_are_loaded():
     modules = (Path(__file__).parent.parent / "backend/asterisk/templates/modules.conf").read_text()
     assert "load => res_format_attr_h264.so" in modules and "load => res_format_attr_vp8.so" in modules

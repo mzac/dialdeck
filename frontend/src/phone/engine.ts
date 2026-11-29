@@ -26,6 +26,7 @@ import {
   cameraMessage,
   canVideo,
   getCamera,
+  isIOS,
   isSafari,
   listCameras,
   MAX_VIDEO_BITRATE,
@@ -897,12 +898,14 @@ class PhoneEngine {
     }
   }
 
-  private mediaOptions(video: boolean) {
+  /** `offer`: we write the offer (dial, mid-call upgrade). An answer keeps the offer's codec order: on a call from the PBX
+   * that order is what the far end picked, and Asterisk relays video untouched, so both legs must use the same codec. */
+  private mediaOptions(video: boolean, offer = true) {
     const base = micConstraints();
     if (mediaPrefs.audio) base.audio = { ...(typeof base.audio === "object" ? base.audio : {}), ...mediaPrefs.audio };
     return {
       constraints: { ...base, video: video ? cameraConstraints() : false },
-      ...(video && isSafari() ? { sessionDescriptionHandlerModifiers: [preferH264] } : {}),
+      ...(video && offer && isSafari() ? { sessionDescriptionHandlerModifiers: [preferH264] } : {}),
     };
   }
 
@@ -1165,12 +1168,21 @@ class PhoneEngine {
     await this.holdLive(e.id);
     if (this.entries.get(e.id) !== e || s.state !== SessionState.Initial) return;
     this.focus(e.id);
+    // iOS Safari: answering a PBX call with the camera on was hung up right after the answer, while answering without it
+    // (the caller's video still shows) and turning the camera on afterwards works. So on Safari "Answer with video"
+    // answers like "audio only" and then adds the camera with the mid-call upgrade.
+    const upgradeAfter = video && (isSafari() || isIOS());
+    if (upgradeAfter) video = false;
     try {
-      const o = this.mediaOptions(video);
+      const o = this.mediaOptions(video, false);
       if (video) patchCallId(e.id, { camera: true });
       this.wantedVideo = video;
       muteNextMic = !!opts?.muted;
       await s.accept({ sessionDescriptionHandlerOptions: o, ...(o.sessionDescriptionHandlerModifiers ? { sessionDescriptionHandlerModifiers: o.sessionDescriptionHandlerModifiers } : {}) });
+      if (upgradeAfter && this.entries.get(e.id) === e && (s.state as SessionState) === SessionState.Established) {
+        logEvent("answered without the camera; turning it on now");
+        void this.upgradeWhenSettled(e);
+      }
       if (opts?.muted) {
         // answered muted (intercom/auto-answer): the mic stays closed until the user unmutes
         this.pcOf(e)?.getSenders().forEach((x) => x.track && x.track.kind === "audio" && (x.track.enabled = false));
@@ -1854,6 +1866,22 @@ class PhoneEngine {
     await this.replaceCamera(cameraConstraints());
   }
 
+  /** "Answer with video" on Safari: turn the camera on once the answered call has settled (media connected, no offer in
+   * flight), exactly like the camera button: the answer already negotiated video both ways, so this is normally a
+   * replaceTrack with no renegotiation (a re-INVITE would add a second video m-line, which Asterisk refuses). */
+  private async upgradeWhenSettled(e: Entry) {
+    for (let i = 0; i < 40; i++) {
+      await sleep(250);
+      if (this.focused !== e || !this.isUp(e)) return;
+      const pc = this.pcOf(e);
+      const ice = pc?.iceConnectionState;
+      if (pc?.signalingState === "stable" && (ice === "connected" || ice === "completed")) break;
+    }
+    await sleep(500);
+    const call = usePhone.getState().call;
+    if (this.focused === e && this.isUp(e) && call && !call.held && !call.camera) await this.toggleCamera();
+  }
+
   /** Mid-call upgrade: add video to an audio call with a re-INVITE. Falls back to audio if the other side can't. */
   async startVideo() {
     if (this.conf) return;
@@ -1912,7 +1940,7 @@ class PhoneEngine {
       codec: "",
       localCandidate: "",
       remoteCandidate: "",
-      video: { bytesSent: 0, bytesReceived: 0, framesDecoded: 0, framesSent: 0, frameWidth: 0, codec: "", keyFrames: 0, pliSent: 0, firSent: 0, packetsLost: 0, pliReceived: 0, keyFramesEncoded: 0 },
+      video: { bytesSent: 0, bytesReceived: 0, framesDecoded: 0, framesSent: 0, frameWidth: 0, codec: "", keyFrames: 0, pliSent: 0, firSent: 0, packetsLost: 0, pliReceived: 0, firReceived: 0, keyFramesEncoded: 0 },
     };
     const report = await pc.getStats();
     report.forEach((r) => {
@@ -1929,6 +1957,7 @@ class PhoneEngine {
         out.video.bytesSent += r.bytesSent ?? 0;
         out.video.framesSent += r.framesSent ?? 0;
         out.video.pliReceived += r.pliCount ?? 0;
+        out.video.firReceived += r.firCount ?? 0; // Asterisk relays a receiver's PLI to the sender as an RTCP FIR
         out.video.keyFramesEncoded += r.keyFramesEncoded ?? 0;
       }
       if (r.type === "inbound-rtp" && r.kind === "video") {

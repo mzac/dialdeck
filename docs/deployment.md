@@ -163,6 +163,35 @@ Browsers send audio straight to DialDeck's UDP ports. DialDeck tells them where 
 Run `docker exec dialdeck ast -rx "core show channels"` during a call, or set `LOG_LEVEL=DEBUG` to see every call
 step in `docker logs dialdeck`.
 
+## Video through your PBX
+
+Video is a per-account opt-in (Accounts → Edit → Video calls). DialDeck's Asterisk passes VP8/H.264 through untouched
+and never transcodes, so the PBX and the phone at the other end must agree on one of those codecs. What your PBX needs:
+
+- **Allow VP8 (and/or H.264) on both extensions** and allow at least one video stream. Asterisk/FreePBX: `allow=ulaw,
+  alaw,vp8,h264` and `max_video_streams=1` (the default) on both PJSIP endpoints; `direct_media=no` is fine.
+- **Pass keyframe requests on.** When a picture freezes (a lost packet, a slow device), the receiving browser asks for
+  a new keyframe with an RTCP PLI. DialDeck's Asterisk turns it into an RTCP **FIR** towards your PBX, and an Asterisk
+  PBX relays that to the sender the same way, so the picture recovers within a second or two (the e2e suite checks
+  this through the demo PBX). Asterisk does it out of the box over plain RTP/AVP, as long as RTCP gets through: it uses
+  the RTP port + 1 on both sides, so keep the whole UDP range open, not just even ports. For codecs it has no RTCP
+  path for (older Asterisk: anything but VP8) it sends a SIP INFO `picture_fast_update` instead, which DialDeck's
+  Asterisk also understands. A PBX that drops RTCP and sends no INFO leaves a frozen picture frozen until the sender's next
+  keyframe.
+- **Late offers are fine.** Some PBXs (seen with Asterisk 16) send the call to DialDeck without SDP and answer in the
+  ACK. DialDeck handles that for audio and video; `tools/e2e_lateoffer.py` tests it.
+- **No video RTP timeout on the PBX side.** A video stream is silent while the camera is off or when the call was
+  answered "audio only". If your PBX hangs up calls with `rtp_timeout`, either raise it well above your longest
+  camera-off time or make sure it only applies to audio. (DialDeck itself does not use Asterisk's `rtp_timeout` on
+  video accounts: Asterisk times every stream with it and counts no packets on a bundled WebRTC video stream, which hung
+  up every video call after 60 s. DialDeck reaps dead browser calls from the audio packet count instead.)
+
+On iPhone/iPad (Safari), **Answer with video** answers first and turns the camera on a moment later: answering with the
+camera already on was hung up straight after the answer on iOS. The caller sees your picture about a second later.
+
+Check a call with `docker exec dialdeck ast -rx "core show channel PJSIP/p1-up-..."` (the `NativeFormats` line shows
+`vp8` or `h264` on both legs) and `rtcp set debug on` (look for `Received an RTCP Fast Update Request`).
+
 ## Registration problems
 
 The header shows two dots: **this browser → DialDeck** and **DialDeck → your PBX**. **Settings → Connection status**

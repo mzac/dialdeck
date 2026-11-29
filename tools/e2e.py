@@ -38,7 +38,7 @@ ASSIGN = {
     # shard 1 (~170 s): the long attended-transfer / merge module plus the fixtures modules
     "e2e_calls2": 1, "e2e_carddav": 1, "e2e_ldap": 1, "e2e_lines": 1, "e2e_devices": 1, "inline_screens": 1,
     # shard 2 (~170 s): video (CPU heavy: its own shard keeps the runner free for it) and network
-    "e2e_video": 2, "e2e_network": 2, "e2e_ring": 2, "e2e_ux": 2, "e2e_search": 2, "e2e_audio": 2,
+    "e2e_video": 2, "e2e_lateoffer": 2, "e2e_network": 2, "e2e_ring": 2, "e2e_ux": 2, "e2e_search": 2, "e2e_audio": 2,
     # shard 3 (~160 s): call policy and PWA
     "e2e_pwa": 3, "e2e_screening": 3, "e2e_policy": 3, "e2e_dialing": 3, "inline_call": 3, "e2e_contacts": 3, "e2e_contacts2": 3,
     # shard 4 (~165 s): the rest; e2e_i18n is last because it switches bob's locale and back
@@ -49,8 +49,13 @@ timings: list[tuple[str, float]] = []
 _cur: tuple[str, float] | None = None
 
 
+ONLY = {x for x in os.getenv("E2E_ONLY", "").split(",") if x}  # e.g. E2E_ONLY=e2e_video: setup + these sections only
+
+
 def mine(name: str) -> bool:
     """True when this section belongs to the current shard (always True without E2E_SHARD)."""
+    if ONLY:
+        return name in ONLY
     if SHARD_N == 1:
         return True
     if name in ASSIGN:
@@ -227,7 +232,7 @@ def main() -> int:
         browser = p.chromium.launch(
             args=[
                 "--use-fake-ui-for-media-stream",
-                "--use-fake-device-for-media-stream=fps=15",  # a lighter fake camera: 2 vCPU runners stall VP8 at 30 fps
+                f"--use-fake-device-for-media-stream=fps={os.getenv('E2E_CAMERA_FPS', '30')}",
                 f"--use-file-for-fake-audio-capture={tone}",
                 "--autoplay-policy=no-user-gesture-required",
             ]
@@ -543,6 +548,11 @@ def main() -> int:
             import e2e_video
 
             e2e_video.video_checks(browser, alice, bob, sys.modules[__name__])
+
+        if begin("e2e_lateoffer"):
+            import e2e_lateoffer
+
+            e2e_lateoffer.checks(browser, alice, bob, sys.modules[__name__])
 
         if begin("e2e_directory"):
             import e2e_directory
