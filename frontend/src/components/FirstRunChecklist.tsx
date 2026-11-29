@@ -6,6 +6,23 @@ import { useApp } from "../store";
 import { usePrimer } from "./PermissionPrimer";
 
 const HIDE_KEY = "dialdeck.checklist.hidden";
+// iOS Home Screen apps forget the microphone permission between launches and report "prompt" again, so remember on this
+// device that the microphone worked once (device-wide, not user data) instead of nagging on every launch.
+const MIC_OK_KEY = "dialdeck.mic.ok";
+const micOk = () => {
+  try {
+    return localStorage.getItem(MIC_OK_KEY) === "1";
+  } catch {
+    return false;
+  }
+};
+const rememberMic = () => {
+  try {
+    localStorage.setItem(MIC_OK_KEY, "1");
+  } catch {
+    /* private mode: just nag again */
+  }
+};
 
 type InstallEvent = Event & { prompt: () => Promise<void> };
 
@@ -46,16 +63,23 @@ export default function FirstRunChecklist() {
   const refresh = useCallback(async () => {
     try {
       const st = await navigator.permissions?.query({ name: "microphone" as PermissionName });
-      setMic(st?.state === "granted");
+      if (st?.state === "granted") rememberMic();
+      setMic(st?.state === "granted" || (st?.state !== "denied" && micOk()));
     } catch {
-      /* Safari/Firefox variants: leave as not granted */
+      setMic(micOk()); // Safari/Firefox variants without a microphone permission query
     }
     setPush(await pushEnabled().catch(() => false));
     setInstalled(standalone());
     setCanInstall(!!deferredInstall);
     api
       .get<unknown[]>("/api/history?limit=1")
-      .then((r) => setCalled(r.length > 0))
+      .then((r) => {
+        setCalled(r.length > 0);
+        if (r.length > 0) {
+          rememberMic(); // a call went through, so the microphone works on this device
+          setMic(true);
+        }
+      })
       .catch(() => {});
   }, []);
 
@@ -108,6 +132,8 @@ export default function FirstRunChecklist() {
               try {
                 const s = await navigator.mediaDevices.getUserMedia({ audio: true });
                 s.getTracks().forEach((t) => t.stop());
+                rememberMic();
+                setMic(true);
               } catch {
                 throw new Error("Microphone access is blocked. Allow it in your browser's site settings.");
               }
