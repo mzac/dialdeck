@@ -82,7 +82,10 @@ async def test_shared_line_calls_are_not_attributed(admin, make_user, monkeypatc
     alice = await make_user("alice")
     await make_user("carol")
     pid = (await alice.post("/api/profiles", json=PROFILE)).json()["id"]
-    r = await admin.post("/api/shares", json={"profile_id": pid, "user_id": await uid_of(admin, "carol"), "admin_password": "admin-pass-1"})
+    r = await admin.post(
+        "/api/shares",
+        json={"profile_id": pid, "user_id": await uid_of(admin, "carol"), "admin_password": "admin-pass-1"},
+    )
     assert r.status_code == 201, r.text
     monkeypatch.setattr(adminboard, "busy_profile_ids", _async({pid}))
     assert row_of((await admin.get("/api/admin/board")).json(), "alice")["on_call"] is False

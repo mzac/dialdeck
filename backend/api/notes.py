@@ -22,7 +22,7 @@ MAX_KEPT = 100  # per recipient: the oldest are dropped
 
 
 class NoteIn(BaseModel):
-    extension: str = Field(max_length=32)  # the directory shows extensions, never user ids
+    extension: str = Field(min_length=1, max_length=32)  # the directory shows extensions, never user ids
     text: str
 
     @field_validator("text")
@@ -80,6 +80,7 @@ async def send(body: NoteIn, user: User = Depends(current_user), db: AsyncSessio
     ids = (await db.scalars(q)).all()
     if len(ids) != 1:  # unknown, unlisted, or ambiguous: the same answer
         raise HTTPException(404, "That person is not in the directory")
+    # The limit is a soft cap: two simultaneous requests from one sender could each pass the count (at most a few extra notes).
     recent = await db.scalar(
         select(func.count()).where(
             CallbackNote.from_user == user.id, CallbackNote.created_at > now() - timedelta(days=1)

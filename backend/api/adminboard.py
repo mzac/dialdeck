@@ -39,8 +39,10 @@ async def busy_profile_ids() -> set[int]:
         return set()
     ids = set()
     for line in out.splitlines():
-        m = _CHAN.match(line.split("!", 1)[0])
-        if m:
+        f = line.split("!")
+        m = _CHAN.match(f[0])
+        # concise: Channel!Context!Exten!Priority!State!...  A pN-up leg that is only ringing is not "on a call"
+        if m and len(f) > 4 and f[4] == "Up":
             ids.add(int(m.group(1)))
     return ids
 
@@ -86,7 +88,10 @@ async def board(_: User = Depends(require_admin), db: AsyncSession = Depends(get
             "last_seen": None,
         }
         if not hidden:
-            row["devices_online"] = sum(browsers.get(n["web"], 0) for n in names)
+            # shared lines are left out: their contacts include members' devices, who may have hidden theirs
+            row["devices_online"] = sum(
+                browsers.get(endpoint_names(p.id)["web"], 0) for p in mine if p.id not in shared_ids
+            )
             # calls on a shared line can't be attributed to one person: they are not shown on the owner's row
             row["on_call"] = any(p.id in busy and p.id not in shared_ids for p in mine)
             ts = seen.get(u.id)
@@ -111,7 +116,12 @@ async def history_meta(
     log.info("admin %s read the call history metadata of user %s", admin.username, user.username)
     rows = (
         await db.scalars(
-            select(CallRecord).where(CallRecord.owner_id == user_id).order_by(CallRecord.started_at.desc()).limit(limit)
+            select(CallRecord)
+            .where(CallRecord.owner_id == user_id)
+            # only calls on the user's own lines, not their copies of calls on a line someone else owns
+            .where(CallRecord.profile_id.in_(select(SipProfile.id).where(SipProfile.owner_id == user_id)))  # owner-only
+            .order_by(CallRecord.started_at.desc())
+            .limit(limit)
         )
     ).all()
     mine = await db.scalars(select(SipProfile).where(SipProfile.owner_id == user_id))  # owner-only: that user's lines

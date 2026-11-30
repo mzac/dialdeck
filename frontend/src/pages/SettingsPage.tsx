@@ -1,4 +1,4 @@
-import { Activity, Ban, Bell, BookUser, BellOff, ChevronRight, Download, Hash, Info, KeyRound, LifeBuoy, LogOut, Play, ScrollText, ShieldCheck, Stethoscope, Settings as SettingsIcon, Users as UsersIcon, User as UserIcon } from "lucide-react";
+import { Activity, LayoutDashboard, Ban, Bell, BookUser, BellOff, ChevronRight, Download, Hash, Info, KeyRound, LifeBuoy, LogOut, Play, ScrollText, ShieldCheck, Stethoscope, Settings as SettingsIcon, Users as UsersIcon, User as UserIcon } from "lucide-react";
 import AppearanceSection from "../components/settings/AppearanceSection";
 import TabsSection from "../components/settings/TabsSection";
 import HeadsetSection from "../components/settings/HeadsetSection";
@@ -135,6 +135,7 @@ export default function SettingsPage() {
           { key: "logs", admin: true, icon: ScrollText, label: "Logs", onClick: () => setPage("logs") },
           { key: "adminsettings", admin: true, icon: SettingsIcon, label: "Server settings (admin)", onClick: () => setPage("adminsettings") },
           { key: "users", admin: true, icon: UsersIcon, label: "Users", onClick: () => setPage("users") },
+          { key: "adminboard", admin: true, icon: LayoutDashboard, label: t("board.title"), onClick: () => setPage("adminboard") },
           { key: "directory", admin: true, icon: BookUser, label: t("directory.admin.title"), onClick: () => setPage("directory") },
         ]
           .filter((r) => !r.admin || user?.role === "admin")

@@ -1,5 +1,6 @@
 import { LineColorPicker } from "../components/LineChip";
 import DialRulesEditor from "../components/DialRulesEditor";
+import TemplatePicker from "../components/TemplatePicker";
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronLeft, Eye, EyeOff, Link2, Loader2, Plus, SlidersHorizontal, Star } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { absUrl } from "../lib/base";
@@ -63,9 +64,12 @@ export default function Profiles() {
     <div className="mx-auto max-w-2xl p-4">
       <div className="mb-3 flex items-center justify-between">
         <h1 className="text-xl font-semibold">SIP accounts</h1>
-        <button className="btn-primary min-h-10 px-3 text-sm" onClick={() => setEditing("new")}>
-          <Plus size={18} /> Add
-        </button>
+        <div className="flex items-center gap-2">
+          <TemplatePicker onAdded={() => void loadProfiles().then(() => window.setTimeout(loadStatus, 1500))} />
+          <button className="btn-primary min-h-10 px-3 text-sm" onClick={() => setEditing("new")}>
+            <Plus size={18} /> Add
+          </button>
+        </div>
       </div>
       {profiles.length === 0 && (
         <p className="card p-6 text-center text-muted">

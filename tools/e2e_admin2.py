@@ -29,7 +29,7 @@ def checks(browser, alice, bob, h) -> None:
         st, _ = h.api(alice, "POST", "/api/admin/announcements", {"text": "<b>Maintenance</b> at 22:00", "level": "info"})
         check("admin2: admin posts an announcement", st == 201, f"status={st}")
         bob.reload()
-        banner = bob.get_by_role("status").filter(has_text="Maintenance at 22:00")
+        banner = bob.get_by_role("status").filter(has_text="at 22:00")
         expect(banner.first).to_be_visible(timeout=15000)
         check("admin2: bob sees the banner as plain text", "<b>" in banner.first.inner_text() and banner.first.locator("b").count() == 0)
         banner.first.get_by_role("button", name="Dismiss announcement").click()
@@ -44,6 +44,7 @@ def checks(browser, alice, bob, h) -> None:
 
     # ---- template + board ---------------------------------------------------------------------------------------
     carol = None
+    carol_pid = None
     try:
         h.api(alice, "POST", "/api/users", {"username": "carol", "password": "carol-temp-1", "role": "user", "must_change_password": False})
         st, tpl = h.api(alice, "POST", "/api/admin/templates", {"name": "Demo PBX", "server_host": "pbx", "transport": "udp"})
@@ -55,6 +56,7 @@ def checks(browser, alice, bob, h) -> None:
         carol = h.new_page(browser)
         h.login(carol, "carol", "carol-temp-1")
         st, p = h.api(carol, "POST", f"/api/profiles/from-template/{tid}", {"label": "Demo", "username": "1003", "password": "demo-1003"})
+        carol_pid = (p or {}).get("id")
         check("admin2: carol adds an account from the template", st == 201, f"status={st}")
         carol.reload()
         check("admin2: the template account registers", h.wait_ready(carol, 40))
@@ -88,4 +90,6 @@ def checks(browser, alice, bob, h) -> None:
         except Exception:  # noqa: BLE001
             pass
         if carol is not None:
+            if carol_pid:
+                h.api(carol, "DELETE", f"/api/profiles/{carol_pid}")  # no extra 1003 registration for later modules
             carol.close()
