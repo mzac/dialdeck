@@ -1,5 +1,5 @@
 import { BellOff, BellRing, BookUser, Clock, Grid3x3, Settings, Mic, MicOff, PhoneOff, Settings2, X } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { api } from "../api";
 import { phone, usePhone } from "../phone/engine";
@@ -109,7 +109,13 @@ export default function Layout({ children }: { children: ReactNode }) {
     setBadge(missed + vm);
   }, [missed, vm]);
 
+  const pageRef = useRef<HTMLDivElement>(null);
   const current = page === "users" || page === "directory" || page === "status" || page === "adminsettings" || page === "logs" ? "settings" : page === "diag" ? "phone" : page;
+
+  // Without View Transitions, fade the page area only (a remount would drop state in the sheets and banners).
+  useEffect(() => {
+    if (!hasVT && !prefersReducedMotion()) pageRef.current?.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 180 });
+  }, [current]);
 
   return (
     <div className="flex h-full flex-col">
@@ -183,7 +189,7 @@ export default function Layout({ children }: { children: ReactNode }) {
 
       <main className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain">
         <style>{MOTION_CSS}</style>
-        <div key={hasVT ? undefined : current} className={`mx-auto h-full max-w-5xl ${hasVT ? "" : "dd-page-in"}`}>
+        <div ref={pageRef} className="mx-auto h-full max-w-5xl">
           {children}
         </div>
       </main>

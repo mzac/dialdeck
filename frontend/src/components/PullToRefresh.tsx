@@ -19,6 +19,7 @@ export default function PullToRefresh({ onRefresh, children }: { onRefresh: () =
   const [pull, setPull] = useState(0);
   const [busy, setBusy] = useState(false);
   const y0 = useRef<number | null>(null);
+  const scrollEl = useRef<HTMLElement | null>(null);
 
   const end = () => {
     const armed = pull >= THRESHOLD && y0.current !== null;
@@ -32,11 +33,17 @@ export default function PullToRefresh({ onRefresh, children }: { onRefresh: () =
   return (
     <div
       onTouchStart={(e) => {
-        const s = scroller(e.target as HTMLElement);
-        y0.current = !s || s.scrollTop <= 0 ? e.touches[0]!.clientY : null;
+        const target = e.target as HTMLElement;
+        const s = scroller(target);
+        scrollEl.current = s;
+        y0.current = target.closest("[data-no-ptr]") ? null : !s || s.scrollTop <= 0 ? e.touches[0]!.clientY : null;
       }}
       onTouchMove={(e) => {
         if (y0.current === null) return;
+        if (scrollEl.current && scrollEl.current.scrollTop > 0) {
+          y0.current = null;
+          return setPull(0);
+        }
         const d = e.touches[0]!.clientY - y0.current;
         if (d <= 0) return setPull(0);
         setPull(Math.min(d * 0.5, THRESHOLD * 1.5));

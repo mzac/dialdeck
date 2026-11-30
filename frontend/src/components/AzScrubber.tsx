@@ -26,6 +26,7 @@ export default function AzScrubber({ letters, onJump }: { letters: string[]; onJ
   return (
     <div
       ref={rail}
+      data-no-ptr=""
       role="toolbar"
       aria-orientation="vertical"
       aria-label={t("directory.az.aria")}
