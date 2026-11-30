@@ -57,14 +57,14 @@ def _about(alice, bob, h) -> None:
     try:
         expect(alice.get_by_test_id("about-version")).to_have_text(re.compile(r"\S+"), timeout=10000)
         check("About shows the running version", True)
-    except AssertionError:
+    except Exception:  # noqa: BLE001 (Playwright TimeoutError is not an AssertionError)
         check("About shows the running version", False)
     check("About has a Copy button", alice.get_by_role("button", name="Copy version info").count() == 1)
     check("About lists the links", alice.get_by_role("link", name="Security policy (report a vulnerability)").count() == 1)
     try:
         expect(alice.get_by_role("region", name="Server (admins)")).to_be_visible(timeout=10000)
         check("admin sees the server panel", True)
-    except AssertionError:
+    except Exception:  # noqa: BLE001 (Playwright TimeoutError is not an AssertionError)
         check("admin sees the server panel", False)
     h.shot(alice, "about")
     alice.get_by_role("button", name="Back", exact=True).click()
@@ -87,14 +87,14 @@ def _help(alice, bob, h) -> None:
     try:
         expect(bob.get_by_role("heading", name="Help")).to_be_visible(timeout=10000)
         check("Help opens", True)
-    except AssertionError:
+    except Exception:  # noqa: BLE001 (Playwright TimeoutError is not an AssertionError)
         check("Help opens", False)
     check("Help shows Troubleshooting", bob.get_by_role("region", name="Troubleshooting").count() == 1)
     check("Help has Copy diagnostics", bob.get_by_role("button", name="Copy diagnostics").count() == 1)
     try:
         expect(bob.get_by_text("IT desk e2e")).to_be_visible(timeout=10000)
         check("Help shows the support contact when set", True)
-    except AssertionError:
+    except Exception:  # noqa: BLE001 (Playwright TimeoutError is not an AssertionError)
         check("Help shows the support contact when set", False)
     check("support extension has a one-tap dial button", bob.get_by_role("button", name=re.compile(r"Call support \(2000\)")).count() == 1)
     h.shot(bob, "help")
@@ -115,7 +115,7 @@ def _signout_on_call(alice, bob, h) -> None:
     try:
         expect(alice.get_by_text("Signing out ends your call.")).to_be_visible(timeout=5000)
         check("sign out during a call asks first", True)
-    except AssertionError:
+    except Exception:  # noqa: BLE001 (Playwright TimeoutError is not an AssertionError)
         check("sign out during a call asks first", False)
     alice.get_by_role("button", name="Stay signed in").click()
     check("Stay signed in keeps you on Settings", alice.get_by_text("Signed in as").is_visible())
@@ -140,5 +140,5 @@ def _signout(alice, bob, h) -> None:
     try:
         expect(bob.get_by_role("button", name="Sign in")).to_be_visible(timeout=10000)
         check("top Sign out returns to the login screen", True)
-    except AssertionError:
+    except Exception:  # noqa: BLE001 (Playwright TimeoutError is not an AssertionError)
         check("top Sign out returns to the login screen", False)

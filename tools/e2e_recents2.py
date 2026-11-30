@@ -20,7 +20,8 @@ MORE = re.compile("^More actions for ")
 
 def _open_recents(page):
     page.get_by_role("button", name=re.compile(r"(^|\s)Recents$")).first.click()
-    page.get_by_role("button", name=re.compile(r"^recents$", re.I), exact=True).click()
+    # The sub-tab's text is lowercase ("recents", capitalised by CSS); the tab bar's is "Recents". Exact + case match.
+    page.get_by_role("button", name="recents", exact=True).click()
     page.get_by_label("Recent calls").wait_for(timeout=15000)
 
 
@@ -93,6 +94,6 @@ def checks(browser, alice, bob, h) -> None:
             ed.get_by_role("button", name="Remove tag work").click()
             ed.get_by_role("button", name="Save").click()
             time.sleep(1)
-    except AssertionError as e:
+    except Exception as e:
         check("recents power features", False, str(e).splitlines()[0])
     alice.get_by_role("button", name="Phone", exact=True).click()
