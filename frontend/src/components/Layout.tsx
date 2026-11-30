@@ -11,6 +11,8 @@ import { SignInBanner } from "../pages/Devices";
 import { SearchButton } from "./SearchSheet";
 import MiniCallWindow, { PopOutButton } from "./MiniCallWindow";
 import Logo from "./Logo";
+import AnnouncementBanner from "./AnnouncementBanner";
+import NotesInbox from "./NotesInbox";
 import RegBadge from "./RegBadge";
 import AccountMenu from "./AccountMenu";
 import { useTabs, visibleTabs } from "../lib/tabs";
@@ -111,7 +113,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   }, [missed, vm]);
 
   const pageRef = useRef<HTMLDivElement>(null);
-  const current = page === "users" || page === "directory" || page === "status" || page === "adminsettings" || page === "logs" ? "settings" : page === "diag" ? "phone" : page;
+  const current = page === "users" || page === "directory" || page === "status" || page === "adminsettings" || page === "logs" || page === "adminboard" ? "settings" : page === "diag" ? "phone" : page;
 
   // Without View Transitions, fade the page area only (a remount would drop state in the sheets and banners).
   useEffect(() => {
@@ -139,6 +141,7 @@ export default function Layout({ children }: { children: ReactNode }) {
           </nav>
           <div className="ms-auto flex min-w-0 items-center gap-2">
             <SearchButton className="!min-h-8 !px-2" />
+            <NotesInbox />
             <button
               type="button"
               aria-label={t("nav.dnd")}
@@ -179,6 +182,7 @@ export default function Layout({ children }: { children: ReactNode }) {
       )}
       <MiniCallWindow />
       <SignInBanner />
+      <AnnouncementBanner />
 
       {notice && (
         <div role="status" className="flex items-center gap-2 bg-warn/15 px-4 py-2 text-sm text-warn">

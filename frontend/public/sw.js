@@ -125,6 +125,16 @@ self.addEventListener("push", (e) => {
         data: { url: rel(`?call=${d.profile}`), profile: d.profile, uid: d.uid || "", caller: d.caller || "" },
       }),
     );
+  } else if (d.type === "note") {
+    e.waitUntil(
+      self.registration.showNotification(d.title || "New note", {
+        body: d.body || "",
+        tag: "dialdeck-note",
+        icon: rel("icon-192.png"),
+        badge: rel("icon-192.png"),
+        data: { url: rel("") },
+      }),
+    );
   } else if (d.type === "missed") {
     const who = d.name || d.caller || "Unknown caller";
     // E2: app icon badge (a dot: the SW doesn't know the count; the app sets the exact number when it opens)
