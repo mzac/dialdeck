@@ -11,6 +11,7 @@ from starlette.background import BackgroundTask
 
 from .. import backup, config, database
 from ..auth import revoke_sessions, totp_throttle
+from .passkeys import delete_user_passkeys
 from ..database import get_db
 from ..deps import require_admin
 from ..models import User
@@ -88,6 +89,7 @@ async def reset_user_totp(
     row = await db.get(UserTotp, user_id)
     if row:
         await db.delete(row)
+    await delete_user_passkeys(db, user_id)  # a passkey skips the second factor: a lost device must not keep one
     user.token_version += 1
     await revoke_sessions(db, user_id)
     await db.commit()

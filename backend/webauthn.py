@@ -8,6 +8,7 @@ for both registration and sign-in, which is why a passkey counts as MFA.
 import base64
 import hashlib
 import hmac
+import ipaddress
 import json
 import secrets
 import time
@@ -24,11 +25,14 @@ CHALLENGE_TTL = 300
 FLAG_UP, FLAG_UV, FLAG_BE, FLAG_AT, FLAG_ED = 0x01, 0x04, 0x08, 0x40, 0x80
 ALGS = (-7, -8, -257)
 MAX_CRED_ID = 1023
-LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 
 class WebAuthnError(ValueError):
-    """Verification failed. The message is for the log; the API never echoes it."""
+    """Verification failed. The message is for the log; the API never echoes it. `reason` is a code for the UI."""
+
+    def __init__(self, msg: str, reason: str = ""):
+        super().__init__(msg)
+        self.reason = reason
 
 
 def b64u(data: bytes) -> str:
@@ -53,18 +57,30 @@ class RelyingParty:
     rp_id: str  # the host, no port
 
 
+DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
 def _from_origin(scheme: str, netloc: str) -> RelyingParty:
+    """RelyingParty for scheme://netloc. The origin is serialised the way browsers do: default ports dropped."""
     scheme, netloc = scheme.lower(), netloc.strip().lower()
     try:
         u = urlparse(f"{scheme}://{netloc}")
-        host, _ = u.hostname or "", u.port
+        host, port = u.hostname or "", u.port
     except ValueError as e:
         raise WebAuthnError("unusable host") from e
     if not host or scheme not in ("http", "https") or u.username or u.password or u.path:
         raise WebAuthnError("unusable host")
-    if scheme == "http" and host not in LOCAL_HOSTS:
-        raise WebAuthnError("passkeys need HTTPS (plain http works only on localhost)")
-    return RelyingParty(origin=f"{scheme}://{netloc}", rp_id=host)
+    try:
+        ipaddress.ip_address(host)
+        is_ip = True
+    except ValueError:
+        is_ip = False
+    if is_ip:  # (WebAuthnError is a ValueError: raise outside the try)
+        raise WebAuthnError("browsers refuse IP addresses as a passkey RP ID: use a host name", "hostname_required")
+    if scheme == "http" and host != "localhost":
+        raise WebAuthnError("passkeys need HTTPS (plain http works only on localhost)", "https_required")
+    origin = f"{scheme}://{host}" + (f":{port}" if port and port != DEFAULT_PORTS[scheme] else "")
+    return RelyingParty(origin=origin, rp_id=host)
 
 
 def relying_party(request) -> RelyingParty:
@@ -90,37 +106,47 @@ def enabled() -> bool:
 
 
 def availability(request) -> tuple[bool, str]:
-    """(usable, reason code) for the UI: "" | "disabled" | "https_required"."""
+    """(usable, reason code) for the UI: "" | "disabled" | "https_required" | "hostname_required" | "unusable_host"."""
     if not enabled():
         return False, "disabled"
     try:
         relying_party(request)
-    except WebAuthnError:
-        return False, "https_required"
+    except WebAuthnError as e:
+        return False, e.reason or "unusable_host"
     return True, ""
 
 
 # ---- single-use challenges ----------------------------------------------------------------------------------------
 
+MAX_CHALLENGES = 5000
+# Anonymous sign-in challenges live apart from the signed-in ones, so a flood of login/begin can only push out other
+# anonymous challenges (oldest first), never a pending registration or re-authentication.
 _challenges: dict[tuple, tuple[float, bytes]] = {}
+_login_challenges: dict[tuple, tuple[float, bytes]] = {}
+
+
+def _store(key: tuple) -> dict:
+    return _login_challenges if key and key[0] == "login" else _challenges
 
 
 def new_challenge(key: tuple) -> bytes:
     """A fresh random challenge for `key` (e.g. ("reg", user_id)); replaces any earlier one for the key."""
     now = time.monotonic()
-    if len(_challenges) > 5000:
-        for k in [k for k, (exp, _) in _challenges.items() if exp < now]:
-            _challenges.pop(k, None)
-        if len(_challenges) > 5000:
-            _challenges.clear()
+    store = _store(key)
+    store.pop(key, None)
+    if len(store) >= MAX_CHALLENGES:
+        for k in [k for k, (exp, _) in store.items() if exp < now]:
+            store.pop(k, None)
+        while len(store) >= MAX_CHALLENGES:
+            store.pop(next(iter(store)))  # oldest first (dicts keep insertion order)
     ch = secrets.token_bytes(32)
-    _challenges[key] = (now + CHALLENGE_TTL, ch)
+    store[key] = (now + CHALLENGE_TTL, ch)
     return ch
 
 
 def take_challenge(key: tuple) -> bytes:
     """Remove and return the challenge: it can be used once, whatever the outcome."""
-    entry = _challenges.pop(key, None)
+    entry = _store(key).pop(key, None)
     if not entry or entry[0] < time.monotonic():
         raise WebAuthnError("no live challenge")
     return entry[1]
@@ -137,17 +163,21 @@ def load_public_key(cose: bytes):
         raise WebAuthnError("bad COSE key") from e
     if not isinstance(k, dict):
         raise WebAuthnError("bad COSE key")
-    kty, alg = k.get(1), k.get(3)
+
+    def i(v):  # a bool is an int to Python (True == 1): not to COSE
+        return v if type(v) is int else None
+
+    kty, alg = i(k.get(1)), i(k.get(3))
     try:
         if kty == 2 and alg == -7:  # EC2 / P-256 / ES256
             x, y = k.get(-2), k.get(-3)
-            if k.get(-1) != 1 or not (isinstance(x, bytes) and isinstance(y, bytes) and len(x) == len(y) == 32):
+            if i(k.get(-1)) != 1 or not (isinstance(x, bytes) and isinstance(y, bytes) and len(x) == len(y) == 32):
                 raise WebAuthnError("bad EC key")
             nums = ec.EllipticCurvePublicNumbers(int.from_bytes(x, "big"), int.from_bytes(y, "big"), ec.SECP256R1())
             return nums.public_key(), -7
         if kty == 1 and alg == -8:  # OKP / Ed25519
             x = k.get(-2)
-            if k.get(-1) != 6 or not isinstance(x, bytes) or len(x) != 32:
+            if i(k.get(-1)) != 6 or not isinstance(x, bytes) or len(x) != 32:
                 raise WebAuthnError("bad OKP key")
             return ed25519.Ed25519PublicKey.from_public_bytes(x), -8
         if kty == 3 and alg == -257:  # RSA / RS256
@@ -273,17 +303,30 @@ def verify_assertion(
 # ---- fresh-assertion marks (re-authentication) --------------------------------------------------------------------
 
 FRESH_SECONDS = 120
-_fresh: dict[int, float] = {}
+_fresh: dict[tuple[int, str], float] = {}
 
 
-def mark_fresh(user_id: int) -> None:
-    """The user just proved possession of a passkey (with user verification)."""
-    if len(_fresh) > 5000:
-        _fresh.clear()
-    _fresh[user_id] = time.monotonic() + FRESH_SECONDS
+def mark_fresh(user_id: int, sid: str | None) -> None:
+    """The user just proved possession of a passkey (with user verification) in session `sid`."""
+    if not sid:
+        return
+    now = time.monotonic()
+    if len(_fresh) > MAX_CHALLENGES:
+        for k in [k for k, exp in _fresh.items() if exp < now]:
+            _fresh.pop(k, None)
+        while len(_fresh) > MAX_CHALLENGES:
+            _fresh.pop(next(iter(_fresh)))
+    _fresh[(user_id, sid)] = now + FRESH_SECONDS
 
 
-def consume_fresh(user_id: int) -> bool:
-    """True once per mark, within FRESH_SECONDS."""
-    exp = _fresh.pop(user_id, 0.0)
-    return exp > time.monotonic()
+def consume_fresh(user_id: int, sid: str | None) -> bool:
+    """True once per mark, within FRESH_SECONDS, and only from the very session that made it."""
+    if not sid:
+        return False
+    return _fresh.pop((user_id, sid), 0.0) > time.monotonic()
+
+
+def clear_fresh(user_id: int) -> None:
+    """Sign-out, session revocation, token_version bump: forget the user's marks."""
+    for k in [k for k in _fresh if k[0] == user_id]:
+        _fresh.pop(k, None)

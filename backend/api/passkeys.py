@@ -3,7 +3,6 @@
 import logging
 import re
 import secrets
-import time
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -12,15 +11,15 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import config, sso, webauthn
-from ..auth import COOKIE_NAME, LoginThrottle, cookie_secure, current_sid, issue_session, token_sso_at
+from .. import config, webauthn
+from ..auth import LoginThrottle, cookie_secure, current_sid, issue_session
 from ..database import get_db
 from ..deps import current_user
 from ..models import User
 from ..models_passkeys import PasskeyCredential, PasskeyHandle
 from ..models_sessions import UserSession, aware
 from ..schemas import UserOut
-from .auth import check_password
+from .auth import check_password, reauth
 
 log = logging.getLogger("dialdeck.passkeys")
 router = APIRouter(prefix="/api/passkeys", tags=["passkeys"])
@@ -74,7 +73,7 @@ class PasswordOpt(BaseModel):
 
 
 class RegisterBeginIn(PasswordOpt):
-    pass
+    totp: str | None = Field(default=None, max_length=16)
 
 
 class RegisterFinishIn(BaseModel):
@@ -118,20 +117,23 @@ async def _young_session(db: AsyncSession, request: Request) -> bool:
     return bool(row and datetime.now(timezone.utc) - aware(row.created_at) < YOUNG_SESSION)
 
 
-async def _confirm(user: User, db: AsyncSession, request: Request, password: str | None, allow_recent: bool) -> None:
-    """Proof that the person at the keyboard is the account owner: a fresh passkey assertion, the password, or (when
-    allowed) a sign-in from the last ten minutes / a fresh SSO or proxy sign-in."""
-    if webauthn.consume_fresh(user.id):
+async def _confirm(
+    user: User, db: AsyncSession, request: Request, password: str | None, totp: str | None, adding: bool
+) -> None:
+    """Proof that the person at the keyboard is the account owner.
+    Adding a passkey (which will skip the second factor): a session signed in within the last ten minutes, or the full
+    re-authentication (fresh passkey / SSO / proxy, else password plus the two-step code when it is on).
+    Deleting one: the password or a fresh passkey assertion from this very session."""
+    if not adding:
+        if webauthn.consume_fresh(user.id, current_sid(request)):
+            return
+        if not password:
+            raise HTTPException(401, "password_required")
+        check_password(user, password)
         return
-    if allow_recent:
-        if sso.proxy_header_active(request) or await _young_session(db, request):
-            return
-        at = token_sso_at(request.cookies.get(COOKIE_NAME))
-        if at is not None and 0 <= time.time() - at < 600:
-            return
-    if not password:
-        raise HTTPException(401, "password_required")
-    check_password(user, password)
+    if await _young_session(db, request):
+        return
+    await reauth(user, db, password, totp, request)
 
 
 def _out(row: PasskeyCredential) -> dict:
@@ -177,7 +179,7 @@ async def register_begin(
     db: AsyncSession = Depends(get_db),
 ):
     rp = _rp(request)
-    await _confirm(user, db, request, body.password, allow_recent=True)
+    await _confirm(user, db, request, body.password, body.totp, adding=True)
     rows = (await db.scalars(select(PasskeyCredential.credential_id).where(PasskeyCredential.user_id == user.id))).all()
     if len(rows) >= MAX_PER_USER:
         raise HTTPException(409, f"At most {MAX_PER_USER} passkeys per account")
@@ -259,7 +261,7 @@ async def delete_passkey(
 ):
     """Needs the password or a fresh passkey assertion (a stolen session must not strip the owner's passkeys)."""
     row = await _own(db, user, pk_id)
-    await _confirm(user, db, request, body.password, allow_recent=False)
+    await _confirm(user, db, request, body.password, None, adding=False)
     await db.delete(row)
     await db.commit()
     return {"ok": True}
@@ -331,7 +333,7 @@ async def reauth_finish(
         raise HTTPException(401, "That passkey could not be verified") from None
     await db.commit()
     finish_throttle.reset(key)
-    webauthn.mark_fresh(uid)
+    webauthn.mark_fresh(uid, current_sid(request))
     return {"ok": True}
 
 

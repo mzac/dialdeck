@@ -26,7 +26,7 @@ export type Passkey = {
   backup_eligible: boolean;
   transports: string[];
 };
-export type PasskeyList = { available: boolean; reason: "" | "disabled" | "https_required"; items: Passkey[] };
+export type PasskeyList = { available: boolean; reason: "" | "disabled" | "https_required" | "hostname_required" | "unusable_host"; items: Passkey[] };
 
 /** Credential as the server expects it (see backend/api/passkeys.py CredIn). */
 export type CredentialJSON = {
@@ -116,8 +116,8 @@ export async function getCredential(o: RequestOptions, opts?: { conditional?: bo
 }
 
 /** Add a passkey to the signed-in account. `password` only when the server asks for it (`password_required`). */
-export async function registerPasskey(label: string, password?: string): Promise<Passkey> {
-  const options = await api.post<CreationOptions>("/api/passkeys/register/begin", password ? { password } : {});
+export async function registerPasskey(label: string, password?: string, totp?: string): Promise<Passkey> {
+  const options = await api.post<CreationOptions>("/api/passkeys/register/begin", { ...(password ? { password } : {}), ...(totp ? { totp } : {}) });
   const credential = await createCredential(options);
   return api.post<Passkey>("/api/passkeys/register/finish", { credential, label });
 }

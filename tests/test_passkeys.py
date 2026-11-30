@@ -18,6 +18,8 @@ from .conftest import _client
 
 if not any(getattr(r, "path", "").startswith("/api/passkeys") for r in _app.routes):  # the integrator adds it to main
     _app.include_router(passkeys_api.router)
+    n = len(passkeys_api.router.routes)
+    _app.router.routes[:0] = [_app.router.routes.pop() for _ in range(n)][::-1]  # ahead of the SPA catch-all
 
 ORIGIN = "https://dd.example.com"
 RP_ID = "dd.example.com"
@@ -491,3 +493,140 @@ async def test_passkeys_can_be_turned_off(app, admin, make_user, monkeypatch):
     assert (await c.post("/api/passkeys/login/begin")).status_code == 404
     assert (await c.get("/api/auth/hint")).json()["passkeys"] is False
     assert (await bob.get("/api/passkeys")).json()["available"] is False
+
+
+# ---- review fixes -------------------------------------------------------------------------------------------------
+
+
+async def _age_sessions():
+    from datetime import datetime, timedelta, timezone
+
+    from sqlalchemy import update
+
+    from backend import database
+    from backend.models_sessions import UserSession
+
+    async with database.SessionLocal() as db:
+        await db.execute(update(UserSession).values(created_at=datetime.now(timezone.utc) - timedelta(hours=1)))
+        await db.commit()
+
+
+async def _login_pw(app, user="bob", pw="second-pass-1"):
+    c = await _client(app)
+    assert (await c.post("/api/auth/login", json={"username": user, "password": pw})).status_code == 200
+    return c
+
+
+async def test_fresh_mark_is_bound_to_the_session_that_made_it(app, admin, make_user):
+    bob = await make_user("bob")  # session A
+    auth = Authenticator()
+    a, b_item = await add_passkey(bob, auth), await add_passkey(bob, Authenticator())
+    other = await _login_pw(app)  # session B, same user (an old or stolen session)
+    opts = (await bob.post("/api/passkeys/reauth/begin")).json()
+    assert (await bob.post("/api/passkeys/reauth/finish", json=auth.get(opts))).status_code == 200
+    assert (await other.post(f"/api/passkeys/{a['id']}/delete", json={})).status_code == 401  # B can't spend A's mark
+    assert (await bob.post(f"/api/passkeys/{a['id']}/delete", json={})).status_code == 200  # A still can
+    assert b_item["id"]
+
+
+async def test_fresh_mark_dies_on_logout_others_and_without_a_session(app, admin, make_user):
+    bob = await make_user("bob")
+    auth = Authenticator()
+    item = await add_passkey(bob, auth)
+    opts = (await bob.post("/api/passkeys/reauth/begin")).json()
+    assert (await bob.post("/api/passkeys/reauth/finish", json=auth.get(opts))).status_code == 200
+    assert (await bob.post("/api/auth/logout-others")).status_code == 200  # credential-level change
+    assert (await bob.post(f"/api/passkeys/{item['id']}/delete", json={})).status_code == 401
+    assert webauthn.consume_fresh(2, None) is False
+    webauthn.mark_fresh(2, None)
+    assert webauthn._fresh == {}
+
+
+async def test_adding_a_passkey_later_needs_the_totp_code_too(app, admin, make_user):
+    from backend import totp
+
+    bob = await make_user("bob")
+    secret = (await bob.post("/api/auth/totp/setup", json={"password": "second-pass-1"})).json()["secret"]
+    step = int(time.time() // 30)
+    assert (await bob.post("/api/auth/totp/enable", json={"code": totp.code_at(secret, step)})).status_code == 200
+    await _age_sessions()
+    r = await bob.post("/api/passkeys/register/begin", json={"password": "second-pass-1"})
+    assert r.status_code == 401 and r.json()["detail"] == "totp_required"
+    r = await bob.post("/api/passkeys/register/begin", json={"password": "second-pass-1", "totp": "000000"})
+    assert r.status_code == 401
+    good = totp.code_at(secret, step + 1)
+    r = await bob.post("/api/passkeys/register/begin", json={"password": "second-pass-1", "totp": good})
+    assert r.status_code == 200, r.text
+
+
+async def test_admin_totp_reset_removes_passkeys_and_list_counts_them(app, admin, make_user):
+    bob = await make_user("bob")
+    await add_passkey(bob, Authenticator())
+    users = {u["username"]: u for u in (await admin.get("/api/users")).json()}
+    assert users["bob"]["passkey_count"] == 1 and users["admin"]["passkey_count"] == 0
+    r = await admin.post(f"/api/users/{users['bob']['id']}/totp/reset")
+    assert r.status_code == 200, r.text
+    users = {u["username"]: u for u in (await admin.get("/api/users")).json()}
+    assert users["bob"]["passkey_count"] == 0
+
+
+def test_login_challenge_flood_cannot_evict_signed_in_challenges(monkeypatch):
+    monkeypatch.setattr(webauthn, "MAX_CHALLENGES", 5)
+    reg = webauthn.new_challenge(("reg", 7))
+    auth = webauthn.new_challenge(("auth", 7))
+    for i in range(50):
+        webauthn.new_challenge(("login", f"t{i}"))
+    assert len(webauthn._login_challenges) <= 5
+    assert webauthn.take_challenge(("reg", 7)) == reg and webauthn.take_challenge(("auth", 7)) == auth
+    with pytest.raises(webauthn.WebAuthnError):
+        webauthn.take_challenge(("login", "t0"))  # the oldest were evicted
+    webauthn.take_challenge(("login", "t49"))  # the newest is intact
+
+
+def test_default_ports_are_dropped_from_the_origin(monkeypatch):
+    monkeypatch.setattr(config, "PUBLIC_URL", "https://dd.example.com:443", raising=False)
+    assert webauthn.relying_party(_Req("https", {"host": "x"})).origin == "https://dd.example.com"
+    monkeypatch.setattr(config, "PUBLIC_URL", "https://dd.example.com:8443", raising=False)
+    assert webauthn.relying_party(_Req("https", {"host": "x"})).origin == "https://dd.example.com:8443"
+    monkeypatch.setattr(config, "PUBLIC_URL", "", raising=False)
+    assert webauthn.relying_party(_Req("https", {"host": "dd.example.com:443"})).origin == "https://dd.example.com"
+    assert webauthn.relying_party(_Req("http", {"host": "localhost:80"})).origin == "http://localhost"
+
+
+@pytest.mark.parametrize("host", ["192.0.2.10", "192.0.2.10:8443", "[2001:db8::1]", "127.0.0.1"])
+def test_ip_literals_are_refused_as_rp_ids(monkeypatch, host):
+    monkeypatch.setattr(config, "PUBLIC_URL", "", raising=False)
+    with pytest.raises(webauthn.WebAuthnError) as e:
+        webauthn.relying_party(_Req("https", {"host": host}))
+    assert e.value.reason == "hostname_required"
+    with pytest.raises(webauthn.WebAuthnError):
+        webauthn.relying_party(_Req("http", {"host": host}))
+
+
+async def test_availability_reasons_are_reported(app, admin, make_user, monkeypatch):
+    bob = await make_user("bob")
+    monkeypatch.setattr(config, "PUBLIC_URL", "", raising=False)
+    got = (await bob.get("/api/passkeys")).json()  # http://test
+    assert got["available"] is False and got["reason"] == "https_required"
+    monkeypatch.setattr(config, "PUBLIC_URL", "https://192.0.2.1", raising=False)
+    got = (await bob.get("/api/passkeys")).json()
+    assert got["reason"] == "hostname_required"
+    c = await _client(app)
+    assert (await c.get("/api/auth/hint")).json()["passkeys"] is False
+
+
+def test_cose_bools_are_not_ints():
+    from backend import cbor
+
+    ec_key = Authenticator().cose
+    webauthn.load_public_key(ec_key)
+    good = cbor.decode(ec_key)
+    for field in (1, -1):  # kty / crv written as `true` (== 1 in Python)
+        bad = dict(good)
+        bad[field] = True
+        with pytest.raises(webauthn.WebAuthnError):
+            webauthn.load_public_key(enc(bad))
+    bad = dict(cbor.decode(Authenticator(-8).cose))
+    bad[-1] = True
+    with pytest.raises(webauthn.WebAuthnError):
+        webauthn.load_public_key(enc(bad))

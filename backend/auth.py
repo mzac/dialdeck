@@ -283,6 +283,9 @@ async def revoke_sessions(db, user_id: int, keep: str | None = None, only: str |
     if only:
         q = q.where(UserSession.id == only)
     sids = list((await db.scalars(q)).all())
+    from . import webauthn
+
+    webauthn.clear_fresh(user_id)  # a passkey confirmation must not outlive a revocation or credential change
     if not only:  # a credential or factor changed: unused sign-in QR codes minted before it are void too
         await revoke_provision_tokens(db, user_id, ("qr",))
     if sids:

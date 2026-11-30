@@ -18,6 +18,8 @@ export default function PasskeysSection() {
   const [editing, setEditing] = useState<{ id: number; label: string } | null>(null);
   const [gate, setGate] = useState<Gate | null>(null);
   const [pw, setPw] = useState("");
+  const [code, setCode] = useState("");
+  const [needTotp, setNeedTotp] = useState(false);
   const supported = passkeysSupported();
 
   const load = useCallback(
@@ -34,19 +36,25 @@ export default function PasskeysSection() {
 
   const fail = (e: unknown) => setError(isCancelled(e) ? t("account.passkeys.cancelled") : (e as Error).message);
 
-  async function add(password?: string) {
+  async function add(password?: string, totp?: string) {
     setBusy(true);
     setError("");
     try {
-      await registerPasskey(name.trim() || t("account.passkeys.default"), password);
+      await registerPasskey(name.trim() || t("account.passkeys.default"), password, totp);
       setName("");
       setGate(null);
       setPw("");
+      setCode("");
+      setNeedTotp(false);
       toast(t("account.passkeys.added"), { tone: "success" });
       await load();
     } catch (e) {
-      if ((e as Error).message === "password_required") setGate({ kind: "add" });
-      else fail(e);
+      const msg = (e as Error).message;
+      if (msg === "password_required") setGate({ kind: "add" });
+      else if (msg === "totp_required") {
+        setGate({ kind: "add" });
+        setNeedTotp(true);
+      } else fail(e);
     } finally {
       setBusy(false);
     }
@@ -99,8 +107,8 @@ export default function PasskeysSection() {
 
   function submitGate(e: FormEvent) {
     e.preventDefault();
-    if (!gate || !pw) return;
-    if (gate.kind === "add") void add(pw);
+    if (!gate || !pw || (needTotp && !code)) return;
+    if (gate.kind === "add") void add(pw, needTotp ? code : undefined);
     else void remove(gate.id, pw);
   }
 
@@ -115,6 +123,8 @@ export default function PasskeysSection() {
       <p className="text-sm text-muted">{t("account.passkeys.help")}</p>
       {!supported && <p className="text-sm text-muted">{t("account.passkeys.unsupported")}</p>}
       {unavailable === "https_required" && <p className="text-sm text-muted">{t("account.passkeys.unavailable.https_required")}</p>}
+      {unavailable === "hostname_required" && <p className="text-sm text-muted">{t("account.passkeys.unavailable.hostname_required")}</p>}
+      {unavailable === "unusable_host" && <p className="text-sm text-muted">{t("account.passkeys.unavailable.unusable_host")}</p>}
       {unavailable === "disabled" && <p className="text-sm text-muted">{t("account.passkeys.unavailable.disabled")}</p>}
       {error && (
         <p role="alert" className="text-sm text-danger">
@@ -178,8 +188,11 @@ export default function PasskeysSection() {
           <p className="text-sm font-medium">{t("account.passkeys.confirmTitle")}</p>
           <p className="text-sm text-muted">{t("account.passkeys.passwordFor")}</p>
           <input className="input" type="password" autoComplete="current-password" aria-label={t("account.passkeys.confirmPassword")} value={pw} onChange={(e) => setPw(e.target.value)} />
+          {needTotp && (
+            <input className="input" inputMode="numeric" autoComplete="one-time-code" maxLength={7} aria-label={t("account.passkeys.confirmCode")} value={code} onChange={(e) => setCode(e.target.value)} />
+          )}
           <div className="flex flex-wrap gap-2">
-            <button className="btn-primary" disabled={busy || !pw}>
+            <button className="btn-primary" disabled={busy || !pw || (needTotp && !code)}>
               {gate.kind === "delete" ? t("account.passkeys.confirmDelete") : t("account.passkeys.add")}
             </button>
             {list && list.items.length > 0 && (

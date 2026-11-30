@@ -136,6 +136,8 @@ async def logout(request: Request, response: Response, db: AsyncSession = Depend
         from ..models_sessions import UserSession
 
         owner = await db.scalar(select(UserSession.user_id).where(UserSession.id == sid))
+        if owner is not None:
+            webauthn.clear_fresh(owner)
         await db.execute(update(UserSession).where(UserSession.id == sid).values(revoked=True))
         await db.commit()
         forget_session(sid)
@@ -247,7 +249,9 @@ async def reauth(
     Without a local password to type, two other proofs are accepted when `request` is given: a session signed in through
     OIDC less than 10 minutes ago (the provider did the authentication, MFA included), and a session vouched for by the
     trusted reverse proxy (the proxy is the authority for who this is)."""
-    if webauthn.consume_fresh(user.id):  # a passkey assertion (user-verified) in the last two minutes: MFA, no password
+    if webauthn.consume_fresh(
+        user.id, current_sid(request) if request is not None else None
+    ):  # a passkey assertion (user-verified) in the last two minutes: MFA, no password
         return
     if request is not None:
         if sso.proxy_header_active(request):
