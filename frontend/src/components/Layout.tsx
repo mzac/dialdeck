@@ -1,6 +1,5 @@
 import { BellOff, BellRing, BookUser, Clock, Grid3x3, Settings, Mic, MicOff, PhoneOff, Settings2, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { flushSync } from "react-dom";
 import { api } from "../api";
 import { phone, usePhone } from "../phone/engine";
 import { type Page, useApp } from "../store";
@@ -31,7 +30,6 @@ const TABS: { page: Page; label: MessageKey; icon: typeof Grid3x3 }[] = [
   { page: "settings", label: "nav.settings", icon: Settings },
 ];
 
-const hasVT = typeof document !== "undefined" && "startViewTransition" in document;
 let firstTabApplied = false; // choose-the-first-tab (#156) applies once per page load
 
 export default function Layout({ children }: { children: ReactNode }) {
@@ -47,12 +45,9 @@ export default function Layout({ children }: { children: ReactNode }) {
   useAppLockWatch(user?.id, () => !!usePhone.getState().call);
   const allowed = allowedPages(mode, settingsUnlocked);
   const reduced = mode === "kiosk" || mode === "guest";
-  // #144: tab changes cross-fade with the View Transitions API where it exists; elsewhere the page fades in (CSS).
-  const setPage = (p: Page) => {
-    const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown };
-    if (hasVT && doc.startViewTransition && !prefersReducedMotion() && p !== page) doc.startViewTransition(() => flushSync(() => rawSetPage(p)));
-    else rawSetPage(p);
-  };
+  // #144: tab changes fade the page area in (below). Not the View Transitions API: its snapshot overlay swallows taps
+  // made during the transition, so a quick second tap was lost.
+  const setPage = (p: Page) => rawSetPage(p);
   const tabs = visibleTabs(tabPrefs, profiles.length > 0)
     .filter((p) => !allowed || allowed.includes(p))
     .map((p) => TABS.find((x) => x.page === p)!);
@@ -134,9 +129,9 @@ export default function Layout({ children }: { children: ReactNode }) {
   const pageRef = useRef<HTMLDivElement>(null);
   const current = page === "users" || page === "directory" || page === "status" || page === "adminsettings" || page === "logs" || page === "adminboard" ? "settings" : page === "diag" ? "phone" : page;
 
-  // Without View Transitions, fade the page area only (a remount would drop state in the sheets and banners).
+  // Fade the page area only (a remount would drop state in the sheets and banners); it never blocks input.
   useEffect(() => {
-    if (!hasVT && !prefersReducedMotion()) pageRef.current?.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 180 });
+    if (!prefersReducedMotion()) pageRef.current?.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 180 });
   }, [current]);
 
   return (
