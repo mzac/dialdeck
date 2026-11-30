@@ -57,7 +57,10 @@ jobs:
           # untagged: pushed by digest only, so nothing pulls it as :latest/:edge before it is scanned
           outputs: type=image,name=${{ steps.image.outputs.name }},push-by-digest=true,name-canonical=true,push=true
           labels: ${{ steps.meta.outputs.labels }}
-          build-args: VERSION=${{ steps.meta.outputs.version }}
+          build-args: |
+            VERSION=${{ steps.meta.outputs.version }}
+            COMMIT=${{ github.sha }}
+            IMAGE_TAG=${{ steps.meta.outputs.version }}
           sbom: true
           provenance: mode=max # BuildKit-generated; needs no id-token or attestations permission
           cache-from: type=gha

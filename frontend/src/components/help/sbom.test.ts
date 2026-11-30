@@ -20,13 +20,13 @@ describe("toCycloneDx", () => {
       generated: "2026-01-01T00:00:00Z",
       version: "1.1.0",
       licenseTexts: {},
-      components: [c({ license: "Apache-2.0 OR BSD-3-Clause", hashes: ["ab"] }), c({ name: "y", license: "MIT", type: "os" })],
+      components: [c({ license: "Apache-2.0 OR BSD-3-Clause", hashes: ["ab"] }), c({ name: "y", license: "MIT", type: "os", purl: "pkg:apk/alpine/y@1" })],
     };
     const bom = toCycloneDx(list) as { specVersion: string; components: { licenses: unknown[]; hashes?: unknown[]; type: string }[] };
     expect(bom.specVersion).toBe("1.5");
     expect(bom.components[0]!.licenses).toEqual([{ expression: "Apache-2.0 OR BSD-3-Clause" }]);
     expect(bom.components[0]!.hashes).toEqual([{ alg: "SHA-256", content: "ab" }]);
-    expect(bom.components[1]!.licenses).toEqual([{ license: { name: "MIT" } }]);
-    expect(bom.components[1]!.type).toBe("operating-system");
+    expect(bom.components[1]!.licenses).toEqual([{ license: { id: "MIT" } }]);
+    expect(bom.components[1]!.type).toBe("library");
   });
 });

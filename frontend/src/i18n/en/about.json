@@ -2,7 +2,6 @@
   "about.title": "About",
   "about.back": "Back",
   "about.version": "Version",
-  "about.build": "Build",
   "about.commit": "Commit",
   "about.imageTag": "Image tag",
   "about.copyBuild": "Copy version info",

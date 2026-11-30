@@ -43,14 +43,14 @@ export default function SettingsPage() {
   const inCall = !!usePhone((s) => s.call && s.call.state !== "ended");
 
   /** One tap when idle; while a call is active, ask first (signing out hangs up). */
-  function signOut() {
+  async function signOut() {
     if (inCall && !confirmOut) {
       setConfirmOut(true);
       window.scrollTo({ top: 0 });
       return;
     }
-    if (inCall) phone.hangup();
-    void logout();
+    if (inCall) await phone.disconnect(); // ends every call (held and waiting too) and drops the registration
+    await logout();
   }
 
   if (view) {
@@ -75,7 +75,7 @@ export default function SettingsPage() {
               <span className="shrink-0 text-sm text-muted">· {user?.role}</span>
             </div>
           </div>
-          <button className="btn-ghost min-h-11 shrink-0 px-3 text-danger" aria-label={t("settings.signOutAria")} onClick={signOut}>
+          <button className="btn-ghost min-h-11 shrink-0 px-3 text-danger" aria-label={t("settings.signOutAria")} onClick={() => void signOut()}>
             <LogOut size={18} /> <span className="max-[360px]:hidden">{t("settings.signOut")}</span>
           </button>
         </div>
@@ -83,7 +83,7 @@ export default function SettingsPage() {
           <div role="alertdialog" aria-label={t("settings.signOutCall")} className="space-y-2 bg-surface-2 px-4 py-3">
             <p className="text-sm">{t("settings.signOutCall")}</p>
             <div className="flex gap-2">
-              <button className="btn-danger min-h-11 flex-1 text-sm" onClick={signOut}>
+              <button className="btn-danger min-h-11 flex-1 text-sm" onClick={() => void signOut()}>
                 {t("settings.signOutConfirm")}
               </button>
               <button className="btn-ghost min-h-11 flex-1 text-sm" onClick={() => setConfirmOut(false)}>
@@ -180,7 +180,7 @@ export default function SettingsPage() {
 
       {hapticsSupported() && <HapticsToggle />}
 
-      <button className="btn-ghost w-full text-danger" onClick={signOut}>
+      <button className="btn-ghost w-full text-danger" onClick={() => void signOut()}>
         <LogOut size={18} /> {t("settings.signOut")}
       </button>
       <p className="text-center text-xs text-muted">

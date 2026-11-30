@@ -23,6 +23,21 @@ def _open_settings(page):
 
 
 def checks(browser, alice, bob, h) -> None:
+    """Each part is wrapped, so one timeout fails its own check and the run goes on."""
+    for name, part in (
+        ("api", _api),
+        ("about", _about),
+        ("help", _help),
+        ("sign out on a call", _signout_on_call),
+        ("sign out", _signout),
+    ):
+        try:
+            part(alice, bob, h)
+        except Exception as e:  # noqa: BLE001 (playwright timeouts, assertion errors)
+            h.check(f"about/help: {name}", False, str(e).splitlines()[0] if str(e) else type(e).__name__)
+
+
+def _api(alice, bob, h) -> None:
     check = h.check
 
     # ---- admin-only server panel: API ----------------------------------------------------------------------
@@ -33,7 +48,10 @@ def checks(browser, alice, bob, h) -> None:
     status, build = h.api(bob, "GET", "/api/about/build")
     check("any user reads the build info", status == 200 and bool(build and build.get("version")), f"status={status}")
 
-    # ---- About ------------------------------------------------------------------------------------------
+
+
+def _about(alice, bob, h) -> None:
+    check = h.check
     _open_settings(alice)
     alice.get_by_role("button", name="About", exact=True).click()
     try:
@@ -57,7 +75,10 @@ def checks(browser, alice, bob, h) -> None:
     check("non-admin does not see the server panel", bob.get_by_role("region", name="Server (admins)").count() == 0)
     bob.get_by_role("button", name="Back", exact=True).click()
 
-    # ---- Help + support contact ------------------------------------------------------------------------
+
+
+def _help(alice, bob, h) -> None:
+    check = h.check
     status, _ = h.api(alice, "PUT", "/api/admin/settings", {"values": {"SUPPORT_CONTACT": "IT desk e2e", "SUPPORT_EXTENSION": "2000"}})
     check("admin sets the support contact", status == 200, f"status={status}")
     bob.reload()
@@ -80,6 +101,33 @@ def checks(browser, alice, bob, h) -> None:
     h.api(alice, "PUT", "/api/admin/settings", {"values": {"SUPPORT_CONTACT": "", "SUPPORT_EXTENSION": ""}})
     bob.get_by_role("button", name="Back", exact=True).click()
 
+
+
+def _signout_on_call(alice, bob, h) -> None:
+    """#68: while a call is active, the top Sign out asks first; Stay signed in keeps the call."""
+    check = h.check
+    alice.get_by_role("button", name="Phone", exact=True).click()
+    alice.get_by_label("Number").fill("600")
+    alice.get_by_role("button", name="Call", exact=True).click()
+    expect(alice.get_by_role("button", name="Hang up")).to_be_visible(timeout=20000)
+    _open_settings(alice)
+    alice.get_by_role("button", name="Sign out of DialDeck").click()
+    try:
+        expect(alice.get_by_text("Signing out ends your call.")).to_be_visible(timeout=5000)
+        check("sign out during a call asks first", True)
+    except AssertionError:
+        check("sign out during a call asks first", False)
+    alice.get_by_role("button", name="Stay signed in").click()
+    check("Stay signed in keeps you on Settings", alice.get_by_text("Signed in as").is_visible())
+    alice.get_by_role("button", name="Phone", exact=True).click()
+    hang = alice.get_by_role("button", name="Hang up")
+    check("the call is still up after Stay signed in", hang.count() > 0)
+    if hang.count():
+        hang.first.click()
+
+
+def _signout(alice, bob, h) -> None:
+    check = h.check
     # ---- Sign out in the top row (390px, no scrolling) -------------------------------------------------
     bob.set_viewport_size({"width": 390, "height": 800})
     _open_settings(bob)

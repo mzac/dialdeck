@@ -25,7 +25,7 @@ def test_check_flags_unknown_and_disallowed():
         {"type": "server", "name": "b", "version": "1", "license": "", "texts": []},
         {"type": "web", "name": "c", "version": "1", "license": "AGPL-3.0-only", "texts": []},
     ]
-    _, _, problems = m.finish(comps)
+    _, _, problems, _ = m.finish(comps)
     assert len(problems) == 2 and "no detectable" in problems[0] and "allowlist" in problems[1]
 
 
@@ -45,5 +45,28 @@ def test_the_repo_requirements_all_have_licences():
     comps = m.python_components(root / "requirements.txt") + m.npm_components(
         root / "frontend" / "package-lock.json", None
     )
-    _, _, problems = m.finish(comps)
+    _, _, problems, _ = m.finish(comps)
     assert problems == []
+
+
+def test_os_problems_are_warnings_not_failures():
+    comps = [{"type": "os", "name": "gsm", "version": "1", "license": "Brand-New-1.0", "texts": []}]
+    _, _, problems, warnings = m.finish(comps)
+    assert problems == [] and len(warnings) == 1
+    assert m.expr_ok("TU-Berlin-2.0", m.ALLOWED["os"])
+
+
+def test_os_components_get_standard_texts():
+    texts = _path.parent / "license-texts"
+    assert m.spdx_text_files("GPL-2.0-only WITH OpenSSL-Exception AND MIT", texts)
+    assert len(m.spdx_text_files("MIT", texts)) == 1
+    assert m.spdx_text_files("MIT", None) == []
+
+
+def test_read_texts_skips_tests_and_nested_node_modules(tmp_path):
+    (tmp_path / "LICENSE").write_text("top")
+    (tmp_path / "node_modules" / "dep").mkdir(parents=True)
+    (tmp_path / "node_modules" / "dep" / "LICENSE").write_text("nested")
+    (tmp_path / "test").mkdir()
+    (tmp_path / "test" / "LICENSE").write_text("test")
+    assert m.read_texts(tmp_path) == ["top"]

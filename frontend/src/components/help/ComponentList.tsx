@@ -95,12 +95,12 @@ function Detail({ c, texts }: { c: Component; texts: Record<string, string> }) {
     <div className="space-y-2 bg-surface-2 px-3 py-3 text-sm">
       {c.note && <p>{c.note}</p>}
       <div className="flex flex-wrap gap-x-4 gap-y-1">
-        {c.url && (
+        {/^https?:\/\//.test(c.url) && (
           <a className="inline-flex items-center gap-1 text-accent underline" href={c.url} target="_blank" rel="noopener noreferrer">
             {c.url.replace(/^https?:\/\//, "")} <ExternalLink size={12} />
           </a>
         )}
-        {source && (
+        {/^https?:\/\//.test(source) && (
           <a className="inline-flex items-center gap-1 text-accent underline" href={source} target="_blank" rel="noopener noreferrer">
             {t("about.components.source")} <ExternalLink size={12} />
           </a>

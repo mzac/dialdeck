@@ -4,7 +4,7 @@
   licenses.py npm    --lock frontend/package-lock.json [--node-modules DIR] --out npm.json
         Production frontend packages (no "dev": true) from the lockfile; licence texts from node_modules when present.
   licenses.py build  --requirements requirements.txt [--npm npm.json] [--apk-db /lib/apk/db/installed]
-                     --version X --out static/licenses.json
+                     --version X --out /app/licenses.json [--license-file LICENSE] [--ringtones DIR] [--texts DIR]
         Python packages from the hashed requirements (licence metadata read from the installed distributions), the
         npm list, Alpine packages from the apk database, plus DialDeck and Asterisk. Exits 1 on an unknown or
         non-allowlisted licence.
@@ -18,6 +18,8 @@ Every component gets {type: app|server|web|os, name, version, license (SPDX expr
 import argparse
 import hashlib
 import json
+import os
+import platform
 import re
 import sys
 from datetime import datetime, timezone
@@ -36,7 +38,7 @@ OS_EXTRA = {
     "GPL-2.0-only", "GPL-2.0-or-later", "GPL-3.0-only", "GPL-3.0-or-later", "HPND", "IJG", "LGPL-2.0-or-later",
     "LGPL-2.1-only", "LGPL-2.1-or-later", "LGPL-3.0-only", "LGPL-3.0-or-later", "libpng-2.0", "MPL-1.1", "OpenSSL",
     "Public-Domain", "SSH-OpenSSH", "X11", "Zlib", "blessing", "curl", "NCSA", "SGI-B-2.0", "TCL", "OFL-1.1",
-    "Linux-syscall-note", "GCC-exception-3.1", "Bison-exception-2.2", "LicenseRef-Alpine-Public-Domain",
+    "Linux-syscall-note", "TU-Berlin-2.0", "AFL-2.1", "OpenSSL-Exception", "GCC-exception-3.1", "Bison-exception-2.2", "LicenseRef-Alpine-Public-Domain",
 }  # fmt: skip
 ALLOWED = {"app": PERMISSIVE, "server": PERMISSIVE, "web": PERMISSIVE, "os": PERMISSIVE | OS_EXTRA}
 
@@ -70,6 +72,8 @@ OVERRIDES: dict[str, str] = {}
 ASTERISK_SRC = "https://downloads.asterisk.org/pub/telephony/asterisk/"
 LICENSE_FILE = re.compile(r"^(licen[sc]e|copying|notice|unlicense)([-_.].*)?$", re.I)
 MAX_TEXT = 100_000
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
 
 
 def norm(name: str) -> str:
@@ -137,18 +141,41 @@ def expr_ok(expr: str, allowed: set[str]) -> bool:
 
 
 def read_texts(directory: Path | None, limit: int = 4) -> list[str]:
+    """Licence files in a package directory. Tests and nested node_modules (other packages) are skipped."""
     out: list[str] = []
     if not directory or not directory.is_dir():
         return out
     for f in sorted(directory.rglob("*")):
-        if len(out) >= limit or f.parent.name in ("node_modules", "test", "tests"):
+        if len(out) >= limit:
             break
+        if any(part in ("node_modules", "test", "tests") for part in f.relative_to(directory).parts[:-1]):
+            continue
         if f.is_file() and LICENSE_FILE.match(f.stem if f.suffix in (".txt", ".md", ".rst") else f.name):
             try:
                 out.append(f.read_text("utf-8", "replace")[:MAX_TEXT].strip())
             except OSError:
                 pass
     return [t for t in out if t]
+
+
+def read_texts_file(f: Path) -> list[str]:
+    try:
+        return [f.read_text("utf-8", "replace")[:MAX_TEXT].strip()]
+    except OSError:
+        return []
+
+
+def spdx_text_files(expr: str, texts_dir: Path | None) -> list[str]:
+    """One bundled standard text per licence id in the expression (Alpine ships none). Exceptions (after WITH) skipped."""
+    out: list[str] = []
+    toks = tokens(expr)
+    for i, t in enumerate(toks):
+        if t in "()" or t.upper() in ("AND", "OR", "WITH") or (i and toks[i - 1].upper() == "WITH") or not texts_dir:
+            continue
+        f = texts_dir / f"{t.rstrip('+')}.txt"
+        if f.is_file():
+            out.append(f.read_text("utf-8", "replace")[:MAX_TEXT].strip())
+    return out
 
 
 # ---- python ----------------------------------------------------------------------------------------------------------
@@ -264,11 +291,13 @@ def apk_components(db: Path) -> list[dict]:
 # ---- assembly --------------------------------------------------------------------------------------------------------
 
 
-def fixed_components(version: str, asterisk_version: str) -> list[dict]:
+def fixed_components(version: str, asterisk_version: str, extras: dict | None = None) -> list[dict]:
+    x = extras or {}
     return [
         {
             "type": "app", "name": "DialDeck", "version": version, "license": "MIT",
             "url": "https://github.com/mzac/dialdeck", "purl": f"pkg:github/mzac/dialdeck@{version}", "texts": [],
+            "_texts": x.get("dialdeck", []),
             "note": "This project.",
         },
         {
@@ -278,13 +307,25 @@ def fixed_components(version: str, asterisk_version: str) -> list[dict]:
             + ASTERISK_SRC + " (and Alpine's aports/main/asterisk).",
             "source": ASTERISK_SRC,
         },
+        {
+            "type": "server", "name": "CPython", "version": platform.python_version(), "license": "PSF-2.0",
+            "url": "https://www.python.org/", "purl": f"pkg:generic/cpython@{platform.python_version()}", "texts": [],
+            "_texts": x.get("python", []),
+        },
+        {
+            "type": "app", "name": "DialDeck ringtones", "version": version, "license": "CC0-1.0",
+            "url": "https://github.com/mzac/dialdeck/tree/main/frontend/public/ringtones",
+            "purl": f"pkg:generic/dialdeck-ringtones@{version}", "texts": [], "_texts": x.get("ringtones", []),
+            "note": "Original sounds synthesized by tools/make_ringtones.py.",
+        },
     ]  # fmt: skip
 
 
-def finish(components: list[dict]) -> tuple[list[dict], dict[str, str], list[str]]:
+def finish(components: list[dict]) -> tuple[list[dict], dict[str, str], list[str], list[str]]:
     """Move the texts into the shared table, and collect problems (unknown or non-allowlisted licences)."""
     table: dict[str, str] = {}
     problems: list[str] = []
+    warnings: list[str] = []  # OS packages: `apk upgrade` can bring new licence strings, which must not break a rebuild
     seen: dict[tuple, dict] = {}
     for c in components:
         key = (c["type"], c["name"].lower())
@@ -298,17 +339,22 @@ def finish(components: list[dict]) -> tuple[list[dict], dict[str, str], list[str
             h = hashlib.sha256(t.encode()).hexdigest()[:12]
             table[h] = t
             c["texts"].append(h)
+        msg = ""
         if c.get("problem"):
-            problems.append(f"{c['type']}/{c['name']} {c['version']}: {c['problem']}")
+            msg = c["problem"]
         elif not c["license"]:
-            problems.append(f"{c['type']}/{c['name']} {c['version']}: no detectable licence")
+            msg = "no detectable licence"
         elif not expr_ok(c["license"], ALLOWED[c["type"]]):
-            problems.append(f"{c['type']}/{c['name']} {c['version']}: licence {c['license']!r} is not on the allowlist")
+            msg = f"licence {c['license']!r} is not on the allowlist"
+        if msg:
+            (warnings if c["type"] == "os" else problems).append(f"{c['type']}/{c['name']} {c['version']}: {msg}")
     out.sort(key=lambda c: ({"app": 0, "server": 1, "web": 2, "os": 3}[c["type"]], c["name"].lower()))
-    return out, table, problems
+    return out, table, problems, warnings
 
 
-def report(problems: list[str]) -> int:
+def report(problems: list[str], warnings: list[str] = ()) -> int:
+    for w in warnings:
+        print(f"LICENCE WARNING (OS package, not fatal): {w}", file=sys.stderr)
     for p in problems:
         print(f"LICENCE PROBLEM: {p}", file=sys.stderr)
     if problems:
@@ -331,6 +377,9 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--apk-db", type=Path, default=Path("/lib/apk/db/installed"))
     b.add_argument("--version", default="dev")
     b.add_argument("--out", type=Path, required=True)
+    b.add_argument("--license-file", type=Path, default=ROOT / "LICENSE", help="DialDeck's own licence text")
+    b.add_argument("--ringtones", type=Path, help="directory holding the ringtones' LICENSE.txt")
+    b.add_argument("--texts", type=Path, default=HERE / "license-texts", help="standard SPDX texts for OS packages")
     c = sub.add_parser("check")
     c.add_argument("--requirements", type=Path, required=True)
     c.add_argument("--lock", type=Path, required=True)
@@ -341,17 +390,24 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if a.cmd == "check":
         comps = python_components(a.requirements) + npm_components(a.lock, None)
-        _, _, problems = finish(comps)
+        _, _, problems, warnings = finish(comps)
         print(f"checked {len(comps)} components")
-        return report(problems)
+        return report(problems, warnings)
 
-    comps = fixed_components(a.version, "unknown")  # first: the apk entry for asterisk fills in its real version
+    extras = {
+        "dialdeck": read_texts_file(a.license_file),
+        "python": read_texts_file(Path(os.__file__).parent / "LICENSE.txt"),
+        "ringtones": read_texts_file(a.ringtones / "LICENSE.txt") if a.ringtones else [],
+    }
+    comps = fixed_components(a.version, "unknown", extras)  # first: the apk entry for asterisk fills in its real version
     comps += python_components(a.requirements)
     if a.npm:
         comps += json.loads(a.npm.read_text())
     if a.apk_db.is_file():
-        comps += apk_components(a.apk_db)
-    out, table, problems = finish(comps)
+        for c in apk_components(a.apk_db):
+            c["_texts"] += spdx_text_files(c["license"], a.texts)
+            comps.append(c)
+    out, table, problems, warnings = finish(comps)
     a.out.parent.mkdir(parents=True, exist_ok=True)
     a.out.write_text(
         json.dumps(
@@ -365,7 +421,7 @@ def main(argv: list[str] | None = None) -> int:
         )
     )
     print(f"wrote {a.out}: {len(out)} components, {len(table)} licence texts")
-    return report(problems)
+    return report(problems, warnings)
 
 
 if __name__ == "__main__":

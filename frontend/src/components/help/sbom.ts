@@ -26,7 +26,8 @@ export function filterComponents(list: Component[], query: string, group: Compon
   });
 }
 
-type CdxLicense = { expression: string } | { license: { name: string } };
+type CdxLicense = { expression: string } | { license: { id: string } } | { license: { name: string } };
+const SPDX_ID = /^[A-Za-z0-9.+-]+$/;
 
 export function toCycloneDx(list: ComponentList): object {
   return {
@@ -35,9 +36,9 @@ export function toCycloneDx(list: ComponentList): object {
     version: 1,
     metadata: { timestamp: list.generated, component: { type: "application", name: "DialDeck", version: list.version } },
     components: list.components.map((c) => {
-      const lic: CdxLicense[] = c.license ? (/\s(AND|OR|WITH)\s/.test(c.license) ? [{ expression: c.license }] : [{ license: { name: c.license } }]) : [];
+      const lic: CdxLicense[] = c.license ? (/\s(AND|OR|WITH)\s/.test(c.license) ? [{ expression: c.license }] : [SPDX_ID.test(c.license) ? { license: { id: c.license } } : { license: { name: c.license } }]) : [];
       return {
-        type: c.type === "app" ? "application" : c.type === "os" ? "operating-system" : "library",
+        type: c.type === "app" ? "application" : c.type === "os" && !c.purl.startsWith("pkg:apk/") ? "operating-system" : "library",
         name: c.name,
         version: c.version,
         purl: c.purl,

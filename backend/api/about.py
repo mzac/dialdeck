@@ -22,8 +22,8 @@ _STARTED = time.time()
 
 
 def components_file():
-    """Generated at image build time by tools/licenses.py."""
-    return config.STATIC_DIR / "licenses.json"
+    """Generated at image build time by tools/licenses.py. Next to static/, never in it (static/ is public)."""
+    return config.STATIC_DIR.parent / "licenses.json"
 
 
 @router.get("/build")

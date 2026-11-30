@@ -40,13 +40,17 @@ RUN pip install --no-cache-dir --root-user-action=ignore --require-hashes -r req
 COPY backend/ ./backend/
 COPY --from=frontend /app/static ./static/
 # The component and licence list the About page reads (python packages, npm packages, apk packages, DialDeck,
-# Asterisk). The build fails on an unknown or non-allowlisted licence.
+# Asterisk). The build fails on an unknown or non-allowlisted server/web licence (OS packages only warn).
 ARG VERSION=dev
 COPY --from=frontend /app/licenses-npm.json /tmp/licenses-npm.json
 COPY tools/licenses.py /tmp/licenses.py
+COPY tools/license-texts /tmp/license-texts
+COPY LICENSE /tmp/LICENSE
+# Written next to static/, not in it: static/ is served without sign-in, the list is behind /api/about/components.
 RUN python /tmp/licenses.py build --requirements requirements.txt --npm /tmp/licenses-npm.json \
-        --version "${VERSION}" --out static/licenses.json \
-    && rm -f /tmp/licenses.py /tmp/licenses-npm.json
+        --version "${VERSION}" --license-file /tmp/LICENSE --ringtones static/ringtones --texts /tmp/license-texts \
+        --out /app/licenses.json \
+    && rm -rf /tmp/licenses.py /tmp/licenses-npm.json /tmp/license-texts /tmp/LICENSE
 COPY docker/ast docker/entrypoint.sh /usr/local/bin/
 
 RUN adduser -D -u 1000 dialdeck \
