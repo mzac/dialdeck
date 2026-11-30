@@ -516,7 +516,8 @@ def main() -> int:
             alice.get_by_role("button", name="Server settings").click()
             sess = alice.get_by_label("Session length (hours)", exact=True)
             expect(sess).to_be_visible(timeout=15000)
-            check("settings: Public / LAN IP for media is editable (not env-locked)", alice.get_by_label("Public / LAN IP for media").is_enabled())
+            # exact: the field's "Help: …" tip button shares its text
+            check("settings: Public / LAN IP for media is editable (not env-locked)", alice.get_by_label("Public / LAN IP for media", exact=True).is_enabled())
             sess.fill("24")
             alice.get_by_role("button", name="Save settings").click()
             expect(alice.get_by_text("Saved 1 change")).to_be_visible(timeout=15000)
