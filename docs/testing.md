@@ -253,7 +253,7 @@ call history; tabs in the URL (reload and back); remaining screens.
 | Contacts and directories | `e2e_contacts` | Contacts CRUD, search by name and number, call button, incoming call shows the contact name. |
 | | `e2e_contacts2` | vCard import (folded and quoted-printable cards), duplicate detection, export, per-contact ringtone. |
 | | `e2e_search` | Dialer T9 suggestions, global search, "Call back" chip after a missed call. |
-| | `e2e_directory` | Household directory (admin writes, read-only for users), opt-in user directory, quick-call, duplicate merge. |
+| | `e2e_directory` | Household directory (admin writes, read-only for users; the admin page's Back returns to Settings), opt-in user directory, quick-call, duplicate merge. |
 | | `e2e_carddav` | CardDAV sync from the fixtures container; password never returned by the API; synced contact shown on the incoming call. **Needs fixtures.** |
 | | `e2e_ldap` | LDAP settings, test connection, search for a name, wildcard cannot dump the directory, non-admin gets 403. **Needs fixtures.** |
 | Call policy | `e2e_screening` | Call screening enforced in the callee's own dialplan context (browser never rings). |
