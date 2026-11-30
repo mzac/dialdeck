@@ -58,10 +58,11 @@ from .api import (
     users,
     voicemail,
 )
-from . import carddav, historyjobs, ldapdir
+from . import carddav, historyjobs, ldapdir, support
 from . import settings as app_settings
 from . import logbuffer
 from .api import logs as logs_api
+from .api import about as about_api
 from .asterisk import ami
 from .asterisk.manager import asterisk
 from . import sipsrv
@@ -74,6 +75,7 @@ from .profiles import active_confs, sipsrv_refresh_loop
 if "OUTBOUND_ALLOWED_HOSTS" not in app_settings.SPECS:  # once per process (tests import main repeatedly)
     app_settings.register(carddav.GROUP, carddav.settings_specs())
     app_settings.register(ldapdir.GROUP, ldapdir.SETTINGS)
+    app_settings.register(support.GROUP, support.SETTINGS)
 
 logging.basicConfig(level=config.LOG_LEVEL, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logbuffer.install()
@@ -213,6 +215,7 @@ app.include_router(speeddial.router)
 app.include_router(reminders.router)
 app.include_router(contactflags.router)
 app.include_router(paging.router)
+app.include_router(about_api.router)
 
 
 # Only the microphone and camera are used (plus PiP, fullscreen, wake lock and autoplay, which stay at their defaults).

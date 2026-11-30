@@ -1,4 +1,5 @@
 import { Activity, Ban, Bell, BookUser, BellOff, ChevronRight, Download, Hash, Info, KeyRound, LifeBuoy, LogOut, Monitor, Moon, Play, ScrollText, ShieldCheck, Stethoscope, Sun, Settings as SettingsIcon, Users as UsersIcon } from "lucide-react";
+import AudioProcessingSection from "../components/settings/AudioProcessingSection";
 import { type FormEvent, Fragment, lazy, Suspense, useEffect, useState } from "react";
 import { api } from "../api";
 import { haptic, hapticsEnabled, hapticsSupported, setHapticsEnabled } from "../lib/haptics";
@@ -160,6 +161,7 @@ export default function SettingsPage() {
       <HistorySection />
       <PagingSection />
       <AudioDevices />
+      <AudioProcessingSection />
 
       <section className="card p-4">
         <div className="label">Theme</div>

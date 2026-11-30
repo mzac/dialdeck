@@ -70,6 +70,8 @@ failure is a real regression: see section 4 for what the tests cover. The last c
 screening, contacts and policy tests with the app mounted under `/dd`, to prove hosting under a URL prefix works.
 No Asterisk is needed: tests set `ASTERISK_ENABLED=false`.
 
+Backend shard 1 also runs the licence gate: `python tools/licenses.py check --requirements requirements.txt --lock frontend/package-lock.json`. It fails on a Python or web-app dependency with an unknown licence or one that isn't on the allowlist; the image build runs the same script (`build` mode) over the installed Alpine packages too, where problems are only warnings so a security rebuild can't break. To fix a failure, set the licence in `OVERRIDES` in `tools/licenses.py`, or extend the allowlist in the same change. `tools/license-texts/` holds the bundled SPDX licence texts used for OS packages (Alpine ships none).
+
 ### frontend
 
 ```
@@ -243,7 +245,7 @@ call history; tabs in the URL (reload and back); remaining screens.
 | Area | Module | What it proves |
 |---|---|---|
 | Calls and audio | `e2e_calls` | Call waiting banner, Hold and answer, End and answer, Swap; a third phone, carol (1003). Media must be growing after each action. |
-| | `e2e_audio` | Mic level meter, "you are muted" reminder, push-to-talk (Space), analyser cleanup. |
+| | `e2e_audio` | Mic level meter, "you are muted" reminder, push-to-talk (Space), analyser cleanup. `checks_k2`: Low bandwidth puts `useinbandfec=1`, `usedtx=1` and `maxaveragebitrate=16000` in the SDP alice sends (`window.dialdeck.localSdp()`) and caps the sender's `maxBitrate` at 16000; Call volume 200 % in the in-call Audio sheet gives a running WebAudio graph with output level > 0 (`window.dialdeck.remoteAudioLevel()`); the echo-cancellation constraint survives a mic switch. |
 | | `e2e_dialing` | Pause and wait digits (`602,4242#`, `;`), sent-tones display, long-press tones, long-press 1 dials voicemail, line chosen for one call. |
 | | `e2e_ring` | The "Why didn't it ring?" checklist (registration, Do Not Disturb and its fix action) and the network test. |
 | | `e2e_network` | Going offline mid-call: "Reconnecting" overlay, ICE restart on the same call with no extra Asterisk channels (or an accepted "Call back" fallback); tab freeze and resume re-registers. |
@@ -263,6 +265,8 @@ call history; tabs in the URL (reload and back); remaining screens.
 | | `e2e_provision` | Sign-in link (QR), single use, invites for new users, revoked links, non-admins do not see invites. |
 | | `e2e_logs` | Admin Asterisk log viewer with live stream; non-admin gets 403/404; no digest nonces in the viewer. |
 | | `e2e_ux` | Recents: date headers, filters, delete with Undo, no horizontal overflow. |
+| | `e2e_recents2` | Recents power features: a pinned call stays first after reload, tag a call and filter by the tag, select two rows then Delete then Undo restores them, the windowed list keeps at most 60 `li` in the DOM. |
+| | `e2e_about` | Settings > About shows the running version (Copy button), the admin-only server panel (403 for bob), Help opens, the admin support contact and its dial button; Sign out from the top row at 390 px returns to login, and during a call it asks first ("Signing out ends your call.", Stay signed in keeps the call). Runs last because it signs bob out. |
 | PWA and OS integration | `e2e_pwa` | Manifest shortcuts and share target, `?share=` prefill, tab title during ringing and calls, return bar Mute and Hang up. |
 | In-call and history | `e2e_incall` | Note and rating through the post-call sheet land on the newest history row (note, rating, MOS), the hang-up guard asks for confirmation. |
 | | `e2e_features` | Feature buttons: a dial button from the phone strip, a dtmf button during a call (digits seen in the PBX log). |
@@ -294,13 +298,15 @@ Tests run without Asterisk, with a temporary database per test. They exercise th
 | Sub-path hosting | `test_base_path.py`, `test_base_path_cookies.py` | HTTP and WebSocket under `BASE_PATH`, default `/` unchanged, stale cookie cleanup, OIDC redirect default. Run twice in CI. |
 | WebSocket and push | `test_ws_guard.py`, `test_push.py` | A browser may only name SIP dialogs it has seen (Replaces guard); Web Push encryption (RFC 8291) decrypts with the receiver's keys; subscriptions are per user. |
 | Other backend rounds | `test_round2_backend.py` | Push clearing, per-profile settings, voicemail, setup checks. |
+| About, Help and licences | `test_about.py`, `test_licenses_tool.py` | `/api/about/*`: build info for any signed-in user, 403 on `/server` for non-admins, support contact (env wins), component list 404 then served (login required, never under `static/`); support settings validation. The licence tool: SPDX expressions (AND/OR/WITH), the allowlist gate (server/web fail, OS warns), the requirements parser, licence-text lookup, and that the repo's own requirements and lockfile pass. |
+| Recents | `test_history_k1.py` | `pinned` and tag filters, bulk tag then delete, other users' ids are ignored. |
 
 ### Frontend (Vitest, `frontend/src/**/*.test.ts`)
 
 Run in a plain Node environment (`vitest.config.ts`), with no browser. They cover the logic that does not need a
 DOM: DTMF and tone generation (`phone/dtmf`, `phone/tones`), the call hook logic (`phone/hooks`), dial strings and
 rules (`dialParam`, `dialRules`), T9 matching, contact helpers, SIP error mapping, number formatting, push helpers,
-QR encoding, the sub-path helper (`base`) and the i18n runtime. UI behavior is covered by the e2e suite instead.
+QR encoding, the sub-path helper (`base`), the i18n runtime, audio processing prefs (per-mic constraints, Opus fmtp incl. stereo, Low bandwidth suggestion, Bluetooth hint: `audioPrefs`), the Recents windowing maths (`VirtualList`), and the About page's component search, CycloneDX export and diagnostics redaction (`components/help/sbom`, `errors`). UI behavior is covered by the e2e suite instead.
 
 ### Static checks
 
