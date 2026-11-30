@@ -1,10 +1,13 @@
 import { PhoneIncoming, PhoneMissed, PhoneOutgoing } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { api } from "../api";
 import { useDialer } from "../lib/dialer";
 import { displayName } from "../lib/contacts";
 import { useT } from "../lib/i18n";
+import { type Contact, useContacts } from "../lib/contactsStore";
 import { useApp } from "../store";
+import Avatar from "./Avatar";
+import ContactDetail from "./ContactDetail";
 import { initials } from "./FavoritesStrip";
 
 type Row = { id: number; direction: "in" | "out"; remote_number: string; remote_name: string; started_at: number; disposition: string | null };
@@ -16,6 +19,70 @@ const time = (ts: number) => {
     : d.toLocaleDateString([], { month: "short", day: "numeric" });
 };
 
+const WIDE = "(min-width: 900px)";
+function useWide(): boolean {
+  return useSyncExternalStore(
+    (cb) => {
+      const mq = window.matchMedia(WIDE);
+      mq.addEventListener("change", cb);
+      return () => mq.removeEventListener("change", cb);
+    },
+    () => window.matchMedia(WIDE).matches,
+    () => false,
+  );
+}
+
+const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
+
+/** Tablet pane (>= 900 px): searchable contact list. Picking one opens its detail in the next column. */
+function ContactsPane({ selectedId, onSelect }: { selectedId: number | null; onSelect: (c: Contact) => void }) {
+  const t = useT();
+  const { contacts, load } = useContacts();
+  const [q, setQ] = useState("");
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const list = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    const digits = needle.replace(/\D/g, "");
+    return contacts
+      .filter(
+        (c) =>
+          !needle ||
+          c.name.toLowerCase().includes(needle) ||
+          c.company.toLowerCase().includes(needle) ||
+          c.numbers.some((n) => n.number.toLowerCase().includes(needle) || (digits.length > 1 && n.digits.includes(digits))),
+      )
+      .sort((a, b) => collator.compare(a.name, b.name))
+      .slice(0, 200);
+  }, [contacts, q]);
+  return (
+    <section className="flex min-h-0 flex-col" aria-label={t("desktop.contacts")}>
+      <h2 className="mb-2 text-sm font-medium text-muted">{t("desktop.contacts")}</h2>
+      <input type="search" className="input mb-2" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("desktop.contacts.search")} aria-label={t("desktop.contacts.search")} />
+      {list.length === 0 ? (
+        <p className="text-sm text-muted">{t("desktop.contacts.empty")}</p>
+      ) : (
+        <ul className="card min-h-0 flex-1 divide-y divide-border overflow-y-auto">
+          {list.map((c) => (
+            <li key={c.id}>
+              <button
+                type="button"
+                aria-current={selectedId === c.id || undefined}
+                className={`row-h flex w-full items-center gap-3 px-3 py-2 text-start hover:bg-surface-2 ${selectedId === c.id ? "bg-surface-2" : ""}`}
+                onClick={() => onSelect(c)}
+              >
+                <Avatar name={c.name} size={32} />
+                <span className="min-w-0 flex-1 truncate text-sm font-medium">{c.name}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 /** Right-hand pane of the desktop phone page: favorites and the latest calls. Click one to put its number in the dialer. */
 export default function DesktopPane() {
   const favorites = useApp((s) => s.favorites);
@@ -23,6 +90,9 @@ export default function DesktopPane() {
   const setPage = useApp((s) => s.setPage);
   const t = useT();
   const [rows, setRows] = useState<Row[]>([]);
+  const wide = useWide();
+  const [pickedId, setPickedId] = useState<number | null>(null);
+  const opened = useContacts((st) => (pickedId === null ? undefined : st.contacts.find((c) => c.id === pickedId)));
 
   useEffect(() => {
     let alive = true;
@@ -42,9 +112,16 @@ export default function DesktopPane() {
 
   return (
     <aside
-      className="hidden min-h-0 flex-1 space-y-6 overflow-y-auto py-4 md:block min-[900px]:grid min-[900px]:grid-cols-2 min-[900px]:content-start min-[900px]:gap-6 min-[900px]:space-y-0"
+      className="hidden min-h-0 flex-1 space-y-6 overflow-y-auto py-4 md:block min-[900px]:grid min-[900px]:grid-cols-2 min-[900px]:overflow-hidden min-[900px]:gap-6 min-[900px]:space-y-0"
       aria-label={t("desktop.aria")}
     >
+      {wide && <ContactsPane selectedId={pickedId} onSelect={(c) => setPickedId(c.id)} />}
+      {wide && opened ? (
+        <div className="min-h-0 overflow-y-auto">
+          <ContactDetail key={opened.id} contact={opened} onBack={() => setPickedId(null)} />
+        </div>
+      ) : (
+        <div className="min-h-0 space-y-6 overflow-y-auto">
       <section>
         <h2 className="mb-2 text-sm font-medium text-muted">{t("desktop.favorites")}</h2>
         {favorites.length === 0 ? (
@@ -96,6 +173,8 @@ export default function DesktopPane() {
           </ul>
         )}
       </section>
+        </div>
+      )}
     </aside>
   );
 }

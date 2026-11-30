@@ -133,6 +133,7 @@ body {
   overscroll-behavior: none;
 }
 
+@layer base {
 /* Text-size audit (#175): the OS/browser font size only reaches us through rem, and long words must wrap instead of
    pushing the page sideways at 200 % text. */
 html {
@@ -150,7 +151,10 @@ textarea {
   min-width: 0;
   max-width: 100%;
 }
-/* Fixed pixel font sizes do not follow the OS text size; the few that exist are re-declared in rem here. */
+}
+
+/* Fixed pixel font sizes do not follow the OS text size; the few that exist are re-declared in rem here. Deliberately
+   unlayered (font-size only) so it beats the generated utilities. */
 .text-\[10px\] {
   font-size: 0.625rem;
 }

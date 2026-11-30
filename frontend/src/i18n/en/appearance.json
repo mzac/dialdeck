@@ -29,5 +29,8 @@
   "desktop.recent.empty": "No calls yet.",
   "desktop.seeAll": "See all",
   "desktop.unknown": "Unknown",
-  "desktop.aria": "Favorites and recent calls"
+  "desktop.aria": "Favorites and recent calls",
+  "desktop.contacts": "Contacts",
+  "desktop.contacts.search": "Search contacts",
+  "desktop.contacts.empty": "No contacts found."
 }

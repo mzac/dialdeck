@@ -1,5 +1,6 @@
 /**
- * Appearance: theme mode, accent colour, high contrast and density. All per device (localStorage, never synced).
+ * Appearance: theme mode, accent colour, high contrast and density. Stored per device in localStorage (keys in KEYS);
+ * settings sync (P1) may sync these same keys.
  *
  * `applyAppearance()` writes the result onto <html> as a class and data attributes; index.css maps them to tokens:
  *   .dark                      dark palette (mode "dark", "amoled", or "system" with a dark OS)
