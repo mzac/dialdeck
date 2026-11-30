@@ -33,7 +33,15 @@ def _set_video(h, page, on: bool = True) -> bool:
     except AssertionError:
         ok = False
     time.sleep(2)  # let the browser re-read /webrtc before going back to the phone
-    page.get_by_role("button", name="Phone", exact=True).click()
+    # The form re-renders after the save and can swallow the click: click again until the dialer is really showing
+    # (exact: the Accounts editor also has "Voicemail number" and friends, which a plain "Number" label matches).
+    for _ in range(3):
+        page.get_by_role("button", name="Phone", exact=True).click()
+        try:
+            expect(page.get_by_label("Number", exact=True)).to_be_visible(timeout=5000)
+            break
+        except AssertionError:
+            pass
     # Re-registration after a pjsip reload can take a while on small CI runners.
     ready = h.wait_ready(page, 45)
     if not (ok and ready):
