@@ -1,5 +1,6 @@
 // Desktop keyboard support: type digits, Enter to call/answer, Esc to hang up/decline, M to mute, hold Space to talk while muted, paste a number.
 import { useEffect } from "react";
+import { create } from "zustand";
 import { phone, usePhone, cleanNumber } from "../phone/engine";
 import { keyBeep } from "../phone/tones";
 import { useApp } from "../store";
@@ -8,7 +9,10 @@ import { canCallNow, pressCall, useDialer } from "./dialer";
 import { initAudioUx } from "./hotplug";
 import { canPtt, pttStart, pttStop, usePtt } from "./pushToTalk";
 
-const DIAL_KEYS = /^[0-9*#+]$/;
+/** Whether the `?` shortcut list (components/ShortcutSheet.tsx) is open. */
+export const useShortcutSheet = create<{ open: boolean }>(() => ({ open: false }));
+
+const DIAL_KEYS =/^[0-9*#+]$/;
 
 /** The shortcuts handled below, for Help (Settings > Help). Keep in step with `onKey` / `onPaste`. */
 export const SHORTCUTS: { keys: string[]; label: MessageKey }[] = [
@@ -54,6 +58,11 @@ export function useKeyboard(enabled: boolean) {
           e.preventDefault();
           phone.hangup();
         }
+        return;
+      }
+      if (e.key === "?" && !inNumber) {
+        e.preventDefault();
+        useShortcutSheet.setState((s) => ({ open: !s.open })); // #169: ShortcutSheet lists SHORTCUTS
         return;
       }
       if (page !== "phone") return;

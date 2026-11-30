@@ -209,6 +209,11 @@ const setCalls = (calls: Call[]) => {
     if (!!p.muted !== !!c.muted) events.emit("muted", c, !!c.muted);
   }
 };
+/** Demo mode (phone/demo.ts): publish simulated calls and choose which one the call screen shows. No SIP session is involved. */
+export function setSimulatedCalls(calls: Call[], focus: string | null) {
+  focusId = focus;
+  setCalls(calls);
+}
 const getCall = (id: string) => usePhone.getState().calls.find((c) => c.id === id);
 const patchCallId = (id: string, c: Partial<Call>) => {
   if (getCall(id)) setCalls(usePhone.getState().calls.map((x) => (x.id === id ? { ...x, ...c } : x)));

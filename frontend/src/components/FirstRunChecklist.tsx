@@ -3,6 +3,8 @@ import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { enablePush, pushEnabled, pushSupport } from "../lib/push";
 import { uget, uset } from "../lib/storage";
+import { useT } from "../lib/i18n";
+import { startDemo } from "../phone/demo";
 import { useApp } from "../store";
 import { usePrimer } from "./PermissionPrimer";
 
@@ -46,6 +48,7 @@ type Step = { id: string; title: string; done: boolean; help?: ReactNode; action
 
 /** First-run card for the Phone page: what's left to do before the phone is fully usable. Hides itself when done. */
 export default function FirstRunChecklist() {
+  const t = useT();
   const { profiles, setPage } = useApp();
   const [gone, setGone] = useState(hidden);
   const [mic, setMic] = useState(false);
@@ -110,10 +113,18 @@ export default function FirstRunChecklist() {
       id: "account",
       title: "Add your SIP account",
       done: profiles.length > 0,
+      help: profiles.length === 0 ? t("onboarding.demo.step") : undefined,
       action: (
-        <button className="btn-primary min-h-9 px-3 text-sm" onClick={() => setPage("profiles")}>
-          Add
-        </button>
+        <div className="flex gap-2">
+          {profiles.length === 0 && (
+            <button className="btn-ghost min-h-9 px-3 text-sm" onClick={startDemo}>
+              {t("onboarding.demo.try")}
+            </button>
+          )}
+          <button className="btn-primary min-h-9 px-3 text-sm" onClick={() => setPage("profiles")}>
+            Add
+          </button>
+        </div>
       ),
     },
     {
