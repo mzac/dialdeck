@@ -1,7 +1,8 @@
 import { X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { canPickOutput, deviceList, type DeviceKind, getDevice, setDevice } from "../lib/audioDevices";
+import { canPickOutput, deviceList, useBluetoothHint, type DeviceKind, getDevice, setDevice } from "../lib/audioDevices";
 import { useT } from "../lib/i18n";
+import { CallAudioControls } from "./settings/AudioProcessingSection";
 
 type Dev = { deviceId: string; label: string };
 const selectAudioOutput = () => (navigator.mediaDevices as { selectAudioOutput?: () => Promise<MediaDeviceInfo> } | undefined)?.selectAudioOutput;
@@ -16,6 +17,7 @@ export default function AudioSheet({ onClose, ringer = false, dark = false }: { 
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [choice, setChoice] = useState<Record<DeviceKind, string>>({ mic: getDevice("mic"), speaker: getDevice("speaker"), ringer: getDevice("ringer") });
   const [err, setErr] = useState("");
+  const bt = useBluetoothHint();
 
   const refresh = useCallback(() => {
     navigator.mediaDevices
@@ -129,6 +131,10 @@ export default function AudioSheet({ onClose, ringer = false, dark = false }: { 
         )}
 
         {ringer && output && group("ringer", t("incall.audioRinger"), outs)}
+
+        {bt && <p className={`text-sm ${muted}`}>{t("incall.btHint")}</p>}
+
+        {!ringer && <CallAudioControls dark={dark} />}
       </div>
     </div>
   );

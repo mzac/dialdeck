@@ -43,6 +43,9 @@ describe("modifyOpusFmtp", () => {
     expect(out).toContain("a=fmtp:111 minptime=10;useinbandfec=0;maxaveragebitrate=24000;usedtx=1\r\n");
     expect(out).toContain("a=rtpmap:0 PCMU/8000");
   });
+  it("adds stereo and sprop-stereo", () => {
+    expect(modifyOpusFmtp(sdp, { stereo: true })).toContain("a=fmtp:111 minptime=10;useinbandfec=1;stereo=1;sprop-stereo=1\r\n");
+  });
   it("adds an fmtp line when there is none", () => {
     const bare = "a=rtpmap:111 opus/48000/2\r\na=rtpmap:0 PCMU/8000\r\n";
     expect(modifyOpusFmtp(bare, { dtx: true })).toBe("a=rtpmap:111 opus/48000/2\r\na=fmtp:111 usedtx=1\r\na=rtpmap:0 PCMU/8000\r\n");
