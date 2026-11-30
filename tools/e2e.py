@@ -132,7 +132,7 @@ def login(page: Page, user: str, pw: str, new_pw: str | None = None, use_hint: b
         shot(page, "01-login-first-run")
     page.get_by_label("Username").fill(user)
     page.get_by_label("Password").fill(pw)
-    page.get_by_role("button", name="Sign in").click()
+    page.get_by_role("button", name="Sign in", exact=True).click()
     if not new_pw:
         return
     forced = page.get_by_text("Choose your own password")

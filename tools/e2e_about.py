@@ -157,7 +157,7 @@ def _signout(alice, bob, h) -> None:
     h.shot(bob, "signout-top")
     btn.click()
     try:
-        expect(bob.get_by_role("button", name="Sign in")).to_be_visible(timeout=10000)
+        expect(bob.get_by_role("button", name="Sign in", exact=True)).to_be_visible(timeout=10000)
         check("top Sign out returns to the login screen", True)
     except Exception:  # noqa: BLE001 (Playwright TimeoutError is not an AssertionError)
         check("top Sign out returns to the login screen", False)
