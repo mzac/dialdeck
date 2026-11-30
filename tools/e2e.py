@@ -770,6 +770,8 @@ def main() -> int:
                 expect(alice.get_by_label("Number")).to_be_visible(timeout=30000)
                 check("tab in URL: reload stays, back returns", ok_reload, alice.url)
             except AssertionError as e:
+                print("DBG-SNAPSHOT", alice.url, alice.locator("body").aria_snapshot()[:4000])
+                alice.screenshot(path=str(OUT / "dbg-tab-url.png"))
                 check("tab in URL: reload stays, back returns", False, " | ".join(l.strip() for l in str(e).splitlines() if l.strip())[:600])
 
         if begin("e2e_devices"):

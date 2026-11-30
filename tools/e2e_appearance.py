@@ -86,6 +86,10 @@ def _landscape(page, h) -> None:
     page.set_viewport_size({"width": 844, "height": 390})
     page.get_by_role("button", name="Phone", exact=True).click()
     expect(page.get_by_label("Number", exact=True)).to_be_visible(timeout=10000)
+    # a "New sign-in" notice (new session in a fresh stack) takes the height of a row of keys: dismiss it first
+    dismiss = page.get_by_role("button", name="Dismiss new sign-in")
+    if dismiss.count():
+        dismiss.first.click()
     keys = ["1", "2 ABC", "3 DEF", "4 GHI", "5 JKL", "6 MNO", "7 PQRS", "8 TUV", "9 WXYZ", "star", "0 plus", "pound"]
     bad = []
     for k in keys:

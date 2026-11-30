@@ -2173,7 +2173,7 @@ class PhoneEngine {
         if (vc) out.video.codec = vc.mimeType;
       }
       if (r.type === "candidate-pair" && r.nominated && r.state === "succeeded") {
-        out.rttMs = Math.round((r.currentRoundTripTime ?? 0) * 1000);
+        out.rttMs = r.currentRoundTripTime === undefined ? 0 : Math.max(1, Math.round(r.currentRoundTripTime * 1000)); // 0 means unknown; a sub-millisecond loopback path counts as 1
         const l = report.get(r.localCandidateId);
         const rem = report.get(r.remoteCandidateId);
         if (l) out.localCandidate = `${l.candidateType} ${l.address ?? ""}:${l.port}`;
