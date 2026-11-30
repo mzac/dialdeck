@@ -63,6 +63,7 @@ RE_ENTER = [
 UI_KEY_RE = re.compile(r"^dialdeck\.[A-Za-z0-9._-]{1,80}$")
 # Never synced, whatever a client sends: device ids, audio choices, app lock, permission primers, private activity.
 UI_DENY_PREFIXES = (
+    "dialdeck.intercom",  # who may auto-answer is a per-device decision
     "dialdeck.dev.",
     "dialdeck.audio",
     "dialdeck.applock",
@@ -70,7 +71,7 @@ UI_DENY_PREFIXES = (
     "dialdeck.primed.",
     "dialdeck.callnote.",
     "dialdeck.recents",
-    "dialdeck.dial",
+    "dialdeck.dial.",
     "dialdeck.mic.",
     "dialdeck.ringcheck",
     "dialdeck.settingsGroup",
@@ -85,7 +86,7 @@ def validate_ui_prefs(data: Any) -> dict[str, str]:
     for k, v in data.items():
         if not isinstance(k, str) or not UI_KEY_RE.fullmatch(k):
             raise ValueError("a setting has an invalid name")
-        if k.startswith(UI_DENY_PREFIXES) or ".." in k:
+        if k == "dialdeck.dial" or k.startswith(UI_DENY_PREFIXES) or ".." in k:
             raise ValueError("that setting is device-specific and is not synced")
         if not isinstance(v, str) or len(v) > 4096 or any(ord(c) < 32 and c not in "\n\t" for c in v):
             raise ValueError("a setting has an invalid value")

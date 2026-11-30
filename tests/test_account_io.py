@@ -74,14 +74,25 @@ async def test_avatar_rejects_bad_files(admin):
 # ---- ui prefs -----------------------------------------------------------------------------------------------------
 
 
-async def test_ui_prefs_last_write_wins(admin):
-    r = await admin.put("/api/account/ui-prefs", json={"data": {"dialdeck.theme": "dark"}, "updated_at": 2000})
-    assert r.json()["applied"] is True
-    r = await admin.put("/api/account/ui-prefs", json={"data": {"dialdeck.theme": "light"}, "updated_at": 1000})
-    assert r.json()["applied"] is False and r.json()["data"] == {"dialdeck.theme": "dark"}
-    r = await admin.put("/api/account/ui-prefs", json={"data": {"dialdeck.theme": "light"}, "updated_at": 3000})
-    assert r.json()["applied"] is True
-    assert (await admin.get("/api/account/ui-prefs")).json()["data"] == {"dialdeck.theme": "light"}
+async def test_ui_prefs_server_stamps_and_refuses_stale_base(admin):
+    r = (await admin.put("/api/account/ui-prefs", json={"data": {"dialdeck.theme": "dark"}, "base": 0})).json()
+    assert r["applied"] is True and r["updated_at"] > 1_600_000_000_000
+    first = r["updated_at"]
+    # a client clock far in the future changes nothing: the stored stamp is the server's
+    r = await admin.put(
+        "/api/account/ui-prefs", json={"data": {"dialdeck.theme": "light"}, "base": first, "updated_at": 9**15}
+    )
+    assert r.json()["applied"] is True and r.json()["updated_at"] < 9**15
+    second = r.json()["updated_at"]
+    assert second > first
+    # a device that only saw the first copy is refused with the current one
+    r = await admin.put("/api/account/ui-prefs", json={"data": {"dialdeck.theme": "dark"}, "base": first})
+    assert r.status_code == 409
+    assert r.json()["applied"] is False and r.json()["data"] == {"dialdeck.theme": "light"}
+    assert r.json()["updated_at"] == second
+    r = await admin.put("/api/account/ui-prefs", json={"data": {"dialdeck.theme": "dark"}, "base": second})
+    assert r.status_code == 200
+    assert (await admin.get("/api/account/ui-prefs")).json()["data"] == {"dialdeck.theme": "dark"}
 
 
 @pytest.mark.parametrize(
@@ -90,6 +101,9 @@ async def test_ui_prefs_last_write_wins(admin):
         {"dialdeck.dev.mic": "abc"},
         {"dialdeck.audio": "{}"},
         {"dialdeck.applock": "1"},
+        {"dialdeck.intercom": "{}"},
+        {"dialdeck.dial": "1"},
+        {"dialdeck.dial.x": "1"},
         {"dialdeck.lock.enabled": "1"},
         {"theme": "dark"},
         {"dialdeck.theme": 5},
@@ -98,12 +112,17 @@ async def test_ui_prefs_last_write_wins(admin):
     ],
 )
 async def test_ui_prefs_rejects(admin, data):
-    r = await admin.put("/api/account/ui-prefs", json={"data": data, "updated_at": 1})
+    r = await admin.put("/api/account/ui-prefs", json={"data": data, "base": 0})
     assert r.status_code == 422
 
 
+async def test_ui_prefs_allows_dialpad_style_keys(admin):
+    r = await admin.put("/api/account/ui-prefs", json={"data": {"dialdeck.dialpad": "1"}, "base": 0})
+    assert r.status_code == 200
+
+
 async def test_ui_prefs_per_user(admin, make_user):
-    await admin.put("/api/account/ui-prefs", json={"data": {"dialdeck.theme": "dark"}, "updated_at": 5})
+    await admin.put("/api/account/ui-prefs", json={"data": {"dialdeck.theme": "dark"}, "base": 0})
     bob = await make_user("bob")
     assert (await bob.get("/api/account/ui-prefs")).json() == {"data": {}, "updated_at": 0, "applied": True}
 
@@ -123,7 +142,7 @@ async def seed(c):
     r = await c.post("/api/features", json={"label": "Park", "kind": "dial", "template": "*85"})
     assert r.status_code == 201
     assert (await c.post("/api/screening/blocked", json={"number": "5550666", "label": "spam"})).status_code == 201
-    await c.put("/api/account/ui-prefs", json={"data": {"dialdeck.theme": "dark"}, "updated_at": 10})
+    await c.put("/api/account/ui-prefs", json={"data": {"dialdeck.theme": "dark"}, "base": 0})
 
 
 async def test_export_has_data_and_no_secrets(admin):
@@ -283,3 +302,12 @@ async def test_account_requires_login(app):
     for method, url in (("GET", "/api/account"), ("GET", "/api/account/export"), ("GET", "/api/account/avatar")):
         assert (await c.request(method, url)).status_code == 401
     await c.aclose()
+
+
+async def test_deleting_a_user_removes_their_avatar_files(admin, make_user):
+    bob = await make_user("bob")
+    assert (await raw(bob, "POST", "/api/account/avatar", PNG, "image/png")).status_code == 200
+    uid = (await bob.get("/api/auth/me")).json()["id"]
+    assert account.avatar_dir(uid).is_dir()
+    assert (await admin.delete(f"/api/users/{uid}")).status_code in (200, 204)
+    assert not account.avatar_dir(uid).exists()

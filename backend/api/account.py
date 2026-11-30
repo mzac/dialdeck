@@ -165,7 +165,7 @@ async def delete_avatar(user: User = Depends(current_user), db: AsyncSession = D
 
 class UiPrefsIn(BaseModel):
     data: dict
-    updated_at: int = Field(ge=0)  # ms since the epoch on the writing browser
+    base: int = Field(default=0, ge=0)  # the updated_at this browser last saw; the server's clock stamps the write
 
 
 async def _ui_out(row: UserUiPrefs | None, applied: bool = True) -> dict:
@@ -183,19 +183,21 @@ async def get_ui_prefs(user: User = Depends(current_user), db: AsyncSession = De
 
 @router.put("/ui-prefs")
 async def put_ui_prefs(body: UiPrefsIn, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
-    """Last write wins: an older `updated_at` than the stored one is not applied and the stored copy comes back."""
+    """Last write wins on the SERVER clock. A writer that has not seen the latest copy (`base` older than the stored
+    `updated_at`) gets 409 with the current copy and must merge or pull before writing again."""
     try:
         data = accountio.validate_ui_prefs(body.data)
     except ValueError as e:
         raise HTTPException(422, str(e)) from None
     row = await db.get(UserUiPrefs, user.id)
-    if row is not None and body.updated_at < row.updated_at:
-        return await _ui_out(row, applied=False)
+    if row is not None and body.base < row.updated_at:
+        out = await _ui_out(row, applied=False)
+        return JSONResponse({**out, "detail": "Newer settings exist"}, status_code=409)
     if row is None:
         row = UserUiPrefs(user_id=user.id)
         db.add(row)
     row.json = json.dumps(data, separators=(",", ":"))
-    row.updated_at = min(body.updated_at, accountio.now_ms() + 24 * 3600 * 1000)  # a wrong clock can't lock it forever
+    row.updated_at = max(accountio.now_ms(), (row.updated_at or 0) + 1)
     await db.commit()
     return await _ui_out(row)
 
