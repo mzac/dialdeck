@@ -125,6 +125,17 @@ async def update_profile(
     return await _save(p, user, db)
 
 
+@router.post("/{profile_id}/default")
+async def set_default_profile(profile_id: int, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    """Make this line the server-side default (`is_default`). Owner only: the flag lives on the line, so a member of a
+    shared line has none of their own (404, like any line that isn't yours to change). Exactly one default per owner."""
+    p = await accessible_profile(db, user, profile_id, write=True)
+    p.is_default = True
+    await _clear_other_defaults(db, user, p.id)
+    await db.commit()
+    return {"id": p.id, "is_default": True}
+
+
 @router.delete("/{profile_id}", status_code=204)
 async def delete_profile(profile_id: int, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     await _delete(await accessible_profile(db, user, profile_id, write=True), user, db)

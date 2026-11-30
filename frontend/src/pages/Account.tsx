@@ -46,6 +46,20 @@ export default function Account() {
     setInfoState(a);
     setAccount(a); // the header and Settings show the same avatar
   };
+
+  /** The browser's active line always follows the choice. Your own lines also become the server-side default (shared
+   *  lines can't: the default belongs to the owner). A failed server call keeps the local choice. */
+  async function chooseLine(id: number | null) {
+    useApp.getState().setActiveProfile(id);
+    const p = profiles.find((x) => x.id === id);
+    if (!p || p.shared || p.is_default) return;
+    try {
+      await api.post(`/api/profiles/${p.id}/default`);
+      await useApp.getState().loadProfiles();
+    } catch (e) {
+      toast((e as Error).message, { tone: "error" });
+    }
+  }
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [lang, setLang] = useState(getLanguagePref());
@@ -193,7 +207,7 @@ export default function Account() {
         {profiles.length === 0 ? (
           <p className="text-sm text-muted">{t("account.line.none")}</p>
         ) : (
-          <select className="input" aria-label={t("account.line")} value={activeId ?? ""} onChange={(e) => useApp.getState().setActiveProfile(Number(e.target.value) || null)}>
+          <select className="input" aria-label={t("account.line")} value={activeId ?? ""} onChange={(e) => void chooseLine(Number(e.target.value) || null)}>
             {profiles.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.label}

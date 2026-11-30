@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import config, support
+from .. import config, support, updatecheck
 from ..asterisk.manager import asterisk
 from ..database import get_db
 from ..deps import current_user, require_admin
@@ -67,3 +67,10 @@ async def server(_: User = Depends(require_admin), db: AsyncSession = Depends(ge
         "asterisk": await _asterisk_version(),
         "migrations": {"applied": stored or 0, "latest": latest()},
     }
+
+
+@router.get("/update")
+async def update_status(_: User = Depends(require_admin)):
+    """Admin only. {enabled, current, latest, url, checked_at, available}. With UPDATE_CHECK off (the default) this makes
+    no outbound request; with it on, at most one per 24 h (backend/updatecheck.py)."""
+    return await updatecheck.status()

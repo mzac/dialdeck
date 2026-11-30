@@ -12,17 +12,21 @@ const REPO = "https://github.com/mzac/dialdeck";
 type Build = { version: string; commit: string | null; image_tag: string | null };
 type Server = { uptime_seconds: number; asterisk: string | null; migrations: { applied: number; latest: number } };
 
+type UpdateInfo = { enabled: boolean; current: string; latest: string | null; url: string | null; checked_at: number | null; available: boolean };
+
 /** Settings > About. Everything here is read from the running server; nothing is fetched from outside. */
 export default function About({ onBack }: { onBack: () => void }) {
   const t = useT();
   const user = useApp((s) => s.user);
   const [build, setBuild] = useState<Build | null>(null);
   const [server, setServer] = useState<Server | null | "failed">(null);
+  const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const isAdmin = user?.role === "admin";
 
   useEffect(() => {
     api.get<Build>("/api/about/build").then(setBuild).catch(() => {});
     if (isAdmin) api.get<Server>("/api/about/server").then(setServer).catch(() => setServer("failed"));
+    if (isAdmin) api.get<UpdateInfo>("/api/about/update").then(setUpdate).catch(() => {});
   }, [isAdmin]);
 
   const version = build?.version ?? (typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "dev");
@@ -100,6 +104,24 @@ export default function About({ onBack }: { onBack: () => void }) {
               <dt className="text-muted">{t("about.server.migrations")}</dt>
               <dd>{t("about.server.migrationsValue", { applied: server.migrations.applied, latest: server.migrations.latest })}</dd>
             </dl>
+          )}
+          {update && (
+            <p className="text-sm" data-testid="about-update">
+              {!update.enabled ? (
+                <span className="text-muted">{t("about.update.off")}</span>
+              ) : update.available && update.latest ? (
+                <>
+                  <span className="font-medium">{t("about.update.available", { version: `v${update.latest}` })}</span>{" "}
+                  {update.url && (
+                    <a href={update.url} target="_blank" rel="noopener noreferrer" className="text-accent">
+                      {t("about.update.link")}
+                    </a>
+                  )}
+                </>
+              ) : (
+                <span className="text-muted">{t(update.latest ? "about.update.current" : "about.update.unknown")}</span>
+              )}
+            </p>
           )}
         </section>
       )}

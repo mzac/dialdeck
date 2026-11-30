@@ -608,19 +608,28 @@ def _alert_info_blocks(p: ProfileConf) -> tuple[str, str, str]:
     channel, so a call that dials the name `ddpre` straight into the context does nothing."""
     if p.alert_info not in ALERT_INFO_MODES:
         raise ValueError("invalid alert-info mode")
-    if p.alert_info == "off":
-        return "", "", ""
     n = endpoint_names(p.id)
     flt = esc(HEADER_FILTER)
-    sets = ""
+    # DD_UID is this inbound channel's Uniqueid. The handler copies it onto the browser leg's INVITE as X-DialDeck-Uid so
+    # the websocket proxy can tell which user's socket answered which call (shared lines: "answered elsewhere").
+    sets = " same => n,Set(DD_UID=${UNIQUEID})\n"
+    name = "dduid" if p.alert_info == "off" else "ddpre"
+    pre = (
+        f" ; Pre-dial handler (Dial b option): runs on the {n['web']} channel before it dials.\n"
+        f'exten => {name},1,GotoIf($[${{REGEX("^PJSIP/{n['web']}-" ${{CHANNEL(name)}})}}]?ok)\n'
+        " same => n,Hangup()\n"
+        " same => n(ok),Set(UID=${MASTER_CHANNEL(DD_UID)})\n"
+        ' same => n,GotoIf($["${UID}"=""]?ai)\n'
+        " same => n,Set(PJSIP_HEADER(add,X-DialDeck-Uid)=${UID})\n"
+    )
+    if p.alert_info == "off":
+        return sets, pre + " same => n(ai),Return()\n", f"b({n['in']}^dduid^1)"
+    pre += " same => n(ai),NoOp()\n"
     for var, hdr in (("DD_AI", "Alert-Info"), ("DD_CI", "Call-Info")):
         sets += f" same => n,Set({var}=${{FILTER({flt},${{PJSIP_HEADER(read,{hdr})}})}})\n"
         sets += f" same => n,Set({var}=${{{var}:0:{HEADER_MAX}}})\n"
-    pre = (
-        f" ; Pre-dial handler (Dial b option): runs on the {n['web']} channel before it dials.\n"
-        f'exten => ddpre,1,GotoIf($[${{REGEX("^PJSIP/{n['web']}-" ${{CHANNEL(name)}})}}]?ok)\n'
-        " same => n,Hangup()\n"
-        " same => n(ok),Set(AI=${MASTER_CHANNEL(DD_AI)})\n"
+    pre += (
+        " same => n,Set(AI=${MASTER_CHANNEL(DD_AI)})\n"
         ' same => n,GotoIf($["${AI}"=""]?ci)\n'
         " same => n,Set(PJSIP_HEADER(add,X-DialDeck-Alert-Info)=${AI})\n"
         " same => n(ci),Set(CI=${MASTER_CHANNEL(DD_CI)})\n"
