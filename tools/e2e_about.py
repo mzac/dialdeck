@@ -103,13 +103,23 @@ def _help(alice, bob, h) -> None:
 
 
 
+def _to_phone(page) -> None:
+    """Click Phone until the dialer shows: a click during the 0.16 s view transition of the previous page is lost."""
+    for _ in range(4):
+        page.get_by_role("button", name="Phone", exact=True).click()
+        try:
+            expect(page.get_by_label("Number", exact=True)).to_be_visible(timeout=4000)
+            return
+        except AssertionError:
+            pass
+    expect(page.get_by_label("Number", exact=True)).to_be_visible(timeout=5000)
+
+
 def _signout_on_call(alice, bob, h) -> None:
     """#68: while a call is active, the top Sign out asks first; Stay signed in keeps the call."""
     check = h.check
-    alice.get_by_role("button", name="Phone", exact=True).click()
-    number = alice.get_by_label("Number", exact=True)  # exact: a Settings switch also has "Number" in its label
-    expect(number).to_be_visible(timeout=15000)
-    number.fill("600")
+    _to_phone(alice)
+    alice.get_by_label("Number", exact=True).fill("600")  # exact: a Settings switch also has "Number" in its label
     alice.get_by_role("button", name="Call", exact=True).click()
     expect(alice.get_by_role("button", name="Hang up")).to_be_visible(timeout=20000)
     _open_settings(alice)
@@ -121,8 +131,14 @@ def _signout_on_call(alice, bob, h) -> None:
         check("sign out during a call asks first", False)
     alice.get_by_role("button", name="Stay signed in").click()
     check("Stay signed in keeps you on Settings", alice.get_by_text("Signed in as").is_visible())
-    alice.get_by_role("button", name="Phone", exact=True).click()
     hang = alice.get_by_role("button", name="Hang up")
+    for _ in range(4):  # in a call the Phone page shows the call, not the dialer; a click during a transition is lost
+        alice.get_by_role("button", name="Phone", exact=True).click()
+        try:
+            expect(hang.first).to_be_visible(timeout=4000)
+            break
+        except AssertionError:
+            pass
     check("the call is still up after Stay signed in", hang.count() > 0)
     if hang.count():
         hang.first.click()
