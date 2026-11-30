@@ -10,6 +10,8 @@ produces a playable blob longer than 4 s. The page uses a fake microphone (the e
 WebHID is Chromium-only and needs real hardware, so it is covered by the Vitest fixtures, not here.
 """
 
+import re
+
 from playwright.sync_api import expect
 
 
@@ -22,24 +24,25 @@ def _open_diag(page):
 def _network(alice, h) -> None:
     _open_diag(alice)
     alice.get_by_role("button", name="Test network").click()
-    verdict = alice.get_by_test_id("net-verdict")
-    expect(verdict).to_be_visible(timeout=40000)
-    row = alice.get_by_test_id("net-row-udp")
+    expect(alice.get_by_role("status", name="Network test result")).to_be_visible(timeout=40000)
+    row = alice.get_by_role("listitem", name="Direct UDP")
     expect(row).to_be_visible(timeout=5000)
-    h.check("network test: Direct UDP row is green", row.get_attribute("data-level") == "ok", row.get_attribute("data-level") or "")
-    h.check("network test: shows round trip", alice.get_by_test_id("net-row-rtt").count() > 0)
+    label = row.get_attribute("aria-label") or ""
+    h.check("network test: Direct UDP row is green", label.endswith(": OK"), label)
+    h.check("network test: shows round trip", alice.get_by_role("listitem", name="Round trip").count() > 0)
 
 
 def _recording(alice, h) -> None:
     _open_diag(alice)
     alice.get_by_role("button", name="Record 5 seconds").click()
-    done = alice.get_by_test_id("rec-done")
+    done = alice.get_by_text("Recorded ")
     expect(done).to_be_visible(timeout=15000)
-    secs = float(done.get_attribute("data-seconds") or "0")
+    m = re.search(r"Recorded ([\d.]+) s", done.inner_text())
+    secs = float(m.group(1)) if m else 0.0
     h.check("test recording lasts more than 4 s", secs > 4, f"seconds={secs}")
     ok = alice.evaluate(
         """async () => {
-            const a = document.querySelector('[data-testid=rec-audio]');
+            const a = document.querySelector('audio[aria-label="Recording playback"]');
             if (!a || !a.src.startsWith('blob:')) return false;
             const r = await fetch(a.src); const b = await r.blob();
             return b.size > 0;

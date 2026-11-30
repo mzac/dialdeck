@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useT } from "../lib/i18n";
 import { lossPct, median, verdictOf, type Level, type NetInput, type Verdict } from "../lib/netVerdict";
 import { phone, usePhone } from "../phone/engine";
@@ -75,6 +75,16 @@ export default function NetworkTest() {
   const [res, setRes] = useState<{ cands: string[]; verdict: Verdict; skip: string } | null>(null);
   const stopped = useRef(false);
 
+  // Leaving the page stops sampling and hangs up the echo call.
+  useEffect(
+    () => () => {
+      stopped.current = true;
+      const echoCall = usePhone.getState().calls.find((c) => c.direction === "out" && c.remote.includes("7979"));
+      if (echoCall) phone.hangup(echoCall.id);
+    },
+    [],
+  );
+
   async function run() {
     stopped.current = false;
     setRunning(true);
@@ -97,7 +107,7 @@ export default function NetworkTest() {
     const verdict = verdictOf({ configured: phone.iceServers.length > 0, candidates: cands, echo });
     // A call that never connected means nothing flowed: report it as the audio problem it is.
     if (skip === t("diag.net.skip.failed")) verdict.rows.push({ id: "udp", level: "bad" });
-    setRes({ cands, verdict, skip });
+    if (!stopped.current) setRes({ cands, verdict, skip });
     setStep("");
     setRunning(false);
   }
@@ -122,13 +132,18 @@ export default function NetworkTest() {
         <button className="btn-ghost w-full" disabled={running} onClick={() => void run()}>
           {running ? t("diag.net.running") : t("diag.net.run")}
         </button>
-        <p className="min-h-4 text-sm text-muted" aria-live="polite">
+        {running && (
+          <button className="btn-ghost w-full" onClick={() => (stopped.current = true)}>
+            {t("diag.net.cancel")}
+          </button>
+        )}
+        <p className="min-h-4 text-sm text-muted" role="status">
           {step}
         </p>
         {reg !== "registered" && !running && !res && <p className="text-xs text-muted">{t("diag.net.skip.offline")}</p>}
         {res && (
-          <div className="space-y-2 text-sm" data-testid="net-result" aria-live="polite">
-            <p className={res.verdict.level === "ok" ? "text-ok" : res.verdict.level === "warn" ? "text-warn" : "text-danger"} data-testid="net-verdict">
+          <div className="space-y-2 text-sm">
+            <p className={res.verdict.level === "ok" ? "text-ok" : res.verdict.level === "warn" ? "text-warn" : "text-danger"} role="status" aria-label={t("diag.net.verdictLabel")}>
               {t(res.verdict.key)}
             </p>
             <p className="text-xs text-muted">{t(res.verdict.turnNeeded ? "diag.net.turnNeeded" : "diag.net.turnNotNeeded")}</p>
@@ -136,7 +151,7 @@ export default function NetworkTest() {
             {res.skip && <p className="text-xs text-warn">{t("diag.net.skipEcho", { why: res.skip })}</p>}
             <ul className="divide-y divide-border">
               {[...new Map(res.verdict.rows.map((r) => [r.id, r])).values()].map((r) => (
-                <li key={r.id} className="flex items-center gap-3 py-2" data-testid={`net-row-${r.id}`} data-level={r.level}>
+                <li key={r.id} className="flex items-center gap-3 py-2" aria-label={`${rowLabel(r.id)}: ${stateLabel(r.level)}`}>
                   <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${dot[r.level]}`} aria-hidden />
                   <span className="min-w-0 flex-1">
                     <span className="block">{rowLabel(r.id)}</span>

@@ -97,6 +97,16 @@ describe("hid telephony", () => {
     expect(r.events).toEqual([{ type: "hook", offHook: false }]);
   });
 
+  it("stale state: after the app resyncs to on-hook the next hook press reads as off-hook", () => {
+    const layout = buildLayout(jabra);
+    const q = quirkFor(0x0b0e);
+    const live = parseInput(layout, 1, new Uint8Array([1]), idle, q).state;
+    expect(live.hook).toBe(true);
+    const resynced: HidState = { hook: false, mute: false };
+    expect(parseInput(layout, 1, new Uint8Array([1]), resynced, q).events).toEqual([{ type: "hook", offHook: true }]);
+    expect(parseInput(layout, 1, new Uint8Array([1]), live, q).events).toEqual([]);
+  });
+
   it("ignores unknown report ids", () => {
     expect(parseInput(buildLayout(jabra), 9, new Uint8Array([7]), idle).events).toEqual([]);
   });

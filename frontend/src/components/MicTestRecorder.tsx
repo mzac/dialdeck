@@ -70,10 +70,10 @@ export default function MicTestRecorder() {
         )}
         {url && (
           <>
-            <p className="text-xs text-muted" data-testid="rec-done" data-seconds={secs}>
+            <p className="text-xs text-muted" role="status">
               {t("diag.rec.done", { s: secs })}
             </p>
-            <audio controls src={url} className="w-full" aria-label={t("diag.rec.play")} data-testid="rec-audio" />
+            <audio controls src={url} className="w-full" aria-label={t("diag.rec.play")} />
           </>
         )}
         {error && <p className="text-sm text-danger">{error}</p>}

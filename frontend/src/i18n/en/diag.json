@@ -12,6 +12,8 @@
   "diag.net.title": "Network test",
   "diag.net.help": "Checks whether calls can get audio through this network. It makes a 10 second echo call to DialDeck itself.",
   "diag.net.run": "Test network",
+  "diag.net.cancel": "Cancel",
+  "diag.net.verdictLabel": "Network test result",
   "diag.net.running": "Testing…",
   "diag.net.step.ice": "Looking for network paths…",
   "diag.net.step.echo": "Echo call: {s} s left",

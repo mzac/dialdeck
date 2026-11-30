@@ -71,6 +71,8 @@ function writeLeds(force = false) {
   const leds = ledsFor(usePhone.getState().calls);
   if (!force && lastLeds && lastLeds.ring === leds.ring && lastLeds.offHook === leds.offHook && lastLeds.mute === leds.mute) return;
   lastLeds = leds;
+  // Level-mode reports are compared with this: keep it equal to what the app (not the device) last decided.
+  hid = { hook: leds.offHook, mute: leds.mute };
   const d = dev;
   const reports = buildOutput(layout, leds);
   queue = queue.then(async () => {
@@ -99,7 +101,11 @@ function onInput(e: Event) {
         if (ringing) void phone.answer(ringing.id);
         else writeLeds(true); // nothing to pick up: keep the Off-Hook LED honest
       } else {
-        const active = liveCalls().find((c) => c.state === "active") ?? liveCalls().find((c) => c.state !== "incoming");
+        const cur = usePhone.getState().call;
+        const active =
+          cur && cur.state !== "ended" && cur.state !== "incoming"
+            ? cur
+            : (liveCalls().find((c) => c.state === "active" && !c.held) ?? liveCalls().find((c) => c.state !== "incoming"));
         if (active) phone.hangup(active.id);
         else {
           const ringing = liveCalls().find((c) => c.state === "incoming");
