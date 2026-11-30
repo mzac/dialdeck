@@ -1,6 +1,6 @@
-import { CircleAlert, CircleCheck, CircleDashed, CircleHelp } from "lucide-react";
 import { usePhone } from "../phone/engine";
 import { useApp } from "../store";
+import StatusBadge, { type Status } from "./StatusBadge";
 
 function label(reg: string, upstream?: string) {
   if (reg === "off") return "Offline";
@@ -13,8 +13,8 @@ function label(reg: string, upstream?: string) {
 }
 
 type Tone = "ok" | "wait" | "bad" | "unknown";
-const ICONS = { ok: CircleCheck, wait: CircleDashed, bad: CircleAlert, unknown: CircleHelp };
-const COLORS = { ok: "text-ok", wait: "text-warn", bad: "text-danger", unknown: "text-muted" };
+// Shapes come from StatusBadge: check / quarter circle (in progress) / cross / minus. Colour is never the only signal.
+const STATUS: Record<Tone, Status> = { ok: "registered", wait: "ringing", bad: "failing", unknown: "offline" };
 
 /** Two status icons: this browser → DialDeck, and DialDeck → your PBX. They fail for different reasons.
  * Shape (check / dashed / alert / question) carries the state as well as colour. */
@@ -27,8 +27,6 @@ export default function RegBadge() {
   const up: Tone = upstream === "Registered" ? "ok" : upstream === "Rejected" ? "bad" : upstream && upstream !== "Unknown" ? "wait" : "unknown";
   const browserText = { ok: "connected", wait: "connecting", bad: "failed", unknown: "offline" }[browser];
   const upText = { ok: "registered", wait: "not connected", bad: "refused the account", unknown: "unknown" }[up];
-  const B = ICONS[browser];
-  const U = ICONS[up];
 
   return (
     <button
@@ -39,8 +37,8 @@ export default function RegBadge() {
       className="flex min-h-8 items-center gap-1.5 rounded-full bg-surface-2 px-2.5 py-1 text-xs font-medium active:bg-surface-3"
       title={`Browser: ${reg} · PBX: ${upstream ?? "unknown"} (tap for diagnostics)`}
     >
-      <B size={14} aria-hidden className={`${COLORS[browser]} ${browser === "wait" ? "animate-pulse" : ""}`} />
-      <U size={14} aria-hidden className={COLORS[up]} />
+      <StatusBadge status={STATUS[browser]} iconOnly label={`Browser: ${browserText}`} className={browser === "wait" ? "animate-pulse" : ""} />
+      <StatusBadge status={STATUS[up]} iconOnly label={`PBX: ${upText}`} />
       <span className="text-muted">{label(reg, upstream)}</span>
       <span id="reg-detail" className="sr-only">
         Browser to DialDeck: {browserText}. DialDeck to PBX: {upText}.

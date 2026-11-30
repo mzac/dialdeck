@@ -17,6 +17,7 @@ import EmptyState from "../components/EmptyState";
 import PullToRefresh from "../components/PullToRefresh";
 import { SkeletonList } from "../components/Skeleton";
 import FollowUps from "../components/FollowUps";
+import Sheet from "../components/Sheet";
 import TagEditor from "../components/TagEditor";
 import VirtualList, { type VItem } from "../components/VirtualList";
 import StatsCard from "../components/StatsCard";
@@ -245,7 +246,7 @@ function RecentList() {
   const [knownTags, setKnownTags] = useState<string[]>([]);
   const [selecting, setSelecting] = useState(false);
   const [sel, setSel] = useState<number[]>([]); // first-call id of each selected row
-  const [tagging, setTagging] = useState<{ ids: number[]; initial: string[]; bulk: boolean } | null>(null);
+  const [tagging, setTagging] = useState<{ ids: number[]; initial: string[]; bulk: boolean; opener?: string } | null>(null);
   const [seenIds, setSeenIds] = useState<number[]>([]);
   const seenAtMount = useRef(useApp.getState().recentsSeenAt);
   const [seenAll, setSeenAll] = useState(false);
@@ -527,9 +528,8 @@ function RecentList() {
       toast(t("history.recents.copied"), { tone: "success" });
     };
     return (
-      <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40">
-        <button aria-label={t("history.recents.close")} tabIndex={-1} className="absolute inset-0 cursor-default" onClick={() => setMenu(null)} />
-        <div role="dialog" aria-label={t("history.recents.actions", { who: name })} className="relative w-full max-w-md rounded-t-2xl bg-surface p-4">
+      <Sheet label={t("history.recents.actions", { who: name })} onClose={() => setMenu(null)}>
+        <div>
           <div className="mb-2 truncate text-sm font-medium text-muted">{name}</div>
           <div className="flex flex-wrap gap-2 text-sm">
             <button className="btn-ghost" disabled={reg !== "registered" || !r.remote_number} onClick={act(() => callBack(r))}>
@@ -541,7 +541,7 @@ function RecentList() {
             <button className="btn-ghost" onClick={act(() => void patch(r.id, { follow_up: !r.follow_up }))}>
               <Flag size={16} /> {r.follow_up ? t("history.recents.clearFollowUp") : t("history.recents.followUp")}
             </button>
-            <button className="btn-ghost" onClick={act(() => setTagging({ ids: [r.id], initial: r.tags ?? [], bulk: false }))}>
+            <button className="btn-ghost" onClick={act(() => setTagging({ ids: [r.id], initial: r.tags ?? [], bulk: false, opener: `More actions for ${name}` }))}>
               <Tag size={16} /> {t("history.recents.tags")}
             </button>
             <button className="btn-ghost" onClick={act(copy)}>
@@ -580,7 +580,7 @@ function RecentList() {
             {t("history.recents.close")}
           </button>
         </div>
-      </div>
+      </Sheet>
     );
   };
 
@@ -698,6 +698,7 @@ function RecentList() {
         <TagEditor
           initial={tagging.initial}
           suggestions={knownTags}
+          returnFocus={() => [...document.querySelectorAll<HTMLElement>("button[aria-label]")].find((b) => b.getAttribute("aria-label") === tagging.opener) ?? null}
           onClose={() => setTagging(null)}
           onSave={(tags) => {
             if (tagging.bulk) void bulkTag(tags);

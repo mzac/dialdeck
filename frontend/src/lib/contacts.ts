@@ -113,3 +113,14 @@ export function findDuplicates(contacts: Contact[]): [Contact, Contact][] {
       }
   return out;
 }
+
+/** Search filter shared by the Contacts page and the desktop pane: name, company, number or digits. */
+export const matcher = (q: string) => {
+  const needle = q.trim().toLowerCase();
+  const digits = needle.replace(/\D/g, "");
+  return (c: Contact) =>
+    !needle ||
+    c.name.toLowerCase().includes(needle) ||
+    c.company.toLowerCase().includes(needle) ||
+    c.numbers.some((n) => n.number.toLowerCase().includes(needle) || (digits.length > 1 && n.digits.includes(digits)));
+};

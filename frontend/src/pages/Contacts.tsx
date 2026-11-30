@@ -8,7 +8,7 @@ import { SkeletonList } from "../components/Skeleton";
 import ContactDetail from "../components/ContactDetail";
 import ImportContacts from "../components/ImportContacts";
 import MergeSheet from "../components/MergeSheet";
-import { findDuplicates } from "../lib/contacts";
+import { findDuplicates, matcher } from "../lib/contacts";
 import { downloadExport } from "../lib/vcard";
 import { type Contact, openAddContact, useContacts } from "../lib/contactsStore";
 import { badgeLabel } from "../lib/badgeLabel";
@@ -22,16 +22,6 @@ const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: tr
 const letterOf = (name: string) => {
   const c = Array.from(name.trim().normalize("NFD"))[0]?.toUpperCase() ?? "#";
   return /\p{L}/u.test(c) ? c : "#";
-};
-
-const matcher = (q: string) => {
-  const needle = q.trim().toLowerCase();
-  const digits = needle.replace(/\D/g, "");
-  return (c: Contact) =>
-    !needle ||
-    c.name.toLowerCase().includes(needle) ||
-    c.company.toLowerCase().includes(needle) ||
-    c.numbers.some((n) => n.number.toLowerCase().includes(needle) || (digits.length > 1 && n.digits.includes(digits)));
 };
 
 export default function Contacts() {
@@ -160,7 +150,7 @@ export default function Contacts() {
           <ul className="card mb-3 divide-y divide-border overflow-hidden">
             {list.map((c) => (
               <li key={c.id}>
-                <button className="flex w-full items-center gap-3 px-3 py-2.5 text-left" onClick={() => setOpen({ id: c.id })}>
+                <button className="row-h flex w-full items-center gap-3 px-3 py-2.5 text-left" onClick={() => setOpen({ id: c.id })}>
                   <Avatar name={c.name} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{c.name}</span>
@@ -183,7 +173,7 @@ export default function Contacts() {
           <ul className="card mb-3 divide-y divide-border overflow-hidden">
             {s.contacts.map((c) => (
               <li key={c.id} className="flex items-center">
-                <button className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left" onClick={() => setOpen({ id: c.id, source: s.id })}>
+                <button className="row-h flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left" onClick={() => setOpen({ id: c.id, source: s.id })}>
                   <Avatar name={c.name} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{c.name}</span>

@@ -44,13 +44,25 @@ function endCall(id: string, reason?: string) {
   disconnectTone();
   // Same shape as a real ended call: the screen shows "Call ended" until dismissed. No history row is written.
   patch(id, { state: "ended", endReason: reason });
+  // The other live call (if any) takes over the screen; it stays held, so the screen offers Resume.
+  const other = calls().find((x) => x.id !== id && x.state !== "ended");
+  if (other && usePhone.getState().call?.id === id) publish(calls(), other.id);
 }
+
+const live = () => calls().filter((c) => c.state !== "ended");
+/** Put every other established call on hold (at most one live, un-held call, like the real engine). */
+const holdOthers = (id: string) => {
+  const next = calls().map((x) => (x.id !== id && x.state === "active" ? { ...x, held: true } : x));
+  publish(next);
+};
 
 const sim: Simulator = {
   dial(number) {
-    if (calls().some((c) => c.state !== "ended")) return; // one demo call at a time
+    const open = live();
+    // A second call only comes from "Add call": exactly one established call, already on hold.
+    if (open.length > 1 || (open.length === 1 && !(open[0]!.state === "active" && open[0]!.held))) return;
     const c = mk("out", number, "", "dialing");
-    publish([...calls().filter((x) => x.state !== "ended"), c], c.id);
+    publish([...open, c], c.id);
     later(() => {
       patch(c.id, { state: "ringing" });
       startRingback();
@@ -67,7 +79,11 @@ const sim: Simulator = {
     if (!c || c.state !== "incoming") return;
     stopTones();
     connectTone();
-    patch(c.id, { state: "active", startedAt: Date.now() });
+    holdOthers(c.id); // call waiting: the current call goes on hold
+    publish(
+      calls().map((x) => (x.id === c.id ? { ...x, state: "active" as const, startedAt: Date.now() } : x)),
+      c.id,
+    );
   },
   decline(id) {
     endCall(id, "Declined");
@@ -75,6 +91,32 @@ const sim: Simulator = {
   hangup(id) {
     const c = calls().find((x) => x.id === id) ?? usePhone.getState().call;
     if (c) endCall(c.id);
+  },
+  toggleHold(id) {
+    const c = calls().find((x) => x.id === id) ?? usePhone.getState().call;
+    if (!c || c.state !== "active") return false;
+    if (c.held) {
+      holdOthers(c.id); // resuming holds the other call first
+      publish(calls().map((x) => (x.id === c.id ? { ...x, held: false } : x)), c.id);
+    } else patch(c.id, { held: true });
+    return true;
+  },
+  ensureHeld(id) {
+    const c = calls().find((x) => x.id === id) ?? usePhone.getState().call;
+    if (!c || c.state !== "active") return false;
+    if (!c.held) patch(c.id, { held: true });
+    return true;
+  },
+  swap() {
+    const act = live().filter((c) => c.state === "active");
+    if (act.length < 2) return;
+    const target = act.find((c) => c.held) ?? act[0]!;
+    holdOthers(target.id);
+    publish(calls().map((x) => (x.id === target.id ? { ...x, held: false } : x)), target.id);
+  },
+  endAndAnswer(id) {
+    for (const c of live()) if (c.id !== id && c.state !== "incoming") endCall(c.id);
+    sim.answer?.(id);
   },
   sendDtmf(digits) {
     const c = usePhone.getState().call;

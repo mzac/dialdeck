@@ -2,7 +2,7 @@ import { PhoneIncoming, PhoneMissed, PhoneOutgoing } from "lucide-react";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { api } from "../api";
 import { useDialer } from "../lib/dialer";
-import { displayName } from "../lib/contacts";
+import { displayName, matcher } from "../lib/contacts";
 import { useT } from "../lib/i18n";
 import { type Contact, useContacts } from "../lib/contactsStore";
 import { useApp } from "../store";
@@ -32,30 +32,25 @@ function useWide(): boolean {
   );
 }
 
+type Picked = { id: number; source?: string };
 const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
 
 /** Tablet pane (>= 900 px): searchable contact list. Picking one opens its detail in the next column. */
-function ContactsPane({ selectedId, onSelect }: { selectedId: number | null; onSelect: (c: Contact) => void }) {
+function ContactsPane({ selected, onSelect }: { selected: Picked | null; onSelect: (c: Contact, source?: string) => void }) {
+  const isSel = (c: Contact, source?: string) => selected?.id === c.id && selected.source === source;
   const t = useT();
   const { contacts, load } = useContacts();
   const [q, setQ] = useState("");
   useEffect(() => {
     void load();
   }, [load]);
+  const sources = useContacts((st) => st.sourceContacts);
   const list = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    const digits = needle.replace(/\D/g, "");
-    return contacts
-      .filter(
-        (c) =>
-          !needle ||
-          c.name.toLowerCase().includes(needle) ||
-          c.company.toLowerCase().includes(needle) ||
-          c.numbers.some((n) => n.number.toLowerCase().includes(needle) || (digits.length > 1 && n.digits.includes(digits))),
-      )
-      .sort((a, b) => collator.compare(a.name, b.name))
-      .slice(0, 200);
-  }, [contacts, q]);
+    const m = matcher(q);
+    const mine = contacts.filter(m).map((c) => ({ c, source: undefined as string | undefined }));
+    const other = sources.flatMap((s) => s.contacts.filter(m).map((c) => ({ c, source: s.id })));
+    return [...mine, ...other].sort((a, b) => collator.compare(a.c.name, b.c.name)).slice(0, 200);
+  }, [contacts, sources, q]);
   return (
     <section className="flex min-h-0 flex-col" aria-label={t("desktop.contacts")}>
       <h2 className="mb-2 text-sm font-medium text-muted">{t("desktop.contacts")}</h2>
@@ -64,13 +59,13 @@ function ContactsPane({ selectedId, onSelect }: { selectedId: number | null; onS
         <p className="text-sm text-muted">{t("desktop.contacts.empty")}</p>
       ) : (
         <ul className="card min-h-0 flex-1 divide-y divide-border overflow-y-auto">
-          {list.map((c) => (
-            <li key={c.id}>
+          {list.map(({ c, source }) => (
+            <li key={`${source ?? ""}:${c.id}`}>
               <button
                 type="button"
-                aria-current={selectedId === c.id || undefined}
-                className={`row-h flex w-full items-center gap-3 px-3 py-2 text-start hover:bg-surface-2 ${selectedId === c.id ? "bg-surface-2" : ""}`}
-                onClick={() => onSelect(c)}
+                aria-current={isSel(c, source) || undefined}
+                className={`row-h flex w-full items-center gap-3 px-3 py-2 text-start hover:bg-surface-2 ${isSel(c, source) ? "bg-surface-2" : ""}`}
+                onClick={() => onSelect(c, source)}
               >
                 <Avatar name={c.name} size={32} />
                 <span className="min-w-0 flex-1 truncate text-sm font-medium">{c.name}</span>
@@ -91,8 +86,10 @@ export default function DesktopPane() {
   const t = useT();
   const [rows, setRows] = useState<Row[]>([]);
   const wide = useWide();
-  const [pickedId, setPickedId] = useState<number | null>(null);
-  const opened = useContacts((st) => (pickedId === null ? undefined : st.contacts.find((c) => c.id === pickedId)));
+  const [picked, setPicked] = useState<Picked | null>(null);
+  const opened = useContacts((st) =>
+    picked === null ? undefined : picked.source ? st.sourceContacts.find((s) => s.id === picked.source)?.contacts.find((c) => c.id === picked.id) : st.contacts.find((c) => c.id === picked.id),
+  );
 
   useEffect(() => {
     let alive = true;
@@ -115,10 +112,10 @@ export default function DesktopPane() {
       className="hidden min-h-0 flex-1 space-y-6 overflow-y-auto py-4 md:block min-[900px]:grid min-[900px]:grid-cols-2 min-[900px]:overflow-hidden min-[900px]:gap-6 min-[900px]:space-y-0"
       aria-label={t("desktop.aria")}
     >
-      {wide && <ContactsPane selectedId={pickedId} onSelect={(c) => setPickedId(c.id)} />}
+      {wide && <ContactsPane selected={picked} onSelect={(c, source) => setPicked({ id: c.id, source })} />}
       {wide && opened ? (
         <div className="min-h-0 overflow-y-auto">
-          <ContactDetail key={opened.id} contact={opened} onBack={() => setPickedId(null)} />
+          <ContactDetail key={`${picked?.source ?? ""}:${opened.id}`} contact={opened} onBack={() => setPicked(null)} />
         </div>
       ) : (
         <div className="min-h-0 space-y-6 overflow-y-auto">

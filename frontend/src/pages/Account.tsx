@@ -3,10 +3,12 @@ import { type ChangeEvent, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { apiUrl } from "../lib/base";
 import { getLanguagePref, LANGUAGES, saveLocalePrefs, useT } from "../lib/i18n";
+import { openSettingsAt, SETTINGS_DEVICES, SETTINGS_TWOFA } from "../lib/settingsAnchor";
 import { toast } from "../lib/toast";
 import { useApp } from "../store";
+import { type AccountInfo, setAccount, useAccount } from "../lib/account";
+import { AccountAvatar } from "../components/UserAvatar";
 
-type AccountInfo = { username: string; display_name: string; avatar_color: string; avatar_url: string };
 type SectionResult = { new: number; duplicate: number; error: string | null };
 type ImportResult = { applied: boolean; sections: Record<string, SectionResult> };
 
@@ -33,28 +35,17 @@ async function rawRequest<T>(path: string, body: Blob | string, contentType: str
   return data as T;
 }
 
-function Avatar({ info, size = 64 }: { info: AccountInfo; size?: number }) {
-  const t = useT();
-  const name = info.display_name || info.username;
-  if (info.avatar_url)
-    return <img src={apiUrl(info.avatar_url)} alt={t("account.avatar.alt")} width={size} height={size} className="shrink-0 rounded-full object-cover" style={{ width: size, height: size }} />;
-  return (
-    <div
-      aria-hidden="true"
-      className="flex shrink-0 items-center justify-center rounded-full bg-accent font-semibold text-accent-fg"
-      style={{ width: size, height: size, fontSize: size / 2.4, ...(info.avatar_color && { backgroundColor: info.avatar_color, color: "#fff" }) }}
-    >
-      {name.trim().charAt(0).toUpperCase() || "?"}
-    </div>
-  );
-}
-
 /** Self-service account page (#190) with export / import of everything (#192). Page "account". */
 export default function Account() {
   const t = useT();
   const profiles = useApp((s) => s.profiles).filter((p) => p.is_enabled);
   const activeId = useApp((s) => s.activeProfileId);
-  const [info, setInfo] = useState<AccountInfo | null>(null);
+  const [info, setInfoState] = useState<AccountInfo | null>(null);
+  const rev = useAccount((st) => st.rev);
+  const setInfo = (a: AccountInfo) => {
+    setInfoState(a);
+    setAccount(a); // the header and Settings show the same avatar
+  };
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [lang, setLang] = useState(getLanguagePref());
@@ -150,7 +141,7 @@ export default function Account() {
           {t("account.profile")}
         </h2>
         <div className="flex items-center gap-3">
-          <Avatar info={info} />
+          <AccountAvatar info={info} rev={rev} />
           <div className="min-w-0 text-sm text-muted">{t("account.signedInAs", { username: info.username })}</div>
         </div>
         <div>
@@ -238,10 +229,10 @@ export default function Account() {
           {t("account.security")}
         </h2>
         <div className="flex flex-col gap-2">
-          <button type="button" className="btn-ghost justify-start" onClick={() => useApp.getState().setPage("settings")}>
+          <button type="button" className="btn-ghost justify-start" onClick={() => openSettingsAt(SETTINGS_TWOFA)}>
             {t("account.security.twofa")}
           </button>
-          <button type="button" className="btn-ghost justify-start" onClick={() => useApp.getState().setPage("settings")}>
+          <button type="button" className="btn-ghost justify-start" onClick={() => openSettingsAt(SETTINGS_DEVICES)}>
             {t("account.security.devices")}
           </button>
         </div>

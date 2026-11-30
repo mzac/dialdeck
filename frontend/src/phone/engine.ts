@@ -113,6 +113,10 @@ export type Simulator = Partial<{
   decline: (id: string, code?: 486 | 603 | 480) => unknown;
   hangup: (id?: string) => unknown;
   sendDtmf: (digits: string, opts?: { durationMs?: number; gapMs?: number; id?: string }) => unknown;
+  toggleHold: (id?: string) => boolean;
+  ensureHeld: (id?: string) => boolean;
+  swap: () => unknown;
+  endAndAnswer: (id: string) => unknown;
 }>;
 
 export type Recent = {
@@ -1317,6 +1321,7 @@ class PhoneEngine {
 
   /** Call waiting: hang up the live call(s) and answer the new one. */
   async endAndAnswer(id: string) {
+    if (this.sim?.endAndAnswer) return void this.sim.endAndAnswer(id);
     for (const e of [...this.entries.values()]) if (e.id !== id) this.hangup(e.id);
     await this.answer(id);
   }
@@ -1647,6 +1652,7 @@ class PhoneEngine {
 
   /** Hold or resume a call (default: the focused one). Resuming puts any other live call on hold first. */
   async toggleHold(id?: string): Promise<boolean> {
+    if (this.sim?.toggleHold) return this.sim.toggleHold(id);
     const e = this.entryOf(id);
     if (!e) return false;
     if (this.conf) await this.split(); // holding while merged: leave the conference first
@@ -1660,6 +1666,7 @@ class PhoneEngine {
 
   /** Make sure a call is on hold (awaits one in flight); true when the hold was confirmed by the other side. */
   async ensureHeld(id?: string): Promise<boolean> {
+    if (this.sim?.ensureHeld) return this.sim.ensureHeld(id);
     const e = this.entryOf(id);
     if (!e) return false;
     if (this.conf) await this.split();
@@ -1683,6 +1690,7 @@ class PhoneEngine {
 
   /** Two calls: make the held one live and hold the other. */
   async swap() {
+    if (this.sim?.swap) return void this.sim.swap();
     if (this.conf) return;
     const calls = usePhone.getState().calls.filter((c) => this.entries.has(c.id) && c.state === "active");
     if (calls.length < 2) return;
