@@ -65,6 +65,7 @@ from . import logbuffer
 from .api import logs as logs_api
 from .api import about as about_api
 from .api import account as account_api
+from .api import shares as shares_api
 from .asterisk import ami
 from .asterisk.manager import asterisk
 from . import sipsrv
@@ -219,6 +220,7 @@ app.include_router(contactflags.router)
 app.include_router(paging.router)
 app.include_router(about_api.router)
 app.include_router(account_api.router)
+app.include_router(shares_api.router)
 
 
 # Only the microphone and camera are used (plus PiP, fullscreen, wake lock and autoplay, which stay at their defaults).

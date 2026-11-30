@@ -1,6 +1,7 @@
 import { ChevronLeft, Copy, Phone, Plus, QrCode, RefreshCw, ShieldAlert } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { api, type User } from "../api";
+import LineSharing from "../components/admin/LineSharing";
 import { useApp } from "../store";
 import PolicyEditor from "../components/PolicyEditor";
 import { useReauth } from "../components/Reauth";
@@ -278,6 +279,7 @@ export default function Users() {
         ))}
       </ul>
       <InviteLinks users={users.map((x) => ({ id: x.id, username: x.username }))} />
+      <LineSharing />
     </div>
   );
 }

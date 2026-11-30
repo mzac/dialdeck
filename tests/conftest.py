@@ -29,7 +29,7 @@ async def app(tmp_path):
     await database.engine.dispose()
 
 
-_REAUTH_ROUTES = ("/api/users", "/api/provision/qr", "/api/provision/invite", "/totp/reset")
+_REAUTH_ROUTES = ("/api/users", "/api/provision/qr", "/api/provision/invite", "/totp/reset", "/api/shares")
 
 
 class _Client(AsyncClient):
