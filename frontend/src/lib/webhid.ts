@@ -112,6 +112,12 @@ function onInput(e: Event) {
           if (ringing) phone.decline(ringing.id);
         }
       }
+    } else if (h.type === "flash") {
+      // Flash: answer a waiting call (holding the current one); with two calls, swap to the held one.
+      const calls = liveCalls();
+      const waiting = calls.find((c) => c.state === "incoming");
+      if (waiting && calls.some((c) => c.state !== "incoming")) void phone.holdAndAnswer(waiting.id);
+      else if (!waiting && calls.filter((c) => c.state !== "incoming").length >= 2) void phone.swap();
     } else if (h.type === "mutePress" || h.type === "mute") {
       const c = usePhone.getState().call;
       if (c && (h.type === "mutePress" || c.muted !== h.muted)) phone.toggleMute();

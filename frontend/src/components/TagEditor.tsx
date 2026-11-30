@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { X } from "lucide-react";
 import { useT } from "../lib/i18n";
+import Sheet from "./Sheet";
 
 const TAG_RE = /^[\p{L}\p{N} _-]{1,24}$/u;
 
@@ -18,9 +19,8 @@ export default function TagEditor({ initial, suggestions, onSave, onClose }: { i
   };
   const rest = suggestions.filter((s) => !tags.some((x) => x.toLowerCase() === s.toLowerCase())).slice(0, 12);
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40">
-      <button aria-label={t("history.recents.tagCancel")} tabIndex={-1} className="absolute inset-0 cursor-default" onClick={onClose} />
-      <div role="dialog" aria-label={t("history.recents.tagTitle")} className="relative w-full max-w-md space-y-3 rounded-t-2xl bg-surface p-4">
+    <Sheet label={t("history.recents.tagTitle")} onClose={onClose}>
+      <div className="space-y-3">
         <div className="flex flex-wrap gap-2">
           {tags.map((x) => (
             <span key={x} className="flex items-center gap-1 rounded-full bg-accent/15 px-2.5 py-1 text-sm text-accent">
@@ -59,6 +59,6 @@ export default function TagEditor({ initial, suggestions, onSave, onClose }: { i
           </button>
         </div>
       </div>
-    </div>
+    </Sheet>
   );
 }

@@ -76,7 +76,7 @@ export default function Devices() {
 
   if (!list) return null;
   return (
-    <section className="card space-y-3 p-4" aria-label="Devices">
+    <section id="settings-devices" tabIndex={-1} className="card scroll-mt-4 space-y-3 p-4 outline-none" aria-label="Devices">
       <div className="flex items-center gap-2 font-medium">
         <Smartphone size={18} className="text-muted" /> Devices
       </div>

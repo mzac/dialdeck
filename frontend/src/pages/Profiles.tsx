@@ -1,5 +1,6 @@
 import { LineColorPicker } from "../components/LineChip";
 import DialRulesEditor from "../components/DialRulesEditor";
+import StatusBadge, { type Status } from "../components/StatusBadge";
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronLeft, Eye, EyeOff, Link2, Loader2, Plus, SlidersHorizontal, Star } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { absUrl } from "../lib/base";
@@ -28,12 +29,12 @@ export type ProfileEx = Profile & { needs_password?: boolean; /** an admin share
 type Registration = { upstream: string; detail?: string };
 type Phase = "form" | "verifying" | "ok" | "rejected" | "unreachable" | "unknown";
 
-function upstreamLabel(s: string | undefined) {
-  if (!s) return { text: "Unknown", cls: "bg-surface-2 text-muted" };
-  if (s === "Registered") return { text: "Registered", cls: "bg-ok/15 text-ok" };
-  if (s === "Rejected") return { text: "Rejected: check password", cls: "bg-danger/15 text-danger" };
-  if (s === "Not configured") return { text: "Disabled", cls: "bg-surface-2 text-muted" };
-  return { text: s, cls: "bg-warn/15 text-warn" };
+function upstreamLabel(s: string | undefined): { text: string; status: Status } {
+  if (!s) return { text: "Unknown", status: "offline" };
+  if (s === "Registered") return { text: "Registered", status: "registered" };
+  if (s === "Rejected") return { text: "Rejected: check password", status: "failing" };
+  if (s === "Not configured") return { text: "Disabled", status: "offline" };
+  return { text: s, status: "ringing" };
 }
 
 export default function Profiles() {
@@ -79,7 +80,7 @@ export default function Profiles() {
       <ul className="space-y-3">
         {(profiles as ProfileEx[]).map((p) => {
           const st = p.needs_password
-            ? { text: "Re-enter password", cls: "bg-danger/15 text-danger" }
+            ? { text: "Re-enter password", status: "failing" as Status }
             : upstreamLabel(status?.profiles.find((s) => s.id === p.id)?.upstream);
           const active = p.id === activeProfileId;
           return (
@@ -97,7 +98,7 @@ export default function Profiles() {
                       {p.username}@{p.domain || p.server_host}
                     </div>
                   )}
-                  <span className={`mt-2 inline-block rounded-full px-2 py-0.5 text-xs font-medium ${st.cls}`}>{st.text}</span>
+                  <StatusBadge status={st.status} label={st.text} className="mt-2" />
                   {p.shared && <p className="mt-2 text-xs text-muted">{t("shares.hint")}</p>}
                   {p.needs_password && (
                     <p className="mt-2 text-xs text-danger">The saved password can't be read (the server key changed). Edit the account and enter it again.</p>

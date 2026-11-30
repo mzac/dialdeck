@@ -12,6 +12,7 @@ import { SearchButton } from "./SearchSheet";
 import MiniCallWindow, { PopOutButton } from "./MiniCallWindow";
 import Logo from "./Logo";
 import RegBadge from "./RegBadge";
+import AccountMenu from "./AccountMenu";
 import { useTabs, visibleTabs } from "../lib/tabs";
 import { MOTION_CSS, prefersReducedMotion } from "./Sheet";
 import { syncLocaleFromServer, type MessageKey, useT } from "../lib/i18n";
@@ -150,6 +151,7 @@ export default function Layout({ children }: { children: ReactNode }) {
             </button>
             {active && <span className="hidden truncate text-sm text-muted sm:inline">{active.label}</span>}
             <RegBadge />
+            <AccountMenu go={setPage} />
           </div>
         </div>
       </header>

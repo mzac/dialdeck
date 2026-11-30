@@ -7,6 +7,7 @@ import PolicyEditor from "../components/PolicyEditor";
 import { useReauth } from "../components/Reauth";
 import { InviteLinks, SignInAnotherDevice } from "./Provision";
 import { ProfileForm, type ProfileEx } from "./Profiles";
+import StatusBadge from "../components/StatusBadge";
 
 /** GET /api/users also returns these; api.ts doesn't declare them yet. */
 type UserRow = User & { last_login_at?: string | null; lines_total?: number | null; lines_registered?: number | null; totp_enabled?: boolean };
@@ -167,9 +168,11 @@ export default function Users() {
               {!!u.lines_total && (
                 <>
                   {" · "}
-                  <span className={u.lines_registered === u.lines_total ? "text-ok" : "text-warn"}>
-                    {u.lines_registered}/{u.lines_total} line{u.lines_total === 1 ? "" : "s"} registered
-                  </span>
+                  <StatusBadge
+                    status={u.lines_registered === u.lines_total ? "registered" : "ringing"}
+                    label={`${u.lines_registered}/${u.lines_total} line${u.lines_total === 1 ? "" : "s"} registered`}
+                    className="align-middle"
+                  />
                 </>
               )}
             </div>

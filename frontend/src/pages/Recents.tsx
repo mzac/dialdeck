@@ -17,6 +17,7 @@ import EmptyState from "../components/EmptyState";
 import PullToRefresh from "../components/PullToRefresh";
 import { SkeletonList } from "../components/Skeleton";
 import FollowUps from "../components/FollowUps";
+import Sheet from "../components/Sheet";
 import TagEditor from "../components/TagEditor";
 import VirtualList, { type VItem } from "../components/VirtualList";
 import StatsCard from "../components/StatsCard";
@@ -527,9 +528,8 @@ function RecentList() {
       toast(t("history.recents.copied"), { tone: "success" });
     };
     return (
-      <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40">
-        <button aria-label={t("history.recents.close")} tabIndex={-1} className="absolute inset-0 cursor-default" onClick={() => setMenu(null)} />
-        <div role="dialog" aria-label={t("history.recents.actions", { who: name })} className="relative w-full max-w-md rounded-t-2xl bg-surface p-4">
+      <Sheet label={t("history.recents.actions", { who: name })} onClose={() => setMenu(null)}>
+        <div>
           <div className="mb-2 truncate text-sm font-medium text-muted">{name}</div>
           <div className="flex flex-wrap gap-2 text-sm">
             <button className="btn-ghost" disabled={reg !== "registered" || !r.remote_number} onClick={act(() => callBack(r))}>
@@ -580,7 +580,7 @@ function RecentList() {
             {t("history.recents.close")}
           </button>
         </div>
-      </div>
+      </Sheet>
     );
   };
 

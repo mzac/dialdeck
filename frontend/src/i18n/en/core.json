@@ -8,6 +8,7 @@
   "nav.missedBadge": "{count} missed",
   "nav.dnd": "Do not disturb",
   "nav.dndOn": "Do not disturb is on",
+  "nav.accountMenu": "Account menu for {username}",
   "nav.returnToCall": "Return to call",
   "nav.callInProgress": "Call in progress · tap to return",
   "common.dismiss": "Dismiss",

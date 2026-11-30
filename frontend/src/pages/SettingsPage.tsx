@@ -31,6 +31,10 @@ import IntercomSection from "../components/settings/IntercomSection";
 import PagingSection from "../components/settings/PagingSection";
 import DirectorySection from "../components/settings/DirectorySection";
 import { getLanguage, useT } from "../lib/i18n";
+import { consumeSettingsAnchor } from "../lib/settingsAnchor";
+import { signOutNow } from "../lib/signOut";
+import { prefersReducedMotion } from "../components/Sheet";
+import UserAvatar from "../components/UserAvatar";
 
 const Screening = lazy(() => import("./Screening"));
 const About = lazy(() => import("./About"));
@@ -38,7 +42,7 @@ const Help = lazy(() => import("./Help"));
 
 export default function SettingsPage() {
   const t = useT();
-  const { user, setPage, logout } = useApp();
+  const { user, setPage } = useApp();
   const [pw, setPw] = useState(false);
   const [pwDone, setPwDone] = useState(false);
   const [screening, setScreening] = useState(false);
@@ -53,9 +57,20 @@ export default function SettingsPage() {
       window.scrollTo({ top: 0 });
       return;
     }
-    if (inCall) await phone.disconnect(); // ends every call (held and waiting too) and drops the registration
-    await logout();
+    await signOutNow(inCall);
   }
+
+  // Deep link from the Account page (2FA / Devices): scroll to the section and focus it once Settings has rendered.
+  useEffect(() => {
+    const id = consumeSettingsAnchor();
+    if (!id) return;
+    const timer = window.setTimeout(() => {
+      const el = document.getElementById(id);
+      el?.scrollIntoView({ block: "start", behavior: prefersReducedMotion() ? "auto" : "smooth" });
+      el?.focus({ preventScroll: true });
+    }, 60);
+    return () => clearTimeout(timer);
+  }, []);
 
   if (view) {
     const Sub = view === "about" ? About : Help;
@@ -71,7 +86,8 @@ export default function SettingsPage() {
       <h1 className="text-xl font-semibold">{t("settings.title")}</h1>
 
       <section className="card divide-y divide-border">
-        <div className="flex items-center gap-3 px-4 py-3">
+        <div className="row-h flex items-center gap-3 px-4 py-3">
+          <UserAvatar size={40} />
           <div className="min-w-0 flex-1">
             <div className="text-sm text-muted">{t("settings.signedInAs")}</div>
             <div className="flex min-w-0 items-baseline gap-1 font-medium">
@@ -187,7 +203,7 @@ export default function SettingsPage() {
 
 function Row({ icon: Icon, label, onClick }: { icon: typeof KeyRound; label: string; onClick: () => void }) {
   return (
-    <button onClick={onClick} className="flex min-h-12 w-full items-center gap-3 px-4 text-start active:bg-surface-2">
+    <button onClick={onClick} className="row-h flex w-full items-center gap-3 px-4 text-start active:bg-surface-2">
       <Icon size={18} className="text-muted" />
       <span className="flex-1">{label}</span>
       <ChevronRight size={18} className="text-muted rtl:-scale-x-100" />
@@ -248,7 +264,7 @@ function AccountSecurity() {
         )}
         {msg && <p className={`text-sm ${msg.ok ? "text-ok" : "text-danger"}`}>{msg.text}</p>}
       </section>
-      <section aria-label={t("settings.twoFactor")} className="space-y-2">
+      <section id="settings-twofa" tabIndex={-1} aria-label={t("settings.twoFactor")} className="scroll-mt-4 space-y-2 outline-none">
         <h2 className="px-1 text-sm font-medium text-muted">{t("settings.twoFactor")}</h2>
         <TotpSetup />
       </section>
