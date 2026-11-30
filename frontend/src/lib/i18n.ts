@@ -31,6 +31,7 @@ import type appearance from "../i18n/en/appearance.json";
 import type motion from "../i18n/en/motion.json";
 import type onboarding from "../i18n/en/onboarding.json";
 import type account from "../i18n/en/account.json";
+import type shares from "../i18n/en/shares.json";
 
 export type MessageKey =
   | keyof typeof core
@@ -48,7 +49,9 @@ export type MessageKey =
   | keyof typeof appearance
   | keyof typeof motion
   | keyof typeof onboarding
-  | keyof typeof account;
+  | keyof typeof account
+  | keyof typeof onboarding
+  | keyof typeof shares;
 
 export type Params = Record<string, string | number>;
 export type RichParams = Record<string, string | number | ReactNode>;

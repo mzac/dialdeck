@@ -10,7 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import contacts_io
 from ..database import get_db
 from ..deps import current_user
-from ..models import SipProfile, User
+from ..models import User
+from ..profiles import accessible_profile
 from .screening import schedule_sync
 from ..models_contacts import Contact, ContactNumber, bump_rev, get_rev
 
@@ -127,9 +128,10 @@ async def _own(cid: int, user: User, db: AsyncSession) -> Contact:
 async def _check_profile(pid: int | None, user: User, db: AsyncSession) -> None:
     if pid is None:
         return
-    p = await db.get(SipProfile, pid)
-    if not p or p.owner_id != user.id:
-        raise HTTPException(404, "Account not found")
+    try:
+        await accessible_profile(db, user, pid)
+    except HTTPException:
+        raise HTTPException(404, "Account not found") from None
 
 
 def _set_numbers(db: AsyncSession, c: Contact, user: User, numbers: list[NumberIn]) -> None:

@@ -13,12 +13,10 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
 from .. import config, database
-from sqlalchemy import select
-
 from .. import sso
+from ..profiles import accessible_ids
 from ..auth import COOKIE_NAME, SocketHandle, register_socket, token_sid, token_via, unregister_socket
 from ..csrf import origin_matches, origin_mismatch_detail
-from ..models import SipProfile
 from ..deps import user_from_cookie
 
 router = APIRouter()
@@ -30,7 +28,7 @@ log = logging.getLogger("dialdeck.ws")
 # existing dialog. Asterisk would honour a Call-ID it knows from any user, so the proxy only lets a browser name
 # dialogs it has itself seen on THIS websocket (one websocket == one user and one line).
 
-_COMPACT = {"i": "call-id", "r": "refer-to", "v": "via", "f": "from", "t": "to"}
+_COMPACT = {"i": "call-id", "r": "refer-to", "v": "via", "f": "from", "t": "to", "m": "contact"}
 _MAX_DIALOGS = 500
 _FRAME_LIMIT = 65536
 _REPLACES_RE = re.compile(r"replaces\s*=\s*([^&>\s]+)", re.I)
@@ -180,6 +178,10 @@ def _split_replaces(value: str) -> tuple[str, set[str]]:
     return parts[0], tags
 
 
+class _LineRevoked(Exception):
+    """A shared line this socket could use was unshared."""
+
+
 class _SessionEnded(Exception):
     pass
 
@@ -262,6 +264,65 @@ class ReplacesGuard:
         return True, headers, start
 
 
+# ---- REGISTER guard ------------------------------------------------------------------------------------------------
+# Every socket on a shared line registers as the same pN-web AOR, so one member's REGISTER could otherwise hurt the
+# others: `Contact: *` with `Expires: 0` removes every contact (the owner's too), and many distinct Contact URIs would
+# push the owner's out through remove_existing/max_contacts. SIP.js sends one Contact URI per UA (and, on a plain
+# unregister, the same one with Expires: 0), so a socket may use at most MAX_CONTACTS_PER_SOCKET distinct ones.
+
+MAX_CONTACTS_PER_SOCKET = 2
+_CONTACT_URI = re.compile(r"<([^>]*)>|([^\s<>;,]+)")
+
+
+def contact_uris(values: list[str]) -> list[str] | None:
+    """Distinct (lower-cased) Contact URIs of a REGISTER, or None when any Contact is the wildcard `*`."""
+    out: list[str] = []
+    for v in values:
+        if v.strip() == "*":
+            return None
+        for part in _split_contacts(v):
+            m = _CONTACT_URI.search(part)
+            uri = (m.group(1) or m.group(2) or "").strip().lower() if m else ""
+            if uri == "*":
+                return None
+            if uri and uri not in out:
+                out.append(uri)
+    return out
+
+
+def _split_contacts(v: str) -> list[str]:
+    parts, depth, cur = [], False, ""
+    for ch in v:
+        if ch == "<":
+            depth = True
+        elif ch == ">":
+            depth = False
+        if ch == "," and not depth:
+            parts.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    return [*parts, cur]
+
+
+class RegisterGuard:
+    """Per-socket: refuses wildcard REGISTERs and more than MAX_CONTACTS_PER_SOCKET distinct Contact URIs."""
+
+    def __init__(self) -> None:
+        self.seen: set[str] = set()
+
+    def allows(self, start: str, headers: dict[str, list[str]]) -> bool:
+        if start.split(" ", 1)[0].upper() != "REGISTER":
+            return True
+        uris = contact_uris(headers.get("contact", []))
+        if uris is None:
+            return False
+        if len(self.seen | set(uris)) > MAX_CONTACTS_PER_SOCKET:
+            return False
+        self.seen.update(uris)
+        return True
+
+
 def forbidden_response(start: str, headers: dict[str, list[str]], status: int = 403) -> str | None:
     """A 403 (or `status`) for the rejected request (None for ACK/non-requests or when it lacks the headers a response needs)."""
     method = start.split(" ", 1)[0].upper()
@@ -286,7 +347,7 @@ def forbidden_response(start: str, headers: dict[str, list[str]], status: int = 
 
 # ---- Endpoint binding ----------------------------------------------------------------------------------------
 # The browser legs are Asterisk endpoints pN-web (N = profile id). A socket may only talk as the endpoints of profiles
-# its own user owns: any frame naming another profile's endpoint (From/To/Contact/Authorization username/request URI,
+# its own user owns or that an admin shared with them (a shared line is the SAME pN-web; nothing else opens up): any frame naming another profile's endpoint (From/To/Contact/Authorization username/request URI,
 # percent-encoded or not) is refused, so a signed-in user can't REGISTER as, or call through, someone else's line even
 # if they somehow learned that line's browser password.
 
@@ -304,8 +365,9 @@ def foreign_endpoints(raw: str, own: set[int]) -> set[int]:
 
 
 async def _own_profile_ids(user_id: int) -> set[int]:
+    """Lines this user may speak as: their own plus the ones shared with them."""
     async with database.SessionLocal() as db:
-        return set((await db.scalars(select(SipProfile.id).where(SipProfile.owner_id == user_id))).all())
+        return await accessible_ids(db, user_id)
 
 
 def _same_origin(ws: WebSocket) -> bool:
@@ -354,6 +416,7 @@ async def ws_sip(ws: WebSocket):
     await ws.accept(subprotocol="sip")
 
     guard = ReplacesGuard()
+    reg_guard = RegisterGuard()
 
     async def browser_to_asterisk():
         while True:
@@ -377,6 +440,13 @@ async def ws_sip(ws: WebSocket):
                 )
                 parsed = parse_sip(raw)
                 resp = forbidden_response(parsed[0], parsed[1]) if parsed else None
+                if resp:
+                    await ws.send_text(resp)
+                continue
+            parsed_reg = parse_sip(raw) if raw.lstrip("\r\n")[:9].upper() == "REGISTER " else None
+            if parsed_reg and not reg_guard.allows(*parsed_reg):
+                log.warning("user %s: blocked a REGISTER with a wildcard or too many Contact URIs", user.id)
+                resp = forbidden_response(parsed_reg[0], parsed_reg[1])
                 if resp:
                     await ws.send_text(resp)
                 continue
@@ -410,6 +480,9 @@ async def ws_sip(ws: WebSocket):
             current = await _ws_user(ws, token, verify_exp=False)
             if not current or current.id != user.id or current.must_change_password:
                 raise _SessionEnded
+            held = await _own_profile_ids(user.id)
+            if own - held:  # a line was unshared (or deleted): drop this socket; it reconnects with what is left
+                raise _LineRevoked
 
     tasks = [
         asyncio.create_task(browser_to_asterisk()),
@@ -429,6 +502,8 @@ async def ws_sip(ws: WebSocket):
             not t.cancelled() and isinstance(t.exception(), _SessionEnded) for t in done
         ):
             close_code = 4401
+        elif any(not t.cancelled() and isinstance(t.exception(), _LineRevoked) for t in done):
+            close_code = 1008
     except (WebSocketDisconnect, ConnectionClosed):
         pass
     finally:

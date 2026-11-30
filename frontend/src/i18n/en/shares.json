@@ -1,0 +1,18 @@
+{
+  "shares.badge": "Shared with you",
+  "shares.hint": "An admin shares this line with you. You can call and answer on it; only its owner can change it.",
+  "shares.title": "Line sharing",
+  "shares.intro": "Let another user make and take calls on a line they do not own. They see its name, colour and status, never the server or password. The owner keeps the line.",
+  "shares.none": "No lines are shared.",
+  "shares.line": "Line",
+  "shares.with": "Share with",
+  "shares.pickLine": "Choose a line",
+  "shares.pickUser": "Choose a user",
+  "shares.add": "Share",
+  "shares.remove": "Stop sharing",
+  "shares.owner": "owned by {name}",
+  "shares.policyWarn": "{user} has an outbound call policy of their own. A shared line follows the owner's policy, so they could dial numbers their policy blocks.",
+  "shares.shareAnyway": "Share anyway",
+  "shares.confirmAdd": "Share {line} with {user}",
+  "shares.confirmRemove": "Stop sharing {line} with {user}. Their devices are signed out of the line, and the line's other devices reconnect."
+}

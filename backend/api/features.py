@@ -12,7 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..database import get_db
 from ..deps import current_user
-from ..models import SipProfile, User
+from ..models import User
+from ..profiles import accessible_profile
 from ..models_contacts import Contact
 from ..models_features import FeatureButton
 
@@ -84,9 +85,7 @@ async def _own(button_id: int, user: User, db: AsyncSession) -> FeatureButton:
 
 async def _check_refs(body: FeatureIn, user: User, db: AsyncSession) -> None:
     if body.profile_id is not None:
-        p = await db.get(SipProfile, body.profile_id)
-        if not p or p.owner_id != user.id:
-            raise HTTPException(404, "Profile not found")
+        await accessible_profile(db, user, body.profile_id)
     if body.contact_id is not None:
         c = await db.get(Contact, body.contact_id)
         if not c or c.owner_id != user.id:

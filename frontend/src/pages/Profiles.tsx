@@ -23,7 +23,7 @@ const CODECS: { id: Codec; label: string }[] = [
 ];
 
 /** The API also reports needs_password (saved password can't be decrypted); api.ts doesn't know it yet. */
-export type ProfileEx = Profile & { needs_password?: boolean };
+export type ProfileEx = Profile & { needs_password?: boolean; /** an admin shared this line with you: read-only */ shared?: boolean };
 
 type Registration = { upstream: string; detail?: string };
 type Phase = "form" | "verifying" | "ok" | "rejected" | "unreachable" | "unknown";
@@ -90,18 +90,25 @@ export default function Profiles() {
                     <span className="truncate font-semibold">{p.label}</span>
                     {p.is_default && <Star size={14} className="shrink-0 fill-warn text-warn" aria-label="Default" />}
                   </div>
-                  <div className="truncate text-sm text-muted">
-                    {p.username}@{p.domain || p.server_host}
-                  </div>
+                  {p.shared ? (
+                    <div className="text-sm text-muted">{t("shares.badge")}</div>
+                  ) : (
+                    <div className="truncate text-sm text-muted">
+                      {p.username}@{p.domain || p.server_host}
+                    </div>
+                  )}
                   <span className={`mt-2 inline-block rounded-full px-2 py-0.5 text-xs font-medium ${st.cls}`}>{st.text}</span>
+                  {p.shared && <p className="mt-2 text-xs text-muted">{t("shares.hint")}</p>}
                   {p.needs_password && (
                     <p className="mt-2 text-xs text-danger">The saved password can't be read (the server key changed). Edit the account and enter it again.</p>
                   )}
                 </div>
                 <div className="flex shrink-0 flex-col gap-2">
-                  <button className="btn-ghost min-h-9 px-3 text-sm" onClick={() => setEditing(p)}>
-                    Edit
-                  </button>
+                  {!p.shared && (
+                    <button className="btn-ghost min-h-9 px-3 text-sm" onClick={() => setEditing(p)}>
+                      Edit
+                    </button>
+                  )}
                   {p.is_enabled && !active && (
                     <button className="btn-ghost min-h-9 px-3 text-sm" onClick={() => setActiveProfile(p.id)}>
                       Use

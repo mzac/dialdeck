@@ -49,7 +49,8 @@ export function LineChip() {
                   >
                     <span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 rounded-full" style={{ backgroundColor: p.color }} />
                     <span className="min-w-0 flex-1 truncate">
-                      {p.label} · {p.username}
+                      {p.label}
+                      {!(p as { shared?: boolean }).shared && ` · ${p.username}`}
                     </span>
                     {p.id === active.id && <Check size={18} className="text-accent" />}
                   </button>

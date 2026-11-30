@@ -436,7 +436,8 @@ password={esc(p.web_password)}
 
 [{n['web']}]
 type=aor
-max_contacts=5
+; a shared line (P2) adds one device per member, so the limit is above the single-user five
+max_contacts=10
 remove_existing=yes
 qualify_frequency=0
 
