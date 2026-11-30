@@ -1,6 +1,8 @@
 import { Activity, LayoutDashboard, Ban, Bell, BookUser, BellOff, ChevronRight, Download, Hash, Info, KeyRound, LifeBuoy, LogOut, Play, ScrollText, ShieldCheck, Stethoscope, Settings as SettingsIcon, Users as UsersIcon, User as UserIcon } from "lucide-react";
 import AppearanceSection from "../components/settings/AppearanceSection";
 import TabsSection from "../components/settings/TabsSection";
+import AppLockSection from "../components/settings/AppLockSection";
+import ModeSection from "../components/settings/ModeSection";
 import HeadsetSection from "../components/settings/HeadsetSection";
 import AudioProcessingSection from "../components/settings/AudioProcessingSection";
 import { type FormEvent, Fragment, lazy, Suspense, useEffect, useState } from "react";
@@ -195,6 +197,8 @@ export default function SettingsPage() {
 
       <AppearanceSection />
       <TabsSection />
+      <ModeSection />
+      <AppLockSection />
 
       {hapticsSupported() && <HapticsToggle />}
 

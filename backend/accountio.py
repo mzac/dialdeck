@@ -67,6 +67,7 @@ UI_DENY_PREFIXES = (
     "dialdeck.dev.",
     "dialdeck.audio",
     "dialdeck.applock",
+    "dialdeck.kiosk",  # a kiosk device flag belongs to this browser only
     "dialdeck.lock",
     "dialdeck.primed.",
     "dialdeck.callnote.",

@@ -7,6 +7,7 @@ import { useApp } from "../store";
 import type { MessageKey } from "./i18n";
 import { canCallNow, pressCall, useDialer } from "./dialer";
 import { initAudioUx } from "./hotplug";
+import { isAppLocked } from "./appLock";
 import { canPtt, pttStart, pttStop, usePtt } from "./pushToTalk";
 
 /** Whether the `?` shortcut list (components/ShortcutSheet.tsx) is open. */
@@ -60,6 +61,7 @@ export function useKeyboard(enabled: boolean) {
         }
         return;
       }
+      if (isAppLocked()) return; // the lock screen has its own controls; no shortcut may act on what is behind it
       if (useShortcutSheet.getState().open) {
         // the sheet is modal: Esc closes it (and nothing else), every other key is ignored
         if (e.key === "Escape") {
@@ -125,7 +127,7 @@ export function useKeyboard(enabled: boolean) {
     const onBlur = () => pttStop();
 
     const onPaste = (e: ClipboardEvent) => {
-      if (useApp.getState().page !== "phone" || usePhone.getState().call) return;
+      if (isAppLocked() || useApp.getState().page !== "phone" || usePhone.getState().call) return;
       if (typingElsewhere(e.target)) return;
       if ((e.target as HTMLElement | null)?.getAttribute?.("aria-label") === "Number") return; // handled on the field
       const text = e.clipboardData?.getData("text") ?? "";

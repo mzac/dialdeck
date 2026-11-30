@@ -29,10 +29,23 @@ import { SLOT_DIGITS, useSpeedDial } from "../lib/speedDial";
 import { SpeedDialSheet } from "../components/settings/SpeedDialSection";
 import { toast } from "../lib/toast";
 import { getRegion } from "../phone/tones";
+import { useMode, useModeStore } from "../lib/modes";
+import KioskHome from "./KioskHome";
+import SimpleHome from "./SimpleHome";
 
 export { DIAG_CODE };
 
+/** The Phone page, or the reduced home for the user's mode (M3): kiosk grid, or simple home (also the guest's). */
 export default function PhonePage() {
+  const mode = useMode();
+  const loaded = useModeStore((s) => s.loaded);
+  if (!loaded) return null; // the mode decides the whole page: wait for it instead of flashing the full phone
+  if (mode === "kiosk") return <KioskHome />;
+  if (mode === "simple" || mode === "guest") return <SimpleHome />;
+  return <FullPhonePage />;
+}
+
+function FullPhonePage() {
   const call = usePhone((s) => s.call);
   // A page (walkie-talkie) call keeps the dialer on screen: the held button must not unmount, or its release would hang up.
   const paging = usePageSession((s) => s.s !== null);

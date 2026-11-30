@@ -18,6 +18,7 @@ from .. import sso
 from ..profiles import accessible_ids
 from ..auth import COOKIE_NAME, SocketHandle, register_socket, token_sid, token_via, unregister_socket
 from ..csrf import origin_matches, origin_mismatch_detail
+from .. import modes
 from ..deps import user_from_cookie
 
 router = APIRouter()
@@ -415,7 +416,10 @@ async def _ws_user(ws: WebSocket, token: str | None, verify_exp: bool = True):
     at the cookie's absolute expiry: `verify_exp=False` re-checks revocation only (the expiry gates the open)."""
     async with database.SessionLocal() as db:
         if sso.proxy_header_active(ws):
-            return await sso.proxy_user(ws, db)
+            user = await sso.proxy_user(ws, db)
+            if user and await modes.expire_if_due(db, user):  # same guest-expiry rule as the cookie path (deps.py)
+                return None
+            return user
         if sso.request_from_trusted_proxy(ws) and token_via(token, verify_exp) == "proxy":
             return None
         return await user_from_cookie(token, db, verify_exp)
