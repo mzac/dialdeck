@@ -64,7 +64,7 @@
 
 </details>
 
-> **Status: stable (v1.0).** Calls work end to end and every change is tested in CI with real calls (see [What's tested](#whats-tested) and [Testing & CI](docs/testing.md)). Four independent security reviews were done before 1.0; see [SECURITY.md](SECURITY.md). Planned next: the [1.1 milestone](https://github.com/mzac/dialdeck/milestone/2).
+> **Status: stable (v1.0).** Calls work end to end and every change is tested in CI with real calls (see [What's tested](#whats-tested) and [Testing & CI](docs/testing.md)). Four independent security reviews were done before 1.0; see [SECURITY.md](SECURITY.md). Planned next: [1.1.0](https://github.com/mzac/dialdeck/milestone/2) (features), then [1.2.0](https://github.com/mzac/dialdeck/milestone/4) (contact-center); see all [milestones](https://github.com/mzac/dialdeck/milestones).
 
 ## Why
 
@@ -219,14 +219,16 @@ Only tested against an Asterisk "PBX" so far. Real providers and FreePBX/3CX are
 
 ## Limits (by design, for now)
 
-- Audio only. No video, voicemail, recording, transfers or conferencing. DialDeck is a phone, not a PBX.
-- Push wakes a phone with a notification, not a full-screen native call screen (that needs a native app). Missed calls aren't stored as voicemail.
-- Upstream transport is UDP or TCP. TLS/SRTP to the PBX is planned.
-- Recents are kept per device in the browser.
+- Not a PBX. No voicemail server, call recording, queues or ring groups. Voicemail stays on your PBX: DialDeck shows its message count and dials it for you.
+- Conferencing is a 3-way merge mixed in the browser, not a conference bridge.
+- Video is opt-in per account. VP8 and H.264 pass through without transcoding, so both ends need a codec in common.
+- Push wakes a phone with a notification, not a full-screen native call screen (that needs a native app).
+- On iPhone, iOS asks for the microphone again on the first call after each launch of the Home Screen app.
+- Upstream transport is UDP or TCP. TLS and SRTP to the PBX aren't supported yet.
 
 ## Docs
 
-[Architecture](docs/architecture.md) · [Deployment, HTTPS & no-audio troubleshooting](docs/deployment.md) · [Privacy](PRIVACY.md) · [Speed dial, ringing & paging](docs/calls.md) · [Security, SSO & backups](docs/security.md) · [Roadmap](https://github.com/mzac/dialdeck/milestone/1) · [Testing & CI](docs/testing.md) · [Development](CLAUDE.md)
+[Architecture](docs/architecture.md) · [Deployment, HTTPS & no-audio troubleshooting](docs/deployment.md) · [Privacy](PRIVACY.md) · [Speed dial, ringing & paging](docs/calls.md) · [Security, SSO & backups](docs/security.md) · [Roadmap](https://github.com/mzac/dialdeck/milestones) · [Testing & CI](docs/testing.md) · [Development](CLAUDE.md)
 
 ## License
 

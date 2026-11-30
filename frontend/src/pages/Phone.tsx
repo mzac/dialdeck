@@ -1,6 +1,7 @@
 import { LineChip } from "../components/LineChip";
 import VoicemailButton from "../components/VoicemailButton";
-import { Check, ClipboardPaste, Delete, Keyboard, Phone, Video, X } from "lucide-react";
+import AudioSheet from "../components/AudioSheet";
+import { Check, ClipboardPaste, Delete, Headphones, Keyboard, Phone, Video, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import DialSuggestions, { CallBackChip, DialerHint, optionId, pickSuggestion, SUGGESTION_LIST_ID, useDialSuggestions } from "../components/DialSuggestions";
 import { usePrimer, wasPrimed } from "../components/PermissionPrimer";
@@ -155,6 +156,7 @@ function Dialer() {
   const [textMode, setTextMode] = useState(false); // #33: abc keyboard for user@domain
   const [sanity, setSanity] = useState<{ warnings: Warning[]; go: () => void } | null>(null);
   const [assign, setAssign] = useState<number | null>(null);
+  const [audio, setAudio] = useState(false); // #75: Audio sheet (microphone, speaker, ringer)
   useEffect(() => {
     void useSpeedDial.getState().load(true).catch(() => {});
   }, []);
@@ -324,8 +326,12 @@ function Dialer() {
         <LineChip />
       )}
         {activeProfileId !== null && <PrivacyToggle profileId={activeProfileId} />}
-        <VoicemailButton profileId={activeProfileId} className="ms-auto shrink-0" />
+        <button type="button" className="btn-ghost ms-auto min-h-10 shrink-0 px-3" aria-label={t("incall.audioTitle")} title={t("incall.audioTitle")} onClick={() => setAudio(true)}>
+          <Headphones size={20} />
+        </button>
+        <VoicemailButton profileId={activeProfileId} className="shrink-0" />
       </div>
+      {audio && <AudioSheet ringer onClose={() => setAudio(false)} />}
 
       {regError && <p className="mb-2 rounded-xl bg-danger/10 px-3 py-2 text-center text-sm text-danger">{regError}</p>}
 

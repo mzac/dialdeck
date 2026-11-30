@@ -28,7 +28,7 @@ older, still-running CI run; runs on `main` always finish.
 
 ```mermaid
 flowchart LR
-  subgraph CI["ci.yml: every PR and every push to main (jobs run in parallel)"]
+  subgraph CI["ci.yml: every PR and every push to main or release/* (jobs run in parallel)"]
     backend["backend x3 shards<br/>black, pytest"]
     bpath["backend-basepath<br/>pytest BASE_PATH=/dd"]
     frontend["frontend<br/>lint, vitest, i18n:check, build"]
@@ -234,7 +234,7 @@ pseudo-RTL locale and back.
 ### Modules
 
 **Core flow (in `e2e.py` itself):** first-run login and forced password change; browser leg and PBX leg register;
-echo call with two-way audio; Opus on the browser leg and G.711 on the PBX leg; DialDeck's own echo test (`*7979`);
+the Audio devices sheet opens from the Phone screen before dialling; echo call with two-way audio; switching the microphone mid-call from the in-call Audio sheet (the live sender moves to the chosen fake device and keeps sending); Opus on the browser leg and G.711 on the PBX leg; DialDeck's own echo test (`*7979`);
 dial rules (`+1600` reaches the PBX as `600`); DTMF to the PBX; admin settings; ringtones (choose, upload, delete);
 alice calls bob with caller ID and ringtone; hold and resume; same account on a second device (both ring, either
 can answer); callee offline (keeps ringing until the phone comes online); inbound call from the PBX; server-side
@@ -247,7 +247,7 @@ call history; tabs in the URL (reload and back); remaining screens.
 | | `e2e_dialing` | Pause and wait digits (`602,4242#`, `;`), sent-tones display, long-press tones, long-press 1 dials voicemail, line chosen for one call. |
 | | `e2e_ring` | The "Why didn't it ring?" checklist (registration, Do Not Disturb and its fix action) and the network test. |
 | | `e2e_network` | Going offline mid-call: "Reconnecting" overlay, ICE restart on the same call with no extra Asterisk channels (or an accepted "Call back" fallback); tab freeze and resume re-registers. |
-| Transfer and conference | `e2e_calls2` | Attended transfer (alice and carol connected with audio, bob freed), cancelling a consult call, local 3-way merge, and the `/ws-sip` Replaces guard. |
+| Transfer and conference | `e2e_calls2` | Attended transfer (alice and carol connected with audio, bob freed), cancelling a consult call, local 3-way merge (including switching the microphone while merged, which keeps the conference), and the `/ws-sip` Replaces guard. |
 | Video | `e2e_video` | Per-account video toggle, Asterisk allows video on all legs, video call with pictures both ways, a forced receiver stall (frames dropped for 3 s) recovers through a PLI → FIR → keyframe round trip across both Asterisks and the PBX, no Asterisk `rtp_timeout` on video browser legs, codec recorded, camera off/on, answer audio-only then upgrade mid-call, video call to an audio-only target stays audio. |
 | Late offer | `e2e_lateoffer` | `tools/sip_lateoffer.py` (run in the PBX container's network namespace) calls bob with an INVITE without SDP and answers in the ACK: audio-only answer, answer with video, answer with video under an iPhone Safari user agent (camera turned on after the answer), and a camera that fails on answer (answered audio only); the call must stay up in every case. |
 | Contacts and directories | `e2e_contacts` | Contacts CRUD, search by name and number, call button, incoming call shows the contact name. |
