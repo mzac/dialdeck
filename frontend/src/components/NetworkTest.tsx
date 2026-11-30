@@ -35,8 +35,13 @@ type Echo = NonNullable<NetInput["echo"]>;
 async function echoCall(tick: (left: number) => void, cancelled: () => boolean): Promise<Echo | null> {
   void phone.dial(ECHO);
   const activeCall = () => usePhone.getState().calls.find((c) => c.direction === "out" && c.state === "active");
+  const pending = () => usePhone.getState().calls.some((c) => c.direction === "out" && c.state !== "ended");
+  // dial() resolves the mic and line before the call shows up in the store, so only a call that appeared and then
+  // ended counts as "never connected"; one that never appears is cut off by the 10 s cap.
+  let seen = false;
   for (let i = 0; i < 100 && !activeCall(); i++) {
-    if (cancelled() || !usePhone.getState().calls.some((c) => c.direction === "out" && c.state !== "ended")) break;
+    seen ||= pending();
+    if (cancelled() || (seen && !pending())) break;
     await sleep(100);
   }
   const call = activeCall();

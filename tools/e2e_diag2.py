@@ -17,7 +17,7 @@ from playwright.sync_api import expect
 
 def _open_diag(page):
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("button", name="Diagnostics").click()
+    page.get_by_role("button", name="Diagnostics", exact=True).click()
     expect(page.get_by_role("heading", name="Diagnostics")).to_be_visible(timeout=10000)
 
 
@@ -40,12 +40,13 @@ def _recording(alice, h) -> None:
     m = re.search(r"Recorded ([\d.]+) s", done.inner_text())
     secs = float(m.group(1)) if m else 0.0
     h.check("test recording lasts more than 4 s", secs > 4, f"seconds={secs}")
+    # No fetch(blob:): the page CSP's connect-src 'self' forbids it (media-src allows blob:, which is what playback needs).
     ok = alice.evaluate(
         """async () => {
             const a = document.querySelector('audio[aria-label="Recording playback"]');
             if (!a || !a.src.startsWith('blob:')) return false;
-            const r = await fetch(a.src); const b = await r.blob();
-            return b.size > 0;
+            for (let i = 0; i < 50 && a.readyState < 1 && !a.error; i++) await new Promise((r) => setTimeout(r, 100));
+            return !a.error && a.readyState >= 1;
         }"""
     )
     h.check("test recording is a playable blob", bool(ok))

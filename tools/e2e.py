@@ -760,7 +760,11 @@ def main() -> int:
 
             # ---- 7c. tabs are in the URL: reload keeps the page, back button goes back ----------------
             alice.get_by_role("button", name="Phone", exact=True).click()
+            # Wait for each page: a click during the 0.16 s view transition of the previous one lands on the
+            # transition overlay and is lost (the reload would then stay on #phone).
+            expect(alice.get_by_label("Number", exact=True)).to_be_visible(timeout=15000)
             alice.get_by_role("button", name=re.compile(r"(^|\s)Recents$")).click()
+            expect(alice.get_by_role("button", name=re.compile(r"^favorites$", re.I))).to_be_visible(timeout=15000)
             alice.reload()
             try:
                 # Exact: a plain "Favorites" also matches every row's "Add to favorites" star once history loads.
