@@ -4,6 +4,7 @@ import { api } from "../api";
 import { apiUrl } from "../lib/base";
 import { getLanguagePref, LANGUAGES, saveLocalePrefs, useT } from "../lib/i18n";
 import { toast } from "../lib/toast";
+import PrivacySection from "../components/settings/PrivacySection";
 import { useApp } from "../store";
 
 type AccountInfo = { username: string; display_name: string; avatar_color: string; avatar_url: string };
@@ -232,6 +233,8 @@ export default function Account() {
           </select>
         </div>
       </section>
+
+      <PrivacySection />
 
       <section className="card p-4" aria-labelledby="ac-sec">
         <h2 id="ac-sec" className="mb-2 font-medium">
