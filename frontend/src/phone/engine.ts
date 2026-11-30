@@ -302,6 +302,17 @@ type Leg = {
 // SIP INFO body that asks the far end for a keyframe; chan_pjsip turns application/media_control+xml into a video update.
 const FIR_XML =
   '<?xml version="1.0" encoding="utf-8" ?><media_control><vc_primitive><to_encoder><picture_fast_update/></to_encoder></vc_primitive></media_control>';
+/** The ICE-restart step of the video stall recovery is OFF by default: a far end that cleanly stops its camera looks
+ * exactly like a dead stream, and an ICE restart risks an audio gap on an ordinary call. Keyframe requests always run.
+ * Experiments: localStorage["dialdeck.videoRestart"]="1" (this device only, not synced) or flip the constant. */
+const VIDEO_RESTART_DEFAULT = false;
+const videoRestartEnabled = () => {
+  try {
+    return VIDEO_RESTART_DEFAULT || localStorage.getItem("dialdeck.videoRestart") === "1";
+  } catch {
+    return VIDEO_RESTART_DEFAULT;
+  }
+};
 const REFRESH_MIN_MS = 5000; // at most one web-credential fetch per line per 5 s
 
 class PhoneEngine {
@@ -2014,7 +2025,7 @@ class PhoneEngine {
       this.videoWatches.set(id, w);
       for (const k of [...this.videoWatches.keys()].slice(0, -10)) this.videoWatches.delete(k); // keep the last 10 calls
     }
-    const act = stepWatch(w, sample);
+    const act = stepWatch(w, { ...sample, restart: videoRestartEnabled() });
     if (!act) return;
     const secs = Math.round((sample.now - w.videoGrewAt) / 1000);
     if (act === "keyframe") {

@@ -30,6 +30,7 @@ export interface WatchSample {
   videoBytes: number;
   audioBytes: number;
   expected: boolean; // call active, not held, remote video negotiated
+  restart?: boolean; // ICE restart allowed (off by default: a clean far-end camera-off looks the same as a dead stream)
 }
 
 export const newWatch = (now = 0): WatchState => ({
@@ -75,7 +76,7 @@ export function stepWatch(s: WatchState, x: WatchSample): WatchAction {
     s.keyframes++;
     return "keyframe";
   }
-  if (x.now - s.keyframeAt >= RESTART_AFTER_MS - KEYFRAME_AFTER_MS && s.restarts < MAX_RESTARTS && x.now - s.restartAt >= RESTART_COOLDOWN_MS) {
+  if (x.restart && x.now - s.keyframeAt >= RESTART_AFTER_MS - KEYFRAME_AFTER_MS && s.restarts < MAX_RESTARTS && x.now - s.restartAt >= RESTART_COOLDOWN_MS) {
     s.restartAt = x.now;
     s.restarts++;
     s.keyframeAt = 0;

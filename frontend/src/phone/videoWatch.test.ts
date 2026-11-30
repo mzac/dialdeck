@@ -2,11 +2,11 @@ import { describe, expect, it } from "vitest";
 import { MAX_RESTARTS, newWatch, RESTART_COOLDOWN_MS, stepWatch } from "./videoWatch";
 
 /** Drive the watch one second at a time; `video(t)` / `audio(t)` give the counters. */
-function run(secs: number, video: (t: number) => number, audio = (t: number) => t * 100, expected = true) {
+function run(secs: number, video: (t: number) => number, audio = (t: number) => t * 100, expected = true, restart = true) {
   const s = newWatch(0);
   const acts: [number, string][] = [];
   for (let t = 1; t <= secs; t++) {
-    const a = stepWatch(s, { now: t * 1000, videoBytes: video(t), audioBytes: audio(t), expected });
+    const a = stepWatch(s, { now: t * 1000, videoBytes: video(t), audioBytes: audio(t), expected, restart });
     if (a) acts.push([t, a]);
   }
   return { s, acts };
@@ -40,6 +40,11 @@ describe("stepWatch", () => {
     const restarts = acts.filter((a) => a[1] === "restart").map((a) => a[0]);
     expect(restarts.length).toBe(MAX_RESTARTS);
     expect(restarts[1]! - restarts[0]!).toBeGreaterThanOrEqual(RESTART_COOLDOWN_MS / 1000);
+  });
+  it("keyframe requests only (no restart) unless restarts are enabled", () => {
+    const { acts, s } = run(120, (t) => (t < 5 ? t * 1000 : 4000), undefined, true, false);
+    expect(acts).toEqual([[8, "keyframe"]]);
+    expect(s.restarts).toBe(0);
   });
   it("never flowed (far end sends no video) → no action, ever", () => {
     expect(run(120, () => 0).acts).toEqual([]);

@@ -223,7 +223,7 @@ the CI runners have two vCPUs. The in-app stats (`window.dialdeck.stats()`) incl
 counters that the video module prints when a stream stalls. Note that Asterisk forwards a receiver's PLI to the sender as
 an RTCP FIR, so on the sending side look at `firReceived`, not `pliReceived`.
 
-`tools/e2e_video_repeat.sh [N]` runs `E2E_ONLY=e2e_video` N times (default 10) against a running stack and tallies pass/fail with the "video diag" lines of failures (for the intermittent video stall, #83).
+`tools/e2e_video_repeat.sh [N]` runs `E2E_ONLY=e2e_video` N times (default 10) against a running stack and tallies pass/fail with the "video diag" lines of failures (for the intermittent video stall, #83). The engine's stall recovery always sends keyframe requests, but its ICE-restart step is off by default; to A/B it, set `localStorage["dialdeck.videoRestart"] = "1"` in the browsers (e.g. via a Playwright init script) and compare repeat-script tallies.
 `E2E_ONLY=e2e_video,e2e_lateoffer tools/e2e.sh` runs the setup plus just those sections (handy for a quick local
 check); `E2E_CAMERA_FPS` sets the fake camera's frame rate (default 30).
 
