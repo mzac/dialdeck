@@ -305,6 +305,15 @@ def main() -> int:
             expect(alice.get_by_label("Getting started")).not_to_be_visible(timeout=15000)
         except AssertionError as e:
             check("first-run checklist visible on the phone page", False, str(e).splitlines()[0])
+        try:
+            alice.get_by_role("button", name="Audio devices", exact=True).click()
+            sheet = alice.get_by_role("dialog", name="Audio devices")
+            expect(sheet.get_by_role("radiogroup", name="Microphone")).to_be_visible(timeout=10000)
+            check("Phone screen: Audio devices sheet opens before dialling", True)
+            alice.keyboard.press("Escape")
+            expect(sheet).not_to_be_visible(timeout=10000)
+        except AssertionError as e:
+            check("Phone screen: Audio devices sheet opens before dialling", False, str(e).splitlines()[0])
         alice.get_by_label("Number").fill("600")
         shot(alice, "06-dialer")
         alice.get_by_role("button", name="Call", exact=True).click()
@@ -329,6 +338,33 @@ def main() -> int:
             f"browser leg={native(wf)}  PBX leg={native(uf)}",
         )
         (OUT / "codecs.txt").write_text(f"{chans}\n--- browser leg\n{wf}\n--- PBX leg\n{uf}\n")
+
+        # #75: switch the microphone mid-call from the in-call Audio sheet; the call keeps sending (replaceTrack, no re-INVITE)
+        try:
+            alice.get_by_role("button", name="Audio", exact=True).click()
+            sheet = alice.get_by_role("dialog", name="Audio devices")
+            expect(sheet).to_be_visible(timeout=10000)
+            mics = sheet.get_by_role("radiogroup", name="Microphone").get_by_role("radio")
+            n = wait_until(lambda: (lambda c: c if c >= 2 else None)(mics.count()), 10) or mics.count()  # devices load async
+            mics.nth(n - 1).click()
+            expect(mics.nth(n - 1)).to_have_attribute("aria-checked", "true")
+            chosen = alice.evaluate("localStorage.getItem('dialdeck.dev.mic') || ''")
+            live = lambda: alice.evaluate(
+                "window.dialdeck.getPeerConnection()?.getSenders().find(s => s.track?.kind === 'audio')?.track?.getSettings().deviceId || ''"
+            )
+            used = wait_until(lambda: (lambda d: d if d == chosen else None)(live()), 15) or live()
+            a, b = grows(alice, key="bytesSent", delta=2000)
+            check(
+                "in-call Audio sheet: switch microphone mid-call, audio keeps flowing",
+                n >= 2 and bool(chosen) and used == chosen and b > a + 2000,
+                f"{n} choices, chosen={chosen[:8]} live={used[:8]} sent {a}->{b}",
+            )
+            mics.first.click()  # back to the system default for the rest of the run
+            expect(mics.first).to_have_attribute("aria-checked", "true")
+            sheet.get_by_role("button", name="Close").click()
+            expect(sheet).not_to_be_visible(timeout=10000)
+        except AssertionError as e:
+            check("in-call Audio sheet: switch microphone mid-call, audio keeps flowing", False, " | ".join(l.strip() for l in str(e).splitlines() if l.strip())[:600])
 
         # mute + hold on the live call
         alice.get_by_role("button", name="Mute").click()

@@ -234,7 +234,7 @@ pseudo-RTL locale and back.
 ### Modules
 
 **Core flow (in `e2e.py` itself):** first-run login and forced password change; browser leg and PBX leg register;
-echo call with two-way audio; Opus on the browser leg and G.711 on the PBX leg; DialDeck's own echo test (`*7979`);
+the Audio devices sheet opens from the Phone screen before dialling; echo call with two-way audio; switching the microphone mid-call from the in-call Audio sheet (the live sender moves to the chosen fake device and keeps sending); Opus on the browser leg and G.711 on the PBX leg; DialDeck's own echo test (`*7979`);
 dial rules (`+1600` reaches the PBX as `600`); DTMF to the PBX; admin settings; ringtones (choose, upload, delete);
 alice calls bob with caller ID and ringtone; hold and resume; same account on a second device (both ring, either
 can answer); callee offline (keeps ringing until the phone comes online); inbound call from the PBX; server-side
