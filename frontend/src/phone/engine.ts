@@ -1725,10 +1725,37 @@ class PhoneEngine {
 
   /** Re-apply the echo/noise/gain constraints (mediaPrefs.audio) to the live microphone tracks. */
   async applyAudioConstraints() {
+    const want = mediaPrefs.audio;
+    if (!want) return;
+    let stuck = false;
     for (const e of this.entries.values()) {
       const t = this.pcOf(e)?.getSenders().find((x) => x.track?.kind === "audio")?.track;
-      if (t && mediaPrefs.audio) await t.applyConstraints(mediaPrefs.audio).catch(() => {});
+      if (!t) continue;
+      await t.applyConstraints(want).catch(() => {});
+      // Chrome often ignores echo/noise/gain changes on a live track: if the settings did not follow, re-acquire the mic.
+      const got = t.getSettings();
+      if (got.echoCancellation !== want.echoCancellation || got.noiseSuppression !== want.noiseSuppression || got.autoGainControl !== want.autoGainControl) stuck = true;
     }
+    if (stuck) await this.switchMic(getDevice("mic"));
+  }
+
+  /** Cap (or, with undefined, uncap) what we send on every call's audio sender, live. */
+  applySendBitrate(bps: number | undefined) {
+    for (const e of this.entries.values()) {
+      const sender = this.pcOf(e)?.getSenders().find((x) => x.track?.kind === "audio");
+      if (!sender) continue;
+      const params = sender.getParameters();
+      const enc = params.encodings?.[0];
+      if (!enc || enc.maxBitrate === bps) continue;
+      if (bps === undefined) delete enc.maxBitrate;
+      else enc.maxBitrate = bps;
+      void sender.setParameters(params).catch(() => {});
+    }
+  }
+
+  /** Attach every call's audio again (the remote processor may now build, or drop, its graph). */
+  refreshRemoteAudio() {
+    for (const e of this.entries.values()) this.attachAudio(e);
   }
 
   /** The SDP this browser last sent for a call (the focused one by default); "" if none. */
@@ -2150,6 +2177,8 @@ bindAudio(
     setMediaPrefs: (p) => phone.setMediaPrefs(p),
     setRemoteAudioProcessor: (fn) => phone.setRemoteAudioProcessor(fn),
     applyAudioConstraints: () => phone.applyAudioConstraints(),
+    applySendBitrate: (bps) => phone.applySendBitrate(bps),
+    refreshRemoteAudio: () => phone.refreshRemoteAudio(),
     onAnswered: (fn) => void events.on("answered", () => fn()),
     onHeld: (fn) => void events.on("held", (_c, h) => fn(h)),
     onEnded: (fn) => void events.on("ended", (_c, s) => fn(!s.failed || s.durationS > 0)),

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { modifyOpusFmtp } from "../phone/dtmf";
 import { bluetoothInUse, isBluetoothLabel } from "./audioDevices";
-import { audioConstraints, DEFAULT_AUDIO, lowBandwidthSuggested, mediaPrefsFor, opusParams, remoteSettings, sanitizeAudio } from "./audioPrefs";
+import { audioConstraints, DEFAULT_AUDIO, lowBandwidthSuggested, mediaPrefsFor, opusParams, processingFor, remoteSettings, sanitizeAudio } from "./audioPrefs";
 
 describe("audio constraints", () => {
   it("maps the three toggles", () => {
@@ -22,7 +22,7 @@ describe("opus params and SDP", () => {
     expect(out).toContain("usedtx=1");
   });
   it("Music mode wins over Low bandwidth", () => {
-    expect(mediaPrefsFor({ ...DEFAULT_AUDIO, lowBandwidth: true }, true).opus).toEqual({ maxAvgBitrate: 128000, fec: false, dtx: false });
+    expect(mediaPrefsFor({ ...DEFAULT_AUDIO, lowBandwidth: true }, true).opus).toEqual({ maxAvgBitrate: 128000, fec: false, dtx: false, stereo: true });
   });
 });
 
@@ -44,6 +44,15 @@ describe("sanitizeAudio", () => {
   });
 });
 
+describe("per-microphone processing", () => {
+  const p = sanitizeAudio({ ns: true, dev: { m1: { ec: false, ns: false, agc: true } } });
+  it("uses the mic's entry, else the global default", () => {
+    expect(processingFor(p, "m1")).toEqual({ ec: false, ns: false, agc: true });
+    expect(processingFor(p, "")).toEqual({ ec: true, ns: true, agc: true });
+    expect(mediaPrefsFor(p, false, "m1").audio).toEqual({ echoCancellation: false, noiseSuppression: false, autoGainControl: true });
+  });
+});
+
 describe("Bluetooth hint", () => {
   it("matches headset labels", () => {
     expect(isBluetoothLabel("AirPods Pro")).toBe(true);
@@ -57,5 +66,7 @@ describe("Bluetooth hint", () => {
     ];
     expect(bluetoothInUse(list, "", "")).toBe(true);
     expect(bluetoothInUse(list, "m1", "")).toBe(false);
+    // Firefox/Safari: no "default" alias, so the first device stands in
+    expect(bluetoothInUse([{ deviceId: "x", kind: "audioinput" as const, label: "AirPods" }], "", "")).toBe(true);
   });
 });

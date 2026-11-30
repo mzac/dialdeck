@@ -2,6 +2,7 @@
 import { apiUrl } from "../lib/base";
 import { effectiveMode, ESCALATE_MS, escalationGain, getRingStyle, parsePattern, type RingCall, ringOverrideFor } from "../lib/ringStyle";
 import { formatLocale } from "../lib/i18n";
+import { primeGraphContext } from "../lib/audioGraph";
 import { canPickOutput, getDevice, onDeviceChange, sinkTo } from "../lib/audioDevices";
 
 let ctx: AudioContext | null = null;
@@ -9,6 +10,7 @@ const audio = () => (ctx ??= new AudioContext());
 
 /** Call from a user gesture once so iOS lets us play sound later. */
 export function unlockAudio() {
+  void primeGraphContext(); // the remote-audio graph's context must also start inside a gesture
   const c = audio();
   if (c.state === "suspended") void c.resume();
 }
@@ -22,38 +24,40 @@ const DTMF: Record<string, [number, number]> = {
 
 // When a ringer output device is chosen, ring/ringback go through a MediaStream into an <audio>
 // element that setSinkId() can point at that device. Falls back to the default destination.
-let ringerDest: MediaStreamAudioDestinationNode | null = null;
-let ringerEl: HTMLAudioElement | null = null;
-let ringerFor = "";
+type Route = { dest: MediaStreamAudioDestinationNode | null; el: HTMLAudioElement | null; id: string };
+const routes: Record<"ringer" | "speaker", Route> = { ringer: { dest: null, el: null, id: "" }, speaker: { dest: null, el: null, id: "" } };
 
-function ringerNode(c: AudioContext): AudioNode {
-  const id = getDevice("ringer");
+function routedNode(c: AudioContext, kind: "ringer" | "speaker" = "ringer"): AudioNode {
+  const id = getDevice(kind);
   if (!id || !canPickOutput() || !c.createMediaStreamDestination) return c.destination;
-  if (!ringerDest || ringerFor !== id) {
-    ringerDest ??= c.createMediaStreamDestination();
-    if (!ringerEl) {
-      ringerEl = document.createElement("audio");
-      ringerEl.setAttribute("playsinline", "");
-      ringerEl.srcObject = ringerDest.stream;
-      document.body.appendChild(ringerEl);
+  const r = routes[kind];
+  if (!r.dest || r.id !== id) {
+    r.dest ??= c.createMediaStreamDestination();
+    if (!r.el) {
+      r.el = document.createElement("audio");
+      r.el.setAttribute("playsinline", "");
+      r.el.srcObject = r.dest.stream;
+      document.body.appendChild(r.el);
     }
-    ringerFor = id;
-    void sinkTo(ringerEl, id).then(() => ringerEl?.play().catch(() => {}));
-  } else if (ringerEl?.paused) {
-    void ringerEl.play().catch(() => {});
+    r.id = id;
+    const el = r.el;
+    void sinkTo(el, id).then(() => el.play().catch(() => {}));
+  } else if (r.el?.paused) {
+    void r.el.play().catch(() => {});
   }
-  return ringerDest;
+  return r.dest;
 }
+const ringerNode = (c: AudioContext) => routedNode(c, "ringer");
 
 onDeviceChange(() => {
-  ringerFor = ""; // re-route on next sound
+  routes.ringer.id = routes.speaker.id = ""; // re-route on next sound
 });
 
-function play(freqs: number[], seconds: number, gain = 0.08, at = 0, ring = false) {
+function play(freqs: number[], seconds: number, gain = 0.08, at = 0, ring: boolean | "speaker" = false) {
   const c = audio();
   const g = c.createGain();
   g.gain.value = gain;
-  g.connect(ring ? ringerNode(c) : c.destination);
+  g.connect(ring === "speaker" ? routedNode(c, "speaker") : ring ? ringerNode(c) : c.destination);
   const t = c.currentTime + at;
   for (const f of freqs) {
     const o = c.createOscillator();
@@ -408,18 +412,18 @@ export function holdBeep() {
 /** #121: short call-state tones in the earpiece (not the ringer): connect rises, disconnect falls, hold on/off. */
 export function connectTone() {
   safe(() => {
-    play([660], 0.08, 0.04, 0);
-    play([880], 0.1, 0.04, 0.1);
+    play([660], 0.08, 0.04, 0, "speaker");
+    play([880], 0.1, 0.04, 0.1, "speaker");
   });
 }
 export function disconnectTone() {
   safe(() => {
-    play([880], 0.08, 0.04, 0);
-    play([480], 0.14, 0.04, 0.1);
+    play([880], 0.08, 0.04, 0, "speaker");
+    play([480], 0.14, 0.04, 0.1, "speaker");
   });
 }
 export function holdTone(on: boolean) {
-  safe(() => (on ? play([520], 0.1, 0.04) : play([700], 0.1, 0.04)));
+  safe(() => (on ? play([520], 0.1, 0.04, 0, "speaker") : play([700], 0.1, 0.04, 0, "speaker")));
 }
 function safe(fn: () => void) {
   try {

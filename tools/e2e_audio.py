@@ -118,11 +118,26 @@ def checks_k2(browser, alice, bob, mod) -> None:
         dlg = alice.get_by_role("dialog", name="Audio devices")
         expect(dlg).to_be_visible(timeout=10000)
         vol = dlg.get_by_label("Call volume")
-        vol.fill("200")
+        # React's onChange for a range needs the native value setter plus an input event (fill may not fire it)
+        vol.evaluate(
+            "el => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '200');"
+            " el.dispatchEvent(new Event('input', {bubbles: true})); }"
+        )
         before = alice.evaluate(BYTES_IN)
         time.sleep(2)
         after = alice.evaluate(BYTES_IN)
         check("Call volume 200 %: bytesReceived keeps growing", after > before, f"{before} -> {after}")
+        lvl = alice.evaluate("window.dialdeck.remoteAudioLevel()")
+        check(
+            "Call volume 200 %: the graph is running and its output carries audio",
+            lvl["state"] == "running" and lvl["graphs"] == 1 and lvl["level"] > 0,
+            str(lvl),
+        )
+        cap = alice.evaluate(
+            "(() => { const s = window.dialdeck.getPeerConnection().getSenders().find(x => x.track && x.track.kind === 'audio');"
+            " return s ? s.getParameters().encodings[0].maxBitrate : null; })()"
+        )
+        check("Low bandwidth: our audio sender is capped at 16 kbit/s", cap == 16000, f"maxBitrate={cap}")
 
         # processing survives a microphone switch: the new track keeps echo cancellation on
         mics = dlg.get_by_role("radiogroup", name="Microphone").get_by_role("radio")

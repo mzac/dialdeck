@@ -63,7 +63,12 @@ export const isBluetoothLabel = (label: string) => /bluetooth|airpods|hands-?fre
 
 /** True when the chosen microphone or speaker looks like a Bluetooth headset. */
 export function bluetoothInUse(list: Pick<MediaDeviceInfo, "deviceId" | "kind" | "label">[], mic = getDevice("mic"), speaker = getDevice("speaker")): boolean {
-  const pick = (kind: MediaDeviceKind, id: string) => list.filter((d) => d.kind === kind && d.deviceId === (id || "default"));
+  // No choice = the system default: the "default" alias, or (Firefox/Safari expose none) the first device of that kind.
+  const pick = (kind: MediaDeviceKind, id: string) => {
+    const of = list.filter((d) => d.kind === kind);
+    if (id) return of.filter((d) => d.deviceId === id);
+    return of.filter((d) => d.deviceId === "default").concat(of.some((d) => d.deviceId === "default") ? [] : of.slice(0, 1));
+  };
   return [...pick("audioinput", mic), ...pick("audiooutput", speaker)].some((d) => isBluetoothLabel(d.label));
 }
 
