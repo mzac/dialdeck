@@ -64,6 +64,8 @@ export type Profile = {
   owner_id: number;
   label: string;
   is_default: boolean;
+  /** true: a line an admin shared with you (reduced view; it can't be your server default). */
+  shared?: boolean;
   is_enabled: boolean;
   server_host: string;
   server_port: number;

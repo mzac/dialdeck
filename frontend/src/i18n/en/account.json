@@ -16,7 +16,7 @@
   "account.avatar.tooBig": "That picture is larger than 256 KB",
   "account.avatar.alt": "Your picture",
   "account.line": "Default line",
-  "account.line.help": "The line this phone uses for new calls.",
+  "account.line.help": "The line this phone uses for new calls. Your own lines also become your default line on the server.",
   "account.line.none": "No lines yet",
   "account.language": "Language",
   "account.language.auto": "Automatic (follow the browser)",

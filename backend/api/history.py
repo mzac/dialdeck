@@ -17,7 +17,7 @@ from sqlalchemy import Integer, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import database
+from .. import answered, database
 from ..database import get_db
 from ..deps import current_user
 from ..models import CallRecord, HistoryPrefs, SipProfile, User, now
@@ -143,6 +143,8 @@ async def _record(kind: str, pid: int, uid: str, direction: str, ev: dict[str, s
         for owner in await audience(db, profile):
             await _record_for(db, owner, kind, pid, uid, direction, ev)
         await db.commit()
+    if kind == "DialDeckCallEnd":
+        answered.forget(uid)
 
 
 async def _record_for(
@@ -164,6 +166,12 @@ async def _record_for(
         rec.ended_at = ended
         rec.hangup_cause = cause
         rec.disposition = disposition_for(direction, ev.get("Status", ""), secs, cause)
+        if rec.disposition == "answered" and direction == "in":
+            # Shared line: the call rang everyone's browser but one person's device answered. Everyone else's row says
+            # so. Unknown (nothing seen by the proxy) keeps the plain "answered".
+            who = answered.who(uid)
+            if who is not None and who != owner:
+                rec.disposition = "answered_elsewhere"
         if rec.disposition == "answered":
             rec.answered_at = ended - timedelta(seconds=secs)
         if number and not rec.remote_number:

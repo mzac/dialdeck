@@ -6,13 +6,14 @@ import re
 import secrets
 import time
 from collections import OrderedDict
+from collections.abc import Callable
 from urllib.parse import unquote
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
-from .. import config, database
+from .. import answered, config, database
 from .. import sso
 from ..profiles import accessible_ids
 from ..auth import COOKIE_NAME, SocketHandle, register_socket, token_sid, token_via, unregister_socket
@@ -194,7 +195,9 @@ class ReplacesGuard:
     up Call-IDs or tags, and Replaces must match a recorded pair exactly (either orientation).
     """
 
-    def __init__(self) -> None:
+    def __init__(self, on_answer: Callable[[str], None] | None = None) -> None:
+        self.on_answer = on_answer  # called with the X-DialDeck-Uid of an incoming call this socket answered (2xx)
+        self._uid: OrderedDict[str, str] = OrderedDict()  # Call-ID of an Asterisk INVITE -> its X-DialDeck-Uid
         self.dialogs: OrderedDict[str, set[frozenset[str]]] = OrderedDict()
         self._out: OrderedDict[str, str] = OrderedDict()  # Call-ID -> from tag of a browser INVITE, unconfirmed
         self._in: OrderedDict[str, str] = OrderedDict()  # Call-ID -> from tag of an Asterisk INVITE, unanswered
@@ -225,6 +228,10 @@ class ReplacesGuard:
         elif start.upper().startswith("INVITE ") and not _tag(h, "to") and _tag(h, "from"):
             self._in[cid] = _tag(h, "from")
             self._cap(self._in)
+            uid = (h.get("x-dialdeck-uid") or [""])[0].strip()
+            if uid:
+                self._uid[cid] = uid
+                self._cap(self._uid)
 
     def from_browser(self, raw: str) -> tuple[bool, dict[str, list[str]] | None, str]:
         """Check a browser frame. Returns (allowed, headers, start line); headers is None for non-SIP frames."""
@@ -246,6 +253,8 @@ class ReplacesGuard:
             if cid in self._in and 100 < _status(start) < 300 and _method(start, headers) == "INVITE":
                 if _tag(headers, "from") == self._in[cid]:
                     self._confirm(cid, self._in[cid], _tag(headers, "to"))
+                    if 200 <= _status(start) < 300 and self.on_answer and cid in self._uid:
+                        self.on_answer(self._uid.pop(cid))
             return True, headers, start
         refs: list[str] = list(headers.get("replaces", []))
         for v in headers.get("refer-to", []):
@@ -415,7 +424,7 @@ async def ws_sip(ws: WebSocket):
 
     await ws.accept(subprotocol="sip")
 
-    guard = ReplacesGuard()
+    guard = ReplacesGuard(on_answer=lambda uid: answered.note(uid, user.id))
     reg_guard = RegisterGuard()
 
     async def browser_to_asterisk():
