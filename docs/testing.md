@@ -223,6 +223,7 @@ the CI runners have two vCPUs. The in-app stats (`window.dialdeck.stats()`) incl
 counters that the video module prints when a stream stalls. Note that Asterisk forwards a receiver's PLI to the sender as
 an RTCP FIR, so on the sending side look at `firReceived`, not `pliReceived`.
 
+`tools/e2e_video_repeat.sh [N]` runs `E2E_ONLY=e2e_video` N times (default 10) against a running stack and tallies pass/fail with the "video diag" lines of failures (for the intermittent video stall, #83). The engine's stall recovery always sends keyframe requests, but its ICE-restart step is off by default; to A/B it, set `localStorage["dialdeck.videoRestart"] = "1"` in the browsers (e.g. via a Playwright init script) and compare repeat-script tallies.
 `E2E_ONLY=e2e_video,e2e_lateoffer tools/e2e.sh` runs the setup plus just those sections (handy for a quick local
 check); `E2E_CAMERA_FPS` sets the fake camera's frame rate (default 30).
 
@@ -250,7 +251,7 @@ call history; tabs in the URL (reload and back); remaining screens.
 | | `e2e_ring` | The "Why didn't it ring?" checklist (registration, Do Not Disturb and its fix action) and the network test ("Paths found:"). |
 | | `e2e_network` | Going offline mid-call: "Reconnecting" overlay, ICE restart on the same call with no extra Asterisk channels (or an accepted "Call back" fallback); tab freeze and resume re-registers. |
 | Transfer and conference | `e2e_calls2` | Attended transfer (alice and carol connected with audio, bob freed), cancelling a consult call, local 3-way merge (including switching the microphone while merged, which keeps the conference), and the `/ws-sip` Replaces guard. |
-| Video | `e2e_video` | Per-account video toggle, Asterisk allows video on all legs, video call with pictures both ways, a forced receiver stall (frames dropped for 3 s) recovers through a PLI → FIR → keyframe round trip across both Asterisks and the PBX, no Asterisk `rtp_timeout` on video browser legs, codec recorded, camera off/on, answer audio-only then upgrade mid-call, video call to an audio-only target stays audio. |
+| Video | `e2e_video` | Per-account video toggle, Asterisk allows video on all legs, video call with pictures both ways, a forced receiver stall (frames dropped for 3 s) recovers through a PLI → FIR → keyframe round trip across both Asterisks and the PBX, no Asterisk `rtp_timeout` on video browser legs, codec recorded, camera off/on, `window.dialdeck.videoRecoveries()` exists (engine self-recovery from a dead video stream, #83; policy unit-tested in `frontend/src/phone/videoWatch.test.ts`), answer audio-only then upgrade mid-call, video call to an audio-only target stays audio. |
 | Late offer | `e2e_lateoffer` | `tools/sip_lateoffer.py` (run in the PBX container's network namespace) calls bob with an INVITE without SDP and answers in the ACK: audio-only answer, answer with video, answer with video under an iPhone Safari user agent (camera turned on after the answer), and a camera that fails on answer (answered audio only); the call must stay up in every case. |
 | Contacts and directories | `e2e_contacts` | Contacts CRUD, search by name and number, call button, incoming call shows the contact name. |
 | | `e2e_contacts2` | vCard import (folded and quoted-printable cards), duplicate detection, export, per-contact ringtone. |

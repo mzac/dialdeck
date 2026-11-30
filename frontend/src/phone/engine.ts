@@ -45,6 +45,8 @@ import { uget, uset, userKey } from "../lib/storage";
 import { callerMatches } from "../lib/phoneFormat";
 import { useApp } from "../store";
 import { PAUSE_MS, type PostDialToken, splitDialInput, stripPostDial, tokenizePostDial, modifyOpusFmtp } from "./dtmf";
+import { newWatch, stepWatch, type WatchSample, type WatchState } from "./videoWatch";
+
 import {
   allowedHeaders,
   dialInterceptors,
@@ -301,6 +303,20 @@ type Leg = {
   forcing?: boolean; // we are tearing the socket down on purpose: not a failure
 };
 
+// SIP INFO body that asks the far end for a keyframe; chan_pjsip turns application/media_control+xml into a video update.
+const FIR_XML =
+  '<?xml version="1.0" encoding="utf-8" ?><media_control><vc_primitive><to_encoder><picture_fast_update/></to_encoder></vc_primitive></media_control>';
+/** The ICE-restart step of the video stall recovery is OFF by default: a far end that cleanly stops its camera looks
+ * exactly like a dead stream, and an ICE restart risks an audio gap on an ordinary call. Keyframe requests always run.
+ * Experiments: localStorage["dialdeck.videoRestart"]="1" (this device only, not synced) or flip the constant. */
+const VIDEO_RESTART_DEFAULT = false;
+const videoRestartEnabled = () => {
+  try {
+    return VIDEO_RESTART_DEFAULT || localStorage.getItem("dialdeck.videoRestart") === "1";
+  } catch {
+    return VIDEO_RESTART_DEFAULT;
+  }
+};
 const REFRESH_MIN_MS = 5000; // at most one web-credential fetch per line per 5 s
 
 class PhoneEngine {
@@ -319,6 +335,7 @@ class PhoneEngine {
   private everFlowed = false;
   private lastFrames = 0;
   private lastFrameAt = 0;
+  private videoWatches = new Map<string, WatchState>(); // per call: stall detector + recovery attempt counts (#83)
   private remoteStreamCache: MediaStream | null = null;
   /** Set by a notification's Answer action: answer the next call on this account that arrives before `until`. */
   autoAnswer: { profileId: number; until: number; caller?: string } | null = null;
@@ -1962,17 +1979,30 @@ class PhoneEngine {
     this.refreshVideo();
     const call = usePhone.getState().call;
     const vt = this.videoTransceiver();
-    if (!call || call.state !== "active" || !call.remoteVideo || !vt) return;
+    if (!call || call.state !== "active") return;
+    if (!call.remoteVideo || !vt) {
+      // no remote video expected: keep the stall watch disarmed so a later resume starts from a clean baseline
+      const w = this.videoWatches.get(call.id);
+      if (w) stepWatch(w, { now: Date.now(), videoBytes: w.videoBytes, audioBytes: w.audioBytes, expected: false });
+      return;
+    }
     let frames = 0;
+    let videoBytes = 0;
+    let audioBytes = 0;
     try {
-      const rep = await this.pc()!.getStats(vt.receiver.track);
+      const rep = await this.pc()!.getStats();
       rep.forEach((r) => {
-        if (r.type === "inbound-rtp" && r.kind === "video") frames += r.framesDecoded ?? 0;
+        if (r.type !== "inbound-rtp") return;
+        if (r.kind === "video") {
+          frames += r.framesDecoded ?? 0;
+          videoBytes += r.bytesReceived ?? 0;
+        } else if (r.kind === "audio") audioBytes += r.bytesReceived ?? 0;
       });
     } catch {
       return;
     }
     const now = Date.now();
+    this.watchVideo(call.id, vt, { now, videoBytes, audioBytes, expected: !call.held });
     if (frames > this.lastFrames) {
       this.lastFrames = frames;
       this.lastFrameAt = now;
@@ -1990,6 +2020,51 @@ class PhoneEngine {
       patchCall({ vstate: v });
       if (v === "none" && cur.camera) this.notify("No video from the other side. Staying on audio.");
     }
+  }
+
+  /** Stall self-recovery (#83): inbound video bytes stopped while audio flows. See videoWatch.ts for the policy.
+   * Step 1 asks the far end for a keyframe; step 2 renegotiates with an ICE restart. Audio is never touched. */
+  private watchVideo(id: string, vt: RTCRtpTransceiver, sample: WatchSample) {
+    const e = this.entries.get(id);
+    if (!e || e.session.state !== SessionState.Established) return;
+    let w = this.videoWatches.get(id);
+    if (!w) {
+      w = newWatch(sample.now);
+      this.videoWatches.set(id, w);
+      for (const k of [...this.videoWatches.keys()].slice(0, -10)) this.videoWatches.delete(k); // keep the last 10 calls
+    }
+    const act = stepWatch(w, { ...sample, restart: videoRestartEnabled() });
+    if (!act) return;
+    const secs = Math.round((sample.now - w.videoGrewAt) / 1000);
+    if (act === "keyframe") {
+      logEvent(`video stalled ${secs} s while audio flows: requesting a keyframe (attempt ${w.keyframes})`);
+      // chan_pjsip turns a SIP INFO picture_fast_update into a video update toward the other leg (RTCP FIR/PLI), the
+      // same relay the browser's own PLI takes; generateKeyFrame() refreshes OUR outgoing stream for the far end.
+      void e.session
+        .info({ requestOptions: { body: { contentDisposition: "render", contentType: "application/media_control+xml", content: FIR_XML } } })
+        .catch(() => {});
+      const snd = vt.sender as RTCRtpSender & { generateKeyFrame?: () => Promise<void> };
+      if (snd.track && typeof snd.generateKeyFrame === "function") void snd.generateKeyFrame().catch(() => {});
+      return;
+    }
+    if (this.recovering || e.holdOp || getCall(id)?.held) {
+      w.restarts--; // a hold/ICE operation is already renegotiating this call: not an attempt of ours
+      w.restartAt = -Infinity;
+      return;
+    }
+    logEvent(`video still stalled: renegotiating (ICE restart, attempt ${w.restarts})`);
+    const op = Promise.resolve(true).then(async () => {
+      const r = await this.sendHold(e, false, { iceRestart: true, timeout: 6000 });
+      logEvent(`video recovery ICE restart: ${r}`);
+      return r === "ok";
+    });
+    e.holdOp = op; // later hold/resume requests queue behind it
+    void op.finally(() => e.holdOp === op && (e.holdOp = undefined));
+  }
+
+  /** Debug/E2E: recovery attempts per call id (keyframe requests and renegotiations). */
+  videoRecoveries(): Record<string, { keyframes: number; restarts: number }> {
+    return Object.fromEntries([...this.videoWatches].map(([id, w]) => [id, { keyframes: w.keyframes, restarts: w.restarts }]));
   }
 
   /** Cap the video bitrate (kbps budget for a phone on cellular; Asterisk relays this as-is). */
