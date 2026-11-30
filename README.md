@@ -64,7 +64,7 @@
 
 </details>
 
-> **Status: stable (v1.0).** Calls work end to end and every change is tested in CI with real calls (see [What's tested](#whats-tested) and [Testing & CI](docs/testing.md)). Four independent security reviews were done before 1.0; see [SECURITY.md](SECURITY.md). Planned next: the [1.1 milestone](https://github.com/mzac/dialdeck/milestone/2).
+> **Status: stable (v1.0).** Calls work end to end and every change is tested in CI with real calls (see [What's tested](#whats-tested) and [Testing & CI](docs/testing.md)). Four independent security reviews were done before 1.0; see [SECURITY.md](SECURITY.md). Planned next: [1.1.0](https://github.com/mzac/dialdeck/milestone/2) (features), then [1.2.0](https://github.com/mzac/dialdeck/milestone/4) (contact-center); see all [milestones](https://github.com/mzac/dialdeck/milestones).
 
 ## Why
 
@@ -228,7 +228,7 @@ Only tested against an Asterisk "PBX" so far. Real providers and FreePBX/3CX are
 
 ## Docs
 
-[Architecture](docs/architecture.md) · [Deployment, HTTPS & no-audio troubleshooting](docs/deployment.md) · [Privacy](PRIVACY.md) · [Speed dial, ringing & paging](docs/calls.md) · [Security, SSO & backups](docs/security.md) · [Roadmap](https://github.com/mzac/dialdeck/milestone/1) · [Testing & CI](docs/testing.md) · [Development](CLAUDE.md)
+[Architecture](docs/architecture.md) · [Deployment, HTTPS & no-audio troubleshooting](docs/deployment.md) · [Privacy](PRIVACY.md) · [Speed dial, ringing & paging](docs/calls.md) · [Security, SSO & backups](docs/security.md) · [Roadmap](https://github.com/mzac/dialdeck/milestones) · [Testing & CI](docs/testing.md) · [Development](CLAUDE.md)
 
 ## License
 
