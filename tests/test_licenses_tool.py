@@ -1,0 +1,49 @@
+"""tools/licenses.py (batch S1): SPDX expression checks, the allowlist gate and the requirements parser."""
+
+import importlib.util
+from pathlib import Path
+
+_path = Path(__file__).resolve().parents[1] / "tools" / "licenses.py"
+_spec = importlib.util.spec_from_file_location("licenses_tool", _path)
+m = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(m)
+
+
+def test_licence_expressions():
+    ok = m.PERMISSIVE
+    assert m.expr_ok("MIT", ok)
+    assert m.expr_ok("Apache-2.0 OR GPL-3.0-only", ok)  # one side is enough
+    assert not m.expr_ok("MIT AND GPL-3.0-only", ok)  # both are needed
+    assert m.expr_ok("(MIT OR GPL-2.0-only) AND BSD-3-Clause", ok)
+    assert not m.expr_ok("", ok) and not m.expr_ok("Proprietary", ok) and not m.expr_ok("(MIT", ok)
+    assert m.expr_ok("GPL-2.0-only", m.ALLOWED["os"]) and not m.expr_ok("GPL-2.0-only", m.ALLOWED["server"])
+
+
+def test_check_flags_unknown_and_disallowed():
+    comps = [
+        {"type": "server", "name": "a", "version": "1", "license": "MIT", "texts": []},
+        {"type": "server", "name": "b", "version": "1", "license": "", "texts": []},
+        {"type": "web", "name": "c", "version": "1", "license": "AGPL-3.0-only", "texts": []},
+    ]
+    _, _, problems = m.finish(comps)
+    assert len(problems) == 2 and "no detectable" in problems[0] and "allowlist" in problems[1]
+
+
+def test_requirements_parser_skips_windows_only_and_keeps_hashes(tmp_path):
+    f = tmp_path / "r.txt"
+    h = "a" * 64
+    f.write_text(
+        f"x==1.0 \\\n    --hash=sha256:{h}\n    # via y\n"
+        f"colorama==0.4.6 ; sys_platform == 'win32' \\\n    --hash=sha256:{h}\n"
+    )
+    assert m.parse_requirements(f) == [{"name": "x", "version": "1.0", "hashes": [h]}]
+
+
+def test_the_repo_requirements_all_have_licences():
+    """Same gate as CI: every runtime requirement is installed in the test image and has an allowlisted licence."""
+    root = _path.parents[1]
+    comps = m.python_components(root / "requirements.txt") + m.npm_components(
+        root / "frontend" / "package-lock.json", None
+    )
+    _, _, problems = m.finish(comps)
+    assert problems == []

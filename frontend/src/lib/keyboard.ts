@@ -3,11 +3,24 @@ import { useEffect } from "react";
 import { phone, usePhone, cleanNumber } from "../phone/engine";
 import { keyBeep } from "../phone/tones";
 import { useApp } from "../store";
+import type { MessageKey } from "./i18n";
 import { canCallNow, pressCall, useDialer } from "./dialer";
 import { initAudioUx } from "./hotplug";
 import { canPtt, pttStart, pttStop, usePtt } from "./pushToTalk";
 
 const DIAL_KEYS = /^[0-9*#+]$/;
+
+/** The shortcuts handled below, for Help (Settings > Help). Keep in step with `onKey` / `onPaste`. */
+export const SHORTCUTS: { keys: string[]; label: MessageKey }[] = [
+  { keys: ["0-9", "*", "#", "+"], label: "help.key.digits" },
+  { keys: ["Backspace"], label: "help.key.backspace" },
+  { keys: ["Enter"], label: "help.key.enter" },
+  { keys: ["Esc"], label: "help.key.esc" },
+  { keys: ["M"], label: "help.key.mute" },
+  { keys: ["Space"], label: "help.key.space" },
+  { keys: ["0-9", "*", "#"], label: "help.key.digitsCall" },
+  { keys: ["Ctrl/Cmd", "V"], label: "help.key.paste" },
+];
 
 const typingElsewhere = (t: EventTarget | null) => {
   const el = t as HTMLElement | null;

@@ -7,6 +7,10 @@ COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build            # → /app/static
+# Production dependencies and their licence texts, for Settings > About (tools/licenses.py is stdlib-only Python).
+COPY tools/licenses.py /tmp/licenses.py
+RUN apk add --no-cache python3 \
+    && python3 /tmp/licenses.py npm --lock package-lock.json --node-modules node_modules --out /app/licenses-npm.json
 
 # ── Stage 2: Python + Asterisk runtime ────────────────────────────────────────
 FROM python:3.15.2-alpine3.24@sha256:0f9552bb28711333da16915ec146f5e6bb44a7fdac9ced15dc17c2e0206346dd AS runtime
@@ -35,13 +39,25 @@ RUN pip install --no-cache-dir --root-user-action=ignore --require-hashes -r req
 
 COPY backend/ ./backend/
 COPY --from=frontend /app/static ./static/
+# The component and licence list the About page reads (python packages, npm packages, apk packages, DialDeck,
+# Asterisk). The build fails on an unknown or non-allowlisted licence.
+ARG VERSION=dev
+COPY --from=frontend /app/licenses-npm.json /tmp/licenses-npm.json
+COPY tools/licenses.py /tmp/licenses.py
+RUN python /tmp/licenses.py build --requirements requirements.txt --npm /tmp/licenses-npm.json \
+        --version "${VERSION}" --out static/licenses.json \
+    && rm -f /tmp/licenses.py /tmp/licenses-npm.json
 COPY docker/ast docker/entrypoint.sh /usr/local/bin/
 
 RUN adduser -D -u 1000 dialdeck \
     && mkdir -p /data \
     && chown dialdeck:dialdeck /data
 
+ARG COMMIT=
+ARG IMAGE_TAG=
 ENV DIALDECK_VERSION=${VERSION} \
+    DIALDECK_COMMIT=${COMMIT} \
+    DIALDECK_IMAGE_TAG=${IMAGE_TAG} \
     DATA_DIR=/data \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \

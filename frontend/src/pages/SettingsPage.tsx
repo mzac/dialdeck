@@ -1,4 +1,4 @@
-import { Activity, Ban, Bell, BookUser, BellOff, ChevronRight, Download, Hash, KeyRound, LogOut, Monitor, Moon, Play, ScrollText, ShieldCheck, Stethoscope, Sun, Settings as SettingsIcon, Users as UsersIcon } from "lucide-react";
+import { Activity, Ban, Bell, BookUser, BellOff, ChevronRight, Download, Hash, Info, KeyRound, LifeBuoy, LogOut, Monitor, Moon, Play, ScrollText, ShieldCheck, Stethoscope, Sun, Settings as SettingsIcon, Users as UsersIcon } from "lucide-react";
 import { type FormEvent, Fragment, lazy, Suspense, useEffect, useState } from "react";
 import { api } from "../api";
 import { haptic, hapticsEnabled, hapticsSupported, setHapticsEnabled } from "../lib/haptics";
@@ -29,6 +29,8 @@ import DirectorySection from "../components/settings/DirectorySection";
 import { getLanguage, useT } from "../lib/i18n";
 
 const Screening = lazy(() => import("./Screening"));
+const About = lazy(() => import("./About"));
+const Help = lazy(() => import("./Help"));
 
 export default function SettingsPage() {
   const t = useT();
@@ -36,18 +38,60 @@ export default function SettingsPage() {
   const [pw, setPw] = useState(false);
   const [pwDone, setPwDone] = useState(false);
   const [screening, setScreening] = useState(false);
+  const [view, setView] = useState<"about" | "help" | null>(null);
+  const [confirmOut, setConfirmOut] = useState(false);
+  const inCall = !!usePhone((s) => s.call && s.call.state !== "ended");
+
+  /** One tap when idle; while a call is active, ask first (signing out hangs up). */
+  function signOut() {
+    if (inCall && !confirmOut) {
+      setConfirmOut(true);
+      window.scrollTo({ top: 0 });
+      return;
+    }
+    if (inCall) phone.hangup();
+    void logout();
+  }
+
+  if (view) {
+    const Sub = view === "about" ? About : Help;
+    return (
+      <Suspense fallback={<p className="p-4 text-sm text-muted">{t("about.components.loading")}</p>}>
+        <Sub onBack={() => setView(null)} />
+      </Suspense>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-2xl space-y-4 p-4">
       <h1 className="text-xl font-semibold">{t("settings.title")}</h1>
 
       <section className="card divide-y divide-border">
-        <div className="px-4 py-3">
-          <div className="text-sm text-muted">Signed in as</div>
-          <div className="font-medium">
-            {user?.username} <span className="text-sm text-muted">· {user?.role}</span>
+        <div className="flex items-center gap-3 px-4 py-3">
+          <div className="min-w-0 flex-1">
+            <div className="text-sm text-muted">{t("settings.signedInAs")}</div>
+            <div className="flex min-w-0 items-baseline gap-1 font-medium">
+              <span className="truncate" title={user?.username}>{user?.username}</span>
+              <span className="shrink-0 text-sm text-muted">· {user?.role}</span>
+            </div>
           </div>
+          <button className="btn-ghost min-h-11 shrink-0 px-3 text-danger" aria-label={t("settings.signOutAria")} onClick={signOut}>
+            <LogOut size={18} /> <span className="max-[360px]:hidden">{t("settings.signOut")}</span>
+          </button>
         </div>
+        {confirmOut && inCall && (
+          <div role="alertdialog" aria-label={t("settings.signOutCall")} className="space-y-2 bg-surface-2 px-4 py-3">
+            <p className="text-sm">{t("settings.signOutCall")}</p>
+            <div className="flex gap-2">
+              <button className="btn-danger min-h-11 flex-1 text-sm" onClick={signOut}>
+                {t("settings.signOutConfirm")}
+              </button>
+              <button className="btn-ghost min-h-11 flex-1 text-sm" onClick={() => setConfirmOut(false)}>
+                {t("settings.signOutCancel")}
+              </button>
+            </div>
+          </div>
+        )}
         {/* Sorted by label at render time, in the UI language: new rows land in place automatically. */}
         {[
           {
@@ -79,6 +123,8 @@ export default function SettingsPage() {
           { key: "features", icon: Hash, label: t("features.title"), onClick: () => setPage("features") },
           { key: "status", icon: Activity, label: "Connection status", onClick: () => setPage("status") },
           { key: "diag", icon: Stethoscope, label: "Diagnostics", onClick: () => setPage("diag") },
+          { key: "about", icon: Info, label: t("about.title"), onClick: () => setView("about") },
+          { key: "help", icon: LifeBuoy, label: t("help.title"), onClick: () => setView("help") },
           { key: "logs", admin: true, icon: ScrollText, label: "Logs", onClick: () => setPage("logs") },
           { key: "adminsettings", admin: true, icon: SettingsIcon, label: "Server settings (admin)", onClick: () => setPage("adminsettings") },
           { key: "users", admin: true, icon: UsersIcon, label: "Users", onClick: () => setPage("users") },
@@ -134,8 +180,8 @@ export default function SettingsPage() {
 
       {hapticsSupported() && <HapticsToggle />}
 
-      <button className="btn-ghost w-full text-danger" onClick={() => void logout()}>
-        <LogOut size={18} /> Sign out
+      <button className="btn-ghost w-full text-danger" onClick={signOut}>
+        <LogOut size={18} /> {t("settings.signOut")}
       </button>
       <p className="text-center text-xs text-muted">
         Tip: add DialDeck to your home screen for a full-screen phone. Keep the app open to receive calls.
