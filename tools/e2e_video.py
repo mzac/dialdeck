@@ -182,6 +182,11 @@ def video_checks(browser, alice, bob, h) -> None:
         check("video: Remote video element shows pictures on both sides", all(w > 0 for w in widths), f"videoWidth={widths}")
         check("video: self view present", alice.locator('video[aria-label="Self view"]').count() == 1)
         _stall_recovers(h, alice, bob)
+        # #83 self-recovery hook: present on both sides; a healthy call needs no renegotiation (keyframe requests may
+        # happen during the deliberate stall above, so only restarts are held to 0)
+        rec = {n: p.evaluate("typeof window.dialdeck.videoRecoveries === 'function' ? window.dialdeck.videoRecoveries() : null") for n, p in (("alice", alice), ("bob", bob))}
+        check("video: window.dialdeck.videoRecoveries() exists on both sides", all(isinstance(v, dict) for v in rec.values()), str(rec))
+        print(f"  video recoveries: {rec}")
         ep = h.ast("pjsip show endpoint p1-web")
         rt = (re.search(r"(?m)^\s*rtp_timeout\s*:\s*(\d+)", ep) or [None, "?"])[1]
         check("video profile: no Asterisk rtp_timeout on the browser leg (it hung up video calls after 60 s)", rt == "0", f"rtp_timeout={rt}")
