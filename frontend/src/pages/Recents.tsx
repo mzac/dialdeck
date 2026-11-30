@@ -1,5 +1,5 @@
 import { LineDot } from "../lib/lineColor";
-import { CheckCheck, ChevronDown, ChevronUp, Copy, Flag, ListChecks, Pin, Search, Tag, MoreVertical, Pencil, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Plus, BarChart3, Info, ShieldOff, Trash2, UserPlus } from "lucide-react";
+import { Clock, Star, CheckCheck, ChevronDown, ChevronUp, Copy, Flag, ListChecks, Pin, Search, Tag, MoreVertical, Pencil, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Plus, BarChart3, Info, ShieldOff, Trash2, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Favorite } from "../api";
 import FavoriteSheet from "../components/FavoriteSheet";
@@ -13,6 +13,9 @@ import { toast, undoable } from "../lib/toast";
 import { phone, usePhone } from "../phone/engine";
 import { stripPostDial } from "../phone/dtmf";
 import { useApp } from "../store";
+import EmptyState from "../components/EmptyState";
+import PullToRefresh from "../components/PullToRefresh";
+import { SkeletonList } from "../components/Skeleton";
 import FollowUps from "../components/FollowUps";
 import TagEditor from "../components/TagEditor";
 import VirtualList, { type VItem } from "../components/VirtualList";
@@ -57,6 +60,7 @@ export default function Recents() {
 }
 
 function Favorites() {
+  const t = useT();
   const { addFavorite, updateFavorite, moveFavorite } = useApp();
   const all = useApp((s) => s.favorites);
   const { hidden, remove } = useUndoableFavoriteRemove();
@@ -69,7 +73,21 @@ function Favorites() {
 
   return (
     <>
-      {favorites.length === 0 && <p className="py-8 text-center text-muted">No favorites yet. Add one below, or tap ☆ on a recent call or a typed number.</p>}
+      {favorites.length === 0 && (
+        <EmptyState
+          icon={<Star size={32} />}
+          title={t("motion.empty.favorites")}
+          hint={t("motion.empty.favoritesHint")}
+          action={{
+            label: t("motion.empty.favoritesAction"),
+            onClick: () => {
+              const el = document.getElementById("fav-add-name");
+              el?.scrollIntoView({ block: "center" });
+              el?.focus();
+            },
+          }}
+        />
+      )}
       {favorites.length > 0 && (
         <ul className="card mb-4 divide-y divide-border overflow-hidden">
           {favorites.map((f, i) => (
@@ -128,7 +146,7 @@ function Favorites() {
         }}
       >
         <div className="text-sm font-medium text-muted">Add favorite</div>
-        <input className="input" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} required />
+        <input id="fav-add-name" className="input" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} required />
         <input className="input" placeholder="Number or extension" type="tel" inputMode="tel" value={number} onChange={(e) => setNumber(e.target.value)} required />
         {error && <p className="text-sm whitespace-pre-line text-danger">{error}</p>}
         <button className="btn-primary w-full">
@@ -567,7 +585,7 @@ function RecentList() {
   };
 
   return (
-    <>
+    <PullToRefresh onRefresh={load}>
       <div className="mb-3 flex items-center justify-between gap-2">
         <h1 className="text-xl font-semibold">Recents</h1>
         <div className="flex items-center gap-3">
@@ -643,14 +661,25 @@ function RecentList() {
         </div>
       )}
       {entries.length === 0 ? (
-        <div className="py-16 text-center text-muted">
-          <p>{calls === null ? "" : visible.length > 0 || tag ? "No calls match this filter." : "No calls yet."}</p>
-          {calls !== null && visible.length === 0 && !tag && (
-            <button className="mt-3 text-sm text-accent underline" onClick={() => openRingCheck()}>
+        calls === null ? (
+          <SkeletonList />
+        ) : visible.length > 0 || tag ? (
+          <div className="py-16 text-center text-muted">
+            <p>No calls match this filter.</p>
+          </div>
+        ) : (
+          <div className="text-center">
+            <EmptyState
+              icon={<Clock size={32} />}
+              title={t("motion.empty.recents")}
+              hint={t("motion.empty.recentsHint")}
+              action={{ label: t("motion.empty.recentsAction"), onClick: () => setPage("phone") }}
+            />
+            <button className="text-sm text-accent underline" onClick={() => openRingCheck()}>
               Expecting a call that never rang? Check why
             </button>
-          )}
-        </div>
+          </div>
+        )
       ) : (
         <VirtualList
           className="card h-[60dvh] min-h-64 overflow-hidden"
@@ -680,6 +709,6 @@ function RecentList() {
           }}
         />
       )}
-    </>
+    </PullToRefresh>
   );
 }

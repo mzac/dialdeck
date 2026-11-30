@@ -1,10 +1,10 @@
 import { Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { LABELS, type ContactInput, type NumberLabel, closeContactSheet, useContacts } from "../lib/contactsStore";
 import { useApp } from "../store";
 import { effectiveChoice } from "../lib/ringtones";
 import RingtonePicker from "./RingtonePicker";
+import Sheet from "./Sheet";
 import { type ContactAnswer } from "../lib/alertInfo";
 import { useT } from "../lib/i18n";
 import { contactAutoAnswer, saveContactAutoAnswer } from "../lib/intercom";
@@ -75,27 +75,15 @@ export default function ContactSheet({ id, initial, onClose }: { id: number | nu
     }
   };
 
-  return createPortal(
-    <div
-      className="fixed inset-0 z-40 flex items-end justify-center bg-black/50 md:items-center"
-      onClick={(e) => e.target === e.currentTarget && onClose()}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") {
-          e.stopPropagation();
-          onClose();
-        }
+  return (
+    <Sheet
+      label={id === null ? "Add contact" : "Edit contact"}
+      onClose={onClose}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (name.trim()) void submit();
       }}
     >
-      <form
-        role="dialog"
-        aria-modal="true"
-        aria-label={id === null ? "Add contact" : "Edit contact"}
-        className="pb-safe max-h-[92dvh] w-full max-w-md space-y-3 overflow-y-auto rounded-t-2xl bg-surface p-4 shadow-xl md:rounded-2xl"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (name.trim()) void submit();
-        }}
-      >
         <div className="font-semibold">{id === null ? "New contact" : "Edit contact"}</div>
         <div>
           <label className="label" htmlFor="ct-name">
@@ -190,8 +178,6 @@ export default function ContactSheet({ id, initial, onClose }: { id: number | nu
             Save
           </button>
         </div>
-      </form>
-    </div>,
-    document.body,
+    </Sheet>
   );
 }
