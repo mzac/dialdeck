@@ -1,6 +1,8 @@
 import { ChevronLeft, Lock, ShieldAlert } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { type EnvOnly, type SettingItem, settingsApi, SettingsError, type SettingsBody, type SettingValue } from "../lib/settingsApi";
+import { type MessageKey, useT } from "../lib/i18n";
+import HelpTip from "../components/HelpTip";
 import { useApp } from "../store";
 import LdapSection from "../components/settings/LdapSection";
 
@@ -8,6 +10,14 @@ const APPLY_NOTE: Record<SettingItem["apply"], string> = {
   live: "",
   rtp_reload: "Applies to new calls after you apply media settings.",
   asterisk_restart: "Needs a phone-server restart (never drops calls unless you choose Restart now).",
+};
+
+const TIPS: Record<string, MessageKey> = {
+  STUN_URL: "onboarding.help.stun",
+  TURN_URL: "onboarding.help.turn",
+  EXTERNAL_IP: "onboarding.help.externalIp",
+  RTP_START: "onboarding.help.rtp",
+  RTP_END: "onboarding.help.rtp",
 };
 
 function Field({
@@ -23,6 +33,7 @@ function Field({
   onChange: (v: SettingValue | undefined) => void;
   frozen: boolean;
 }) {
+  const t = useT();
   const dirty = edit !== undefined;
   const disabled = item.locked || frozen;
   const id = `set-${item.key}`;
@@ -145,6 +156,7 @@ function Field({
         <label htmlFor={id} className="text-sm font-medium">
           {item.label}
         </label>
+        {TIPS[item.key] && <HelpTip field={item.label}>{t(TIPS[item.key])}</HelpTip>}
         {item.env_locked && (
           <span className="inline-flex items-center gap-1 rounded-full bg-surface-2 px-2 py-0.5 text-xs text-muted" title={`Set by environment (${item.env_var})`}>
             <Lock size={12} /> Set by environment ({item.env_var})
