@@ -43,3 +43,15 @@ export function micConstraints(): MediaStreamConstraints {
   const id = getDevice("mic");
   return { audio: id ? { deviceId: { ideal: id } } : true, video: false };
 }
+
+/** Real devices of one kind for a picker: no "default"/"communications" aliases, no duplicates, a readable label. */
+export function deviceList(list: Pick<MediaDeviceInfo, "deviceId" | "kind" | "label">[], kind: MediaDeviceKind): { deviceId: string; label: string }[] {
+  const seen = new Set<string>();
+  const out: { deviceId: string; label: string }[] = [];
+  for (const d of list) {
+    if (d.kind !== kind || !d.deviceId || d.deviceId === "default" || d.deviceId === "communications" || seen.has(d.deviceId)) continue;
+    seen.add(d.deviceId);
+    out.push({ deviceId: d.deviceId, label: d.label || "" });
+  }
+  return out.map((d, i) => ({ ...d, label: d.label || `Device ${i + 1}` }));
+}

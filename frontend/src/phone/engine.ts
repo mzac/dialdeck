@@ -372,7 +372,16 @@ class PhoneEngine {
   }
 
   constructor() {
-    onDeviceChange(() => this.entries.forEach((e) => void sinkTo(e.audio, getDevice("speaker"))));
+    let mic = getDevice("mic");
+    onDeviceChange(() => {
+      this.entries.forEach((e) => void sinkTo(e.audio, getDevice("speaker")));
+      // A new microphone choice (Settings or the Audio sheet) moves live calls too, not just the next call.
+      const now = getDevice("mic");
+      if (now !== mic) {
+        mic = now;
+        if (this.entries.size) void this.switchMic(now);
+      }
+    });
     onCameraChange(() => void this.cameraDeviceChanged());
     let debounce: number | null = null;
     const trigger = (reason: string) => {
@@ -1684,13 +1693,20 @@ class PhoneEngine {
     return this.pc(id);
   }
 
-  /** Move every live call to another microphone (replaceTrack, no renegotiation). */
+  /** Move every live call to another microphone (replaceTrack, no renegotiation). "" = the system default. */
   async switchMic(deviceId: string) {
+    // Merged calls send a mix, not the raw microphone: un-merge, switch both calls, then merge again with the new mic.
+    if (this.conf) {
+      await this.unmerge();
+      await this.switchMic(deviceId);
+      await this.merge().catch((err: unknown) => this.notify((err as Error).message));
+      return;
+    }
     for (const e of this.entries.values()) {
       const sender = this.pcOf(e)?.getSenders().find((x) => x.track?.kind === "audio");
       if (!sender) continue;
       try {
-        const st = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: deviceId } } });
+        const st = await navigator.mediaDevices.getUserMedia({ audio: deviceId ? { deviceId: { exact: deviceId } } : true }); // "" = system default
         const t = st.getAudioTracks()[0]!;
         const c = getCall(e.id);
         t.enabled = !(c?.muted || c?.held);
