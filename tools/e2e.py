@@ -132,7 +132,14 @@ def login(page: Page, user: str, pw: str, new_pw: str | None = None, use_hint: b
         shot(page, "01-login-first-run")
     page.get_by_label("Username").fill(user)
     page.get_by_label("Password").fill(pw)
-    page.get_by_role("button", name="Sign in", exact=True).click()
+    # Wait for the sign-in to finish: callers often call the API right away, and the login page's passkey autofill
+    # (conditional WebAuthn) can delay the form submit, so returning straight after the click raced the cookie.
+    try:
+        with page.expect_response(lambda r: r.url.endswith("/api/auth/login") and r.request.method == "POST", timeout=15000):
+            page.get_by_role("button", name="Sign in", exact=True).click()
+        expect(page.get_by_label("Username")).to_be_hidden(timeout=15000)
+    except Exception:  # noqa: BLE001  (a wrong password stays on the form: callers check what they expect)
+        pass
     if not new_pw:
         return
     forced = page.get_by_text("Choose your own password")

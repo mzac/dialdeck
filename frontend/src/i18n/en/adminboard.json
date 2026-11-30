@@ -64,7 +64,7 @@
   "priv.board.help": "Admins see whether you are on a call, how many browsers are online and when you were last seen. Switched off, they still see whether your lines are registered.",
   "priv.history": "Let admins see my call history metadata",
   "priv.history.help": "Time, direction, length and line of your calls. Never the numbers, names or your notes. Off unless you turn it on.",
-  "notes.title": "Notes",
+  "notes.title": "Messages",
   "notes.empty": "No notes.",
   "notes.from": "From {name}",
   "notes.markRead": "Mark all as read",
