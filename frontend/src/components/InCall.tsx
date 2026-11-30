@@ -14,7 +14,7 @@ import { toneMs } from "../phone/dtmf";
 import { type Call, cleanNumber, phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
 import { installInCallTools } from "../lib/callSession";
-import { canPickOutput, getDevice, setDevice } from "../lib/audioDevices";
+import AudioSheet from "./AudioSheet";
 import { getInCallPrefs, getNote, needsHangupConfirm, setNote } from "../lib/incallPrefs";
 import { useT } from "../lib/i18n";
 
@@ -236,11 +236,9 @@ export default function InCall({ call }: { call: Call }) {
             <Ctl label={t("call.transfer")} onClick={() => setXfer(true)} disabled={call.state !== "active" || merged}>
               <PhoneForwarded />
             </Ctl>
-            {speakerSupported() && (
-              <Ctl label={t("incall.speaker")} onClick={() => setSpeaker(true)}>
-                <Volume2 />
-              </Ctl>
-            )}
+            <Ctl label={t("incall.audio")} onClick={() => setSpeaker(true)}>
+              <Volume2 />
+            </Ctl>
           </div>
         )}
       </div>
@@ -249,7 +247,7 @@ export default function InCall({ call }: { call: Call }) {
       {!failed && !pad && call.state === "active" && <FeatureStrip where="incall" call={call} />}
 
       {card && call.remote && <InCallContactCard number={call.remote} name={call.remoteName} onClose={() => setCard(false)} />}
-      {speaker && <SpeakerSheet onClose={() => setSpeaker(false)} />}
+      {speaker && <AudioSheet dark onClose={() => setSpeaker(false)} />}
       {confirmEnd && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-6">
           <div role="alertdialog" aria-modal="true" aria-label={t("incall.confirmTitle")} className="w-full max-w-xs rounded-2xl bg-slate-800 p-5 text-white">
@@ -312,57 +310,6 @@ export default function InCall({ call }: { call: Call }) {
           )}
         </div>
       )}
-      </div>
-    </div>
-  );
-}
-
-/** #74: output picking needs setSinkId (Chromium) or selectAudioOutput; otherwise the button is hidden. */
-const speakerSupported = () => canPickOutput() || (typeof navigator !== "undefined" && !!(navigator.mediaDevices as { selectAudioOutput?: unknown } | undefined)?.selectAudioOutput);
-
-/** Bottom sheet: choose where the call audio plays. Applies at once (the engine re-routes every call). */
-function SpeakerSheet({ onClose }: { onClose: () => void }) {
-  const t = useT();
-  const [outs, setOuts] = useState<MediaDeviceInfo[]>([]);
-  const [cur, setCur] = useState(getDevice("speaker"));
-  useEffect(() => {
-    void navigator.mediaDevices?.enumerateDevices().then((d) => setOuts(d.filter((x) => x.kind === "audiooutput" && x.deviceId !== "default")));
-  }, []);
-  const pick = (id: string) => {
-    setDevice("speaker", id);
-    setCur(id);
-  };
-  const choose = async () => {
-    const m = navigator.mediaDevices as { selectAudioOutput?: () => Promise<MediaDeviceInfo> };
-    try {
-      const d = await m.selectAudioOutput?.();
-      if (d) pick(d.deviceId);
-    } catch {
-      /* dismissed */
-    }
-  };
-  return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50">
-      <button aria-hidden="true" tabIndex={-1} className="absolute inset-0 cursor-default" onClick={onClose} />
-      <div role="dialog" aria-modal="true" aria-label={t("incall.speakerTitle")} className="relative w-full max-w-md rounded-t-2xl bg-slate-800 p-5 pb-8 text-white">
-        <div className="mb-3 flex items-center justify-between">
-          <div className="text-lg font-medium">{t("incall.speakerTitle")}</div>
-          <button aria-label={t("incall.contactClose")} className="p-2 text-white/70" onClick={onClose}>
-            <X size={20} />
-          </button>
-        </div>
-        <div className="space-y-1">
-          {[{ deviceId: "", label: t("incall.speakerDefault") }, ...outs].map((d) => (
-            <button key={d.deviceId} aria-pressed={cur === d.deviceId} className={`block w-full rounded-xl px-3 py-2.5 text-start text-sm ${cur === d.deviceId ? "bg-white text-slate-900" : "bg-white/10"}`} onClick={() => pick(d.deviceId)}>
-              {d.label || d.deviceId.slice(0, 8)}
-            </button>
-          ))}
-        </div>
-        {outs.length === 0 && typeof (navigator.mediaDevices as { selectAudioOutput?: unknown })?.selectAudioOutput === "function" && (
-          <button className="btn mt-3 w-full bg-white/15 text-white" onClick={() => void choose()}>
-            {t("incall.speakerChoose")}
-          </button>
-        )}
       </div>
     </div>
   );
