@@ -265,7 +265,7 @@ call history; tabs in the URL (reload and back); remaining screens.
 | | `e2e_provision` | Sign-in link (QR), single use, invites for new users, revoked links, non-admins do not see invites. |
 | | `e2e_logs` | Admin Asterisk log viewer with live stream; non-admin gets 403/404; no digest nonces in the viewer. |
 | | `e2e_ux` | Recents: date headers, filters, delete with Undo, no horizontal overflow. |
-| | `e2e_recents2` | Recents power features: a pinned call stays first after reload, tag a call and filter by the tag, select two rows then Delete then Undo restores them, the windowed list keeps at most 60 `li` in the DOM. |
+| | `e2e_recents2` | Recents power features: a pinned call stays first after reload, tag a call and filter by the tag, select two rows then Delete then Undo restores them. (The windowing itself is covered by the `VirtualList` Vitest tests; there is no way to seed hundreds of rows in e2e.) |
 | | `e2e_about` | Settings > About shows the running version (Copy button), the admin-only server panel (403 for bob), Help opens, the admin support contact and its dial button; Sign out from the top row at 390 px returns to login, and during a call it asks first ("Signing out ends your call.", Stay signed in keeps the call). Runs last because it signs bob out. |
 | PWA and OS integration | `e2e_pwa` | Manifest shortcuts and share target, `?share=` prefill, tab title during ringing and calls, return bar Mute and Hang up. |
 | In-call and history | `e2e_incall` | Note and rating through the post-call sheet land on the newest history row (note, rating, MOS), the hang-up guard asks for confirmation. |
