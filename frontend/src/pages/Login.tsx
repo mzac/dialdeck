@@ -1,3 +1,4 @@
+import { KeyRound } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { api, type User } from "../api";
 import Logo from "../components/Logo";
@@ -5,6 +6,7 @@ import { useApp } from "../store";
 import Provision, { provisionToken } from "./Provision";
 import { apiUrl } from "../lib/base";
 import { type MessageKey, t as translate, useT } from "../lib/i18n";
+import { conditionalSupported, isCancelled, passkeysSupported, passkeySignIn } from "../lib/webauthn";
 
 // Error codes the OIDC callback redirects with (backend/api/auth.py _oidc_fail) -> message keys.
 const SSO_ERRORS: Record<string, MessageKey> = {
@@ -45,6 +47,40 @@ function LoginForm() {
   const [firstRun, setFirstRun] = useState(false);
   const [legacy, setLegacy] = useState<{ username: string; password: string } | null>(null);
   const [oidc, setOidc] = useState<{ enabled: boolean; label: string } | null>(null);
+  const [passkeys, setPasskeys] = useState(false);
+  const [pkBusy, setPkBusy] = useState(false);
+
+  // Passkeys: the server says whether they can work here (HTTPS, not switched off); the browser says whether it has them.
+  useEffect(() => {
+    if (!passkeys) return;
+    const ctl = new AbortController();
+    let live = true;
+    // Conditional UI: the username field offers saved passkeys; picking one signs in. Quietly absent where unsupported.
+    void conditionalSupported().then(async (ok) => {
+      if (!ok || !live) return;
+      try {
+        setUser(await passkeySignIn<User>({ conditional: true, signal: ctl.signal }));
+      } catch {
+        /* aborted (the user typed a password or pressed the button) or dismissed: nothing to show */
+      }
+    });
+    return () => {
+      live = false;
+      ctl.abort();
+    };
+  }, [passkeys, setUser]);
+
+  async function passkeyLogin() {
+    setPkBusy(true);
+    setError("");
+    try {
+      setUser(await passkeySignIn<User>());
+    } catch (err) {
+      if (!isCancelled(err)) setError(translate("login.passkey.failed"));
+    } finally {
+      setPkBusy(false);
+    }
+  }
 
   useEffect(() => {
     api
@@ -52,11 +88,13 @@ function LoginForm() {
         first_run?: boolean;
         default_login?: { username: string; password: string };
         oidc?: { enabled: boolean; label: string };
+        passkeys?: boolean;
       }>("/api/auth/hint")
       .then((r) => {
         setFirstRun(!!r.first_run);
         setLegacy(r.default_login ?? null);
         if (r.oidc?.enabled) setOidc(r.oidc);
+        setPasskeys(!!r.passkeys && passkeysSupported());
       })
       .catch(() => {});
     // the OIDC callback sends failures back as /?sso_error=...
@@ -114,7 +152,7 @@ function LoginForm() {
           <input
             id="username"
             className="input"
-            autoComplete="username"
+            autoComplete={passkeys ? "username webauthn" : "username"}
             autoCapitalize="none"
             autoCorrect="off"
             value={username}
@@ -159,6 +197,11 @@ function LoginForm() {
         <button className="btn-primary w-full" disabled={busy}>
           {busy ? t("login.signingIn") : t("login.signIn")}
         </button>
+        {passkeys && (
+          <button type="button" className="btn-ghost w-full" disabled={pkBusy} onClick={() => void passkeyLogin()}>
+            <KeyRound size={16} aria-hidden="true" /> {pkBusy ? t("login.passkey.waiting") : t("login.passkey")}
+          </button>
+        )}
       </form>
     </div>
   );

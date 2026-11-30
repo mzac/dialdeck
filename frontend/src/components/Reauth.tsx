@@ -2,6 +2,8 @@ import { createPortal } from "react-dom";
 import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { apiUrl } from "../lib/base";
+import { useT } from "../lib/i18n";
+import { isCancelled, passkeyReauth, type PasskeyList, passkeysSupported } from "../lib/webauthn";
 import { useApp } from "../store";
 
 /** What the user-admin routes want on top of their normal body (see backend/api/auth.py `reauth`). */
@@ -21,6 +23,8 @@ export function useReauth(): { ask: (title: string, run: (c: Creds) => Promise<u
   const [needTotp, setNeedTotp] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const t = useT();
+  const [hasPasskey, setHasPasskey] = useState(false);
   const ssoLinked = useApp((s) => !!s.user?.sso_linked);
   const [oidc, setOidc] = useState<{ enabled: boolean; label: string } | null>(null);
   // Accounts that sign in through the identity provider may have no local password to type: offer a fresh SSO sign-in.
@@ -31,6 +35,14 @@ export function useReauth(): { ask: (title: string, run: (c: Creds) => Promise<u
       .then((r) => r.oidc?.enabled && setOidc(r.oidc))
       .catch(() => {});
   }, [pending, ssoLinked, oidc]);
+  // A passkey (user-verified) is accepted in place of the password and the two-step code.
+  useEffect(() => {
+    if (!pending || !passkeysSupported()) return;
+    api
+      .get<PasskeyList>("/api/passkeys")
+      .then((r) => setHasPasskey(r.available && r.items.length > 0))
+      .catch(() => setHasPasskey(false));
+  }, [pending]);
   const ssoHref = () => apiUrl(`/api/auth/oidc/reauth?next=${encodeURIComponent("/" + window.location.hash)}`);
 
   const close = useCallback(() => {
@@ -66,6 +78,21 @@ export function useReauth(): { ask: (title: string, run: (c: Creds) => Promise<u
     }
   }
 
+  async function viaPasskey() {
+    if (!pending) return;
+    setBusy(true);
+    setError("");
+    try {
+      await passkeyReauth();
+      await pending.run({ admin_password: "" });
+      close();
+    } catch (err) {
+      setError(isCancelled(err) ? "" : (err as Error).message || t("reauth.passkey.failed"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   // A portal to <body>: callers render {node} inside their own <form>, and a form inside a form submits the outer one.
   const node = pending
     ? createPortal(
@@ -78,6 +105,11 @@ export function useReauth(): { ask: (title: string, run: (c: Creds) => Promise<u
           <input className="input" inputMode="numeric" autoComplete="one-time-code" maxLength={7} aria-label="Two-step code" value={code} onChange={(e) => setCode(e.target.value)} />
         )}
         {error && <p className="text-sm text-danger">{error}</p>}
+        {hasPasskey && (
+          <button type="button" className="btn-ghost w-full" disabled={busy} onClick={() => void viaPasskey()}>
+            {t("reauth.passkey")}
+          </button>
+        )}
         {oidc && (
           <div className="space-y-1 border-t border-border pt-3">
             <a href={ssoHref()} className="btn-ghost block w-full text-center">

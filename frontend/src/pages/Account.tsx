@@ -1,6 +1,7 @@
 import { ChevronLeft, Download, ImagePlus, Trash2, Upload } from "lucide-react";
 import { type ChangeEvent, useEffect, useRef, useState } from "react";
 import { api } from "../api";
+import PasskeysSection from "../components/settings/PasskeysSection";
 import { apiUrl } from "../lib/base";
 import { getLanguagePref, LANGUAGES, saveLocalePrefs, useT } from "../lib/i18n";
 import { toast } from "../lib/toast";
@@ -246,6 +247,8 @@ export default function Account() {
           </button>
         </div>
       </section>
+
+      <PasskeysSection />
 
       <section className="card space-y-3 p-4" aria-labelledby="ac-data">
         <h2 id="ac-data" className="font-medium">
