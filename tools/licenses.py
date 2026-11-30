@@ -254,7 +254,7 @@ def npm_components(lock: Path, node_modules: Path | None) -> list[dict]:
         if p.get("integrity"):
             c["integrity"] = p["integrity"]
         if node_modules:
-            c["_texts"] = read_texts(node_modules / name)
+            c["_texts"] = read_texts(node_modules.parent / path)  # the exact (possibly nested) copy
         out.append(c)
     return out
 
@@ -329,6 +329,8 @@ def finish(components: list[dict]) -> tuple[list[dict], dict[str, str], list[str
     seen: dict[tuple, dict] = {}
     for c in components:
         key = (c["type"], c["name"].lower())
+        if c["type"] in ("web", "server"):
+            key += (c.get("version", ""),)  # nested copies of a package at another version are separate components
         if key in seen:  # apk lists asterisk itself too: the hand-written entry wins on its note, the db on the rest
             seen[key].update({k: v for k, v in c.items() if k not in ("note", "source") and v})
             continue

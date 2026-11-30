@@ -75,6 +75,7 @@
   "history.recents.bulkTag": "Tag",
   "history.recents.deleted": "{n, plural, one {Deleted # call} other {Deleted # calls}}",
   "history.recents.tagged": "Tagged {n} with {tag}",
+  "history.recents.taggedPartial": "Tagged {done} of {n}; {skipped} already at the 5-tag limit",
   "history.recents.marked": "Marked as seen",
   "history.recents.tagFilter": "Tag {tag}",
   "history.recents.tagInput": "Add a tag",

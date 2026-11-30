@@ -1697,11 +1697,22 @@ class PhoneEngine {
   }
 
   /** Move every live call to another microphone (replaceTrack, no renegotiation). "" = the system default. */
+  private micSwitching = false;
   async switchMic(deviceId: string) {
+    if (this.micSwitching) return; // one at a time: a second request would race the first's replaceTrack
+    this.micSwitching = true;
+    try {
+      await this.switchMicNow(deviceId);
+    } finally {
+      this.micSwitching = false;
+    }
+  }
+
+  private async switchMicNow(deviceId: string) {
     // Merged calls send a mix, not the raw microphone: un-merge, switch both calls, then merge again with the new mic.
     if (this.conf) {
       await this.unmerge();
-      await this.switchMic(deviceId);
+      await this.switchMicNow(deviceId);
       await this.merge().catch((err: unknown) => this.notify((err as Error).message));
       return;
     }
@@ -1734,7 +1745,10 @@ class PhoneEngine {
       await t.applyConstraints(want).catch(() => {});
       // Chrome often ignores echo/noise/gain changes on a live track: if the settings did not follow, re-acquire the mic.
       const got = t.getSettings();
-      if (got.echoCancellation !== want.echoCancellation || got.noiseSuppression !== want.noiseSuppression || got.autoGainControl !== want.autoGainControl) stuck = true;
+      // Only compare what the browser reports: some omit a key, and undefined !== true would re-acquire every time.
+      for (const k of ["echoCancellation", "noiseSuppression", "autoGainControl"] as const) {
+        if (got[k] !== undefined && want[k] !== undefined && got[k] !== want[k]) stuck = true;
+      }
     }
     if (stuck) await this.switchMic(getDevice("mic"));
   }

@@ -70,3 +70,21 @@ def test_read_texts_skips_tests_and_nested_node_modules(tmp_path):
     (tmp_path / "test").mkdir()
     (tmp_path / "test" / "LICENSE").write_text("test")
     assert m.read_texts(tmp_path) == ["top"]
+
+
+def test_nested_npm_copies_at_other_versions_are_kept(tmp_path):
+    import json
+
+    lock = tmp_path / "package-lock.json"
+    pk = lambda v: {"version": v, "license": "MIT"}  # noqa: E731
+    pkgs = {
+        "": {},
+        "node_modules/a": pk("1.0.0"),
+        "node_modules/b": pk("1.0.0"),
+        "node_modules/a/node_modules/b": pk("2.0.0"),
+    }
+    lock.write_text(json.dumps({"packages": pkgs}))
+    out, _, problems, _ = m.finish(m.npm_components(lock, None))
+    assert problems == []
+    assert sorted((c["name"], c["version"]) for c in out) == [("a", "1.0.0"), ("b", "1.0.0"), ("b", "2.0.0")]
+    assert {c["purl"] for c in out if c["name"] == "b"} == {"pkg:npm/b@1.0.0", "pkg:npm/b@2.0.0"}

@@ -20,6 +20,11 @@ export function windowRange(offsets: number[], total: number, top: number, view:
   return { first: lo, start: Math.max(0, lo - overscan), end: Math.min(offsets.length, end + overscan) };
 }
 
+/** True when the content doesn't fill the viewport and the last fill request already produced new rows (loop guard). */
+export function needsFill(total: number, view: number, len: number, lastFillLen: number | null): boolean {
+  return len > 0 && total < view && lastFillLen !== len;
+}
+
 export default function VirtualList({
   items,
   render,
@@ -46,13 +51,26 @@ export default function VirtualList({
     total += it.height;
   }
 
+  // callers may pass an inline onEnd: keep the latest in a ref so the effects below don't re-run every render
+  const endRef = useRef(onEnd);
+  useEffect(() => {
+    endRef.current = onEnd;
+  });
+  const fillLen = useRef<number | null>(null);
+
   const measure = useCallback(() => {
     const el = box.current;
     if (!el) return;
     setTop(el.scrollTop);
     setView(el.clientHeight || 600);
-    if (onEnd && el.scrollTop + el.clientHeight >= el.scrollHeight - 400) onEnd();
-  }, [onEnd]);
+  }, []);
+
+  // the user scrolled close to the bottom
+  const onScroll = useCallback(() => {
+    measure();
+    const el = box.current;
+    if (el && el.scrollTop + el.clientHeight >= el.scrollHeight - 400) endRef.current?.();
+  }, [measure]);
 
   useEffect(() => {
     measure();
@@ -61,7 +79,17 @@ export default function VirtualList({
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [measure, items.length]);
+  }, [measure]);
+
+  // a short list that doesn't fill the viewport can't be scrolled: ask for more, once per distinct list length
+  useEffect(() => {
+    const el = box.current;
+    if (!el || !endRef.current) return;
+    if (needsFill(total, el.clientHeight || view, items.length, fillLen.current)) {
+      fillLen.current = items.length;
+      endRef.current();
+    }
+  }, [items.length, total, view]);
 
   const { first, start, end } = windowRange(offsets, total, top, view, overscan);
   // the header of the section the top edge is in
@@ -84,7 +112,7 @@ export default function VirtualList({
   return (
     <div className={`relative ${className}`}>
       {sticky && top > 0 && <div className="pointer-events-none absolute inset-x-0 top-0 z-10 bg-surface-2 px-4 py-1.5 text-xs font-semibold tracking-wide text-muted uppercase">{sticky}</div>}
-      <div ref={box} onScroll={measure} aria-label={label} className="h-full overflow-y-auto overscroll-contain">
+      <div ref={box} onScroll={onScroll} aria-label={label} className="h-full overflow-y-auto overscroll-contain">
         <ul className="relative" style={{ height: total }}>
           {slice}
         </ul>

@@ -4,7 +4,7 @@
 import { useSyncExternalStore } from "react";
 import type { MediaPrefs } from "../phone/hooks";
 import { getDevice, onDeviceChange } from "./audioDevices";
-import { isDefaultRemote, primeGraphContext, type RemoteSettings, releaseRemoteGraphs, remoteAudioProcessor, setRemoteSettings } from "./audioGraph";
+import { isDefaultRemote, primeGraphContext, type RemoteSettings, releaseRemoteGraphs, remoteAudioProcessor, setGraphReadyHandler, setRemoteSettings } from "./audioGraph";
 
 type Processing = { ec: boolean; ns: boolean; agc: boolean };
 export type AudioPrefs = Processing & {
@@ -163,6 +163,7 @@ export function bindAudio(host: AudioHost, tones: ToneSet) {
   };
   push();
   host.setRemoteAudioProcessor(remoteAudioProcessor);
+  setGraphReadyHandler(() => host.refreshRemoteAudio());
   sub(push);
   host.onAnswered(() => {
     host.applySendBitrate(lastBitrate ?? undefined); // a new call's sender: apply the current cap

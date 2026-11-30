@@ -522,7 +522,8 @@ async def bulk(body: BulkIn, user: User = Depends(current_user), db: AsyncSessio
     """Act on several of the caller's own rows; ids that aren't theirs are ignored.
 
     `seen` has no server state (the badge counts from a client timestamp): it returns `seen_until`, the newest start
-    (epoch ms) among the matched rows, for the client to move its marker to.
+    (epoch ms) among the matched rows, for the client to move its marker to. `tag` skips rows already at the 5-tag
+    cap and returns how many as `skipped`.
     """
     tag = ""
     if body.action in ("tag", "untag"):
@@ -539,13 +540,19 @@ async def bulk(body: BulkIn, user: User = Depends(current_user), db: AsyncSessio
     elif body.action == "seen":
         out["seen_until"] = max((_ms(r.started_at) or 0 for r in rows), default=None)
     else:
+        skipped = 0
         for r in rows:
             cur = [x for x in (r.tags or "").split(",") if x]
             if body.action == "tag":
                 if tag.lower() not in (x.lower() for x in cur):
-                    r.tags = clean_tags(cur + [tag])  # raises 422 past the 5-tag cap
+                    if len(cur) >= MAX_TAGS:
+                        skipped += 1  # at the cap: leave the row alone rather than failing the whole batch
+                    else:
+                        r.tags = clean_tags(cur + [tag])
             else:
                 r.tags = ",".join(x for x in cur if x.lower() != tag.lower())
+        if body.action == "tag":
+            out["skipped"] = skipped  # rows already at the tag cap
     await db.commit()
     return out
 

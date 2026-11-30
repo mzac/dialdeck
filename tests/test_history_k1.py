@@ -29,3 +29,18 @@ async def test_bulk_tag_then_delete(admin):
     assert len((await admin.get("/api/history?tag=work")).json()) == 2
     assert (await admin.post("/api/history/bulk", json={"ids": ids, "action": "delete"})).json()["count"] == 3
     assert (await admin.get("/api/history")).json() == []
+
+
+async def test_bulk_tag_skips_rows_at_cap(admin):
+    pid = await make_profile(admin)
+    full = (await call(admin, pid, "kf", number="+1 555 0301"))["id"]
+    other = (await call(admin, pid, "ko", number="+1 555 0302"))["id"]
+    await admin.patch(f"/api/history/{full}", json={"tags": ["a", "b", "c", "d", "e"]})
+    res = await admin.post("/api/history/bulk", json={"ids": [full, other], "action": "tag", "tag": "new"})
+    assert res.status_code == 200
+    assert res.json()["count"] == 2 and res.json()["skipped"] == 1
+    tags = {x["id"]: x["tags"] for x in (await admin.get("/api/history")).json()}
+    assert tags[other] == ["new"] and "new" not in tags[full]
+    # already carrying the tag is not a skip
+    res = await admin.post("/api/history/bulk", json={"ids": [other], "action": "tag", "tag": "NEW"})
+    assert res.json()["skipped"] == 0

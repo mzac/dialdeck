@@ -3,7 +3,7 @@
 import { api } from "../../api";
 import { phone, usePhone } from "../../phone/engine";
 import { useApp } from "../../store";
-import { recentErrors } from "./errors";
+import { recentErrors, scrub } from "./errors";
 
 declare const __APP_VERSION__: string;
 
@@ -24,7 +24,7 @@ export async function buildDiagnostics(none: string, nothing: string): Promise<s
     `Secure context: ${window.isSecureContext ? "yes" : "NO"}`,
     `Standalone (Home Screen): ${window.matchMedia?.("(display-mode: standalone)").matches ? "yes" : "no"}`,
     `Notifications: ${typeof Notification === "undefined" ? "unsupported" : Notification.permission}`,
-    `Browser leg: ${reg}${regError ? ` (${regError})` : ""}`,
+    `Browser leg: ${reg}${regError ? ` (${scrub(regError)})` : ""}`,
     `WebSocket: ${phone.uaConnected ? "open" : "closed"}`,
     `Phone server: ${status?.asterisk ?? none}`,
     `Line to PBX: ${up ? `${up.upstream}, ${up.browsers} device(s)` : none}`,

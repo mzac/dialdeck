@@ -239,6 +239,7 @@ function RecentList() {
   const reg = usePhone((s) => s.reg);
   const showAccount = profiles.length > 1;
   const count = useRef(0);
+  const gen = useRef(0); // bumped when the tag filter changes: responses from an older filter are dropped
   const paging = useRef(false);
   const selectingRef = useRef(false);
   useEffect(() => {
@@ -249,6 +250,7 @@ function RecentList() {
   }, [selecting]);
 
   const load = useCallback(async () => {
+    const mine = gen.current;
     try {
       const tq = tag ? `&tag=${encodeURIComponent(tag)}` : "";
       const first = count.current === 0;
@@ -257,6 +259,7 @@ function RecentList() {
         api.get<Call[]>(`/api/history?pinned=true&limit=50${tq}`),
         api.get<Call[]>("/api/history?follow_up=true&limit=50"),
       ]);
+      if (mine !== gen.current) return; // the filter changed while this was in flight
       // refresh only the newest page; keep whatever older pages are already loaded
       const oldest = c[c.length - 1];
       setCalls((cur) => {
@@ -267,7 +270,6 @@ function RecentList() {
       if (first || c.length < PAGE) setHasMore(c.length >= PAGE);
       setPinned(p);
       setFollowUps(f);
-      setKnownTags((k) => [...new Set([...k, ...[...c, ...p, ...f].flatMap((x) => x.tags ?? [])])].sort());
     } catch {
       /* keep what we have */
     }
@@ -276,22 +278,31 @@ function RecentList() {
   const more = useCallback(async () => {
     if (paging.current || !hasMore || !calls || calls.length === 0) return;
     paging.current = true;
+    const mine = gen.current;
     try {
       const last = calls[calls.length - 1]!;
       const tq = tag ? `&tag=${encodeURIComponent(tag)}` : "";
       const next = await api.get<Call[]>(`/api/history?limit=${PAGE}&before=${last.started_at}&before_id=${last.id}${tq}`);
+      if (mine !== gen.current) return;
       setCalls((cur) => {
         const have = new Set((cur ?? []).map((c) => c.id));
         return [...(cur ?? []), ...next.filter((c) => !have.has(c.id))];
       });
       setHasMore(next.length >= PAGE);
-      setKnownTags((k) => [...new Set([...k, ...next.flatMap((x) => x.tags ?? [])])].sort());
     } catch {
       /* try again on the next scroll */
     } finally {
       paging.current = false;
     }
   }, [calls, hasMore, tag]);
+
+  // The tag chips follow what the loaded rows carry, so a tag removed from every call disappears. While a tag filter is
+  // on, the rows only show tags that co-occur with it: keep the list as it is (plus the active tag).
+  useEffect(() => {
+    if (calls === null) return;
+    if (tag) setKnownTags((k) => (k.includes(tag) ? k : [...k, tag].sort()));
+    else setKnownTags([...new Set([...calls, ...pinned, ...followUps].flatMap((x) => x.tags ?? []))].sort());
+  }, [calls, pinned, followUps, tag]);
 
   useEffect(() => {
     void load();
@@ -374,29 +385,45 @@ function RecentList() {
     setSelecting(false);
     setSel([]);
   };
+  /** POST a bulk action in chunks of 500 ids (the server's cap); resolves with every chunk's response. */
+  const bulkChunks = async <R,>(ids: number[], body: Record<string, unknown>): Promise<R[]> => {
+    const out: R[] = [];
+    for (let i = 0; i < ids.length; i += 500) out.push(await api.post<R>("/api/history/bulk", { ...body, ids: ids.slice(i, i + 500) }));
+    return out;
+  };
   const bulkTag = async (tags: string[]) => {
     const ids = selectedCalls();
     setTagging(null);
     try {
-      for (const tg of tags) await api.post("/api/history/bulk", { ids, action: "tag", tag: tg });
-      toast(t("history.recents.tagged", { n: ids.length, tag: tags.join(", ") }), { tone: "success" });
+      let skipped = 0; // rows already at the 5-tag cap (the worst tag decides)
+      for (const tg of tags) {
+        const res = await bulkChunks<{ skipped?: number }>(ids, { action: "tag", tag: tg });
+        skipped = Math.max(skipped, res.reduce((n, r) => n + (r.skipped ?? 0), 0));
+      }
+      if (skipped) toast(t("history.recents.taggedPartial", { done: ids.length - skipped, n: ids.length, skipped }), { tone: "warn" });
+      else toast(t("history.recents.tagged", { n: ids.length, tag: tags.join(", ") }), { tone: "success" });
       endSelect();
       await load();
     } catch {
       toast(t("history.recents.failed"), { tone: "warn" });
+      await load();
     }
   };
   const markSeen = async () => {
     const ids = selectedCalls();
+    let seenUntil = 0;
     try {
-      const res = await api.post<{ seen_until?: number | null }>("/api/history/bulk", { ids, action: "seen" });
-      // advance the badge marker, never backwards
-      if (res.seen_until && res.seen_until > useApp.getState().recentsSeenAt) {
-        uset("recentsSeen", String(res.seen_until));
-        useApp.setState({ recentsSeenAt: res.seen_until });
-      }
+      for (const r of await bulkChunks<{ seen_until?: number | null }>(ids, { action: "seen" })) seenUntil = Math.max(seenUntil, r.seen_until ?? 0);
     } catch {
-      /* the marker is client-side anyway */
+      toast(t("history.recents.failed"), { tone: "warn" });
+      return;
+    }
+    // Advance the badge marker only when no older unseen missed call is left out of the selection (never backwards).
+    const picked = new Set(ids);
+    const leftOut = [...(calls ?? []), ...pinned].some((c) => unseen(c) && c.started_at <= seenUntil && !picked.has(c.id));
+    if (seenUntil > useApp.getState().recentsSeenAt && !leftOut) {
+      uset("recentsSeen", String(seenUntil));
+      useApp.setState({ recentsSeenAt: seenUntil });
     }
     setSeenIds((s) => [...s, ...ids]);
     toast(t("history.recents.marked"), { tone: "success" });
@@ -606,8 +633,10 @@ function RecentList() {
           {showAccount && profiles.map((p) => <Chip key={p.id} label={p.label} on={filter === `line:${p.id}`} onClick={() => setFilter(`line:${p.id}`)} />)}
           {knownTags.map((x) => (
             <Chip key={`tag:${x}`} label={t("history.recents.tagFilter", { tag: x })} on={tag === x} onClick={() => {
+                gen.current++;
                 setCalls(null);
                 setHasMore(false);
+                setPinned([]);
                 setTag(tag === x ? null : x);
               }} />
           ))}

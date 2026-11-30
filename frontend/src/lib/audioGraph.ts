@@ -11,6 +11,13 @@ let ctx: AudioContext | null = null;
 type Graph = { input: MediaStream; keep: HTMLAudioElement; nodes: AudioNode[]; mono: GainNode; gain: GainNode; pan: StereoPannerNode; analyser: AnalyserNode; out: MediaStream };
 const graphs = new Map<MediaStreamTrack, Graph>();
 
+let waking = false;
+let onGraphReady: (() => void) | null = null;
+/** Called when the context became running after a call attached without it: the host re-attaches the call audio. */
+export function setGraphReadyHandler(fn: (() => void) | null) {
+  onGraphReady = fn;
+}
+
 export const isDefaultRemote = (s: RemoteSettings) => s.gain === 1 && !s.mono && s.balance === 0;
 
 /** Create/resume the context. Call from a user gesture (it is a no-op without WebAudio). */
@@ -73,7 +80,18 @@ export function remoteAudioProcessor(stream: MediaStream): MediaStream | null {
       apply(have);
       return have.out;
     }
-    if (!ctx || ctx.state !== "running") return null;
+    if (!ctx || ctx.state !== "running") {
+      // Never hand out a graph on a context that isn't running (iOS). Play the original for now, wake the context (the
+      // last call suspended it; auto-answer never runs a gesture), and re-attach once it runs.
+      if (!waking) {
+        waking = true;
+        void primeGraphContext().then(() => {
+          waking = false;
+          if (ctx?.state === "running") onGraphReady?.();
+        });
+      }
+      return null;
+    }
     // Chrome only feeds a remote WebRTC stream into WebAudio while it is also attached to a media element.
     const keep = new Audio();
     keep.muted = true;
