@@ -17,7 +17,7 @@ async def user_from_cookie(token: str | None, db: AsyncSession, verify_exp: bool
     if not user or user.is_disabled or user.token_version != parsed[1]:
         return None
     sid = token_sid(token, verify_exp)  # a token without a session id (pre-device-sessions) is no longer accepted
-    if not sid or not await session_valid(sid, user.id):
+    if not sid or not await session_valid(sid, user.id, db):
         return None
     return user
 
