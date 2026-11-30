@@ -64,7 +64,10 @@ def checks(browser, alice, bob, h) -> None:
         return
     try:
         # bob calls alice's number: both phones ring
-        bob.get_by_label("Number").fill("1001")
+        bob.get_by_role("button", name="Phone", exact=True).click()
+        number = bob.get_by_label("Number", exact=True)  # exact: a Settings switch also has "Number" in its label
+        expect(number).to_be_visible(timeout=15000)
+        number.fill("1001")
         bob.get_by_role("button", name="Call", exact=True).click()
         expect(alice.get_by_role("dialog", name="Incoming call")).to_be_visible(timeout=15000)
         expect(carol.get_by_role("dialog", name="Incoming call")).to_be_visible(timeout=15000)
@@ -91,14 +94,16 @@ def checks(browser, alice, bob, h) -> None:
         carol.reload()
         expect(_shared_entries(carol)).to_have_count(0, timeout=15000)
         check("shares: carol's copy of the line disappears", True)
-        # carol's device is gone from the line; alice's own device registers again with the new password
+        # The password rotation drops every registration on the line; alice's own browsers (and any other device of hers
+        # still open from earlier sections) register again with the new one, carol's cannot. So the count settles at
+        # exactly one less than before.
         left = before
-        for _ in range(30):
+        for _ in range(40):
             left = _browsers(alice, h, pid)
-            if 0 <= left < before or left <= 1:
+            if left == before - 1:
                 break
             time.sleep(1)
-        check("shares: carol's registration on the line drops", left <= 1, f"browsers {before} -> {left}")
+        check("shares: carol's registration on the line drops", left == before - 1, f"browsers {before} -> {left}")
     except Exception as e:  # noqa: BLE001
         check("shares: unshare", False, str(e).splitlines()[0] if str(e) else type(e).__name__)
     finally:

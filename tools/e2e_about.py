@@ -107,7 +107,9 @@ def _signout_on_call(alice, bob, h) -> None:
     """#68: while a call is active, the top Sign out asks first; Stay signed in keeps the call."""
     check = h.check
     alice.get_by_role("button", name="Phone", exact=True).click()
-    alice.get_by_label("Number").fill("600")
+    number = alice.get_by_label("Number", exact=True)  # exact: a Settings switch also has "Number" in its label
+    expect(number).to_be_visible(timeout=15000)
+    number.fill("600")
     alice.get_by_role("button", name="Call", exact=True).click()
     expect(alice.get_by_role("button", name="Hang up")).to_be_visible(timeout=20000)
     _open_settings(alice)
@@ -124,6 +126,7 @@ def _signout_on_call(alice, bob, h) -> None:
     check("the call is still up after Stay signed in", hang.count() > 0)
     if hang.count():
         hang.first.click()
+    expect(alice.get_by_label("Number", exact=True)).to_be_visible(timeout=15000)
 
 
 def _signout(alice, bob, h) -> None:

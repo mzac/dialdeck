@@ -26,7 +26,8 @@ LUMA_JS = """
   const bgOf = (el) => {
     for (let e = el; e; e = e.parentElement) {
       const c = getComputedStyle(e).backgroundColor;
-      if (!/rgba?\\(.*, 0\\)$/.test(c) && c !== 'transparent') return c;
+      // rgba(r, g, b, 0) is transparent; rgb(0, 0, 0) (black) is not
+      if (!/^rgba\\(.*, 0\\)$/.test(c) && c !== 'transparent') return c;
     }
     return 'rgb(255, 255, 255)';
   };
@@ -84,7 +85,8 @@ def _accent(page, h) -> None:
 def _landscape(page, h) -> None:
     page.set_viewport_size({"width": 844, "height": 390})
     page.get_by_role("button", name="Phone", exact=True).click()
-    keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "star", "0 plus", "pound"]
+    expect(page.get_by_label("Number", exact=True)).to_be_visible(timeout=10000)
+    keys = ["1", "2 ABC", "3 DEF", "4 GHI", "5 JKL", "6 MNO", "7 PQRS", "8 TUV", "9 WXYZ", "star", "0 plus", "pound"]
     bad = []
     for k in keys:
         box = page.get_by_role("button", name=k, exact=True).bounding_box()
@@ -101,6 +103,8 @@ def _contrast(page, h) -> None:
     box = page.get_by_role("checkbox", name=re.compile("High contrast"))
     box.check()
     page.get_by_role("button", name="Phone", exact=True).click()
+    expect(page.get_by_label("Number", exact=True)).to_be_visible(timeout=10000)
+    expect(page.get_by_role("button", name="Sign out")).to_have_count(0)  # the Settings page is gone, not mid-transition
     res = page.evaluate(LUMA_JS)
     h.check(
         "appearance: high contrast text reaches 7:1 on the Phone page",
