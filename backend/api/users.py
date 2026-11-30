@@ -38,12 +38,18 @@ async def list_users(_: User = Depends(require_admin), db: AsyncSession = Depend
     profiles = (await db.scalars(select(SipProfile).where(SipProfile.is_enabled.is_(True)))).all()
     states = await upstream_states()  # one AMI round trip for everyone
     with_totp = set((await db.scalars(select(UserTotp.user_id).where(UserTotp.enabled.is_(True)))).all())
+    from ..models_passkeys import PasskeyCredential
+
+    passkey_counts = dict(
+        (await db.execute(select(PasskeyCredential.user_id, func.count()).group_by(PasskeyCredential.user_id))).all()
+    )
     out = []
     for u in users:
         mine = [p for p in profiles if p.owner_id == u.id]  # owner-only: admin user manager counts a user's own lines
         o = UserOut.model_validate(u)
         o.lines_total = len(mine)
         o.totp_enabled = u.id in with_totp
+        o.passkey_count = passkey_counts.get(u.id, 0)
         o.lines_registered = sum(1 for p in mine if states.get(endpoint_names(p.id)["up"]) == "Registered")
         out.append(o)
     return out

@@ -10,7 +10,7 @@ import { ProfileForm, type ProfileEx } from "./Profiles";
 import StatusBadge from "../components/StatusBadge";
 
 /** GET /api/users also returns these; api.ts doesn't declare them yet. */
-type UserRow = User & { last_login_at?: string | null; lines_total?: number | null; lines_registered?: number | null; totp_enabled?: boolean };
+type UserRow = User & { last_login_at?: string | null; lines_total?: number | null; lines_registered?: number | null; totp_enabled?: boolean; passkey_count?: number };
 
 const WORDS = [
   "amber", "birch", "cedar", "delta", "ember", "fjord", "grove", "harbor", "iris", "jade", "kite", "lunar", "maple", "north",
@@ -160,6 +160,7 @@ export default function Users() {
               <span className="font-semibold">{u.username}</span>
               <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs text-muted">{u.role}</span>
               {u.totp_enabled && <span className="rounded-full bg-ok/15 px-2 py-0.5 text-xs text-ok">2FA</span>}
+              {!!u.passkey_count && <span className="rounded-full bg-ok/15 px-2 py-0.5 text-xs text-ok">{u.passkey_count === 1 ? "1 passkey" : `${u.passkey_count} passkeys`}</span>}
               {u.is_disabled && <span className="rounded-full bg-danger/15 px-2 py-0.5 text-xs text-danger">disabled</span>}
               {u.id === me?.id && <span className="text-xs text-muted">(you)</span>}
             </div>
