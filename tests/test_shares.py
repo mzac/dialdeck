@@ -347,24 +347,45 @@ async def test_sharing_does_not_change_the_rendered_config(admin, make_user):
 
 # ---- the rule, enforced ----------------------------------------------------------------------------------------------
 
-# Profile-touching code must go through accessible_profile() / accessible_ids(). Anything that really is owner-only
-# (the owner's own default line, an admin listing one user's lines, ...) says so with an `owner-only` comment.
-_RAW_OWNER = re.compile(r"\b(?:SipProfile|p|profile|prof)\.owner_id\s*[!=]=\s*(?:user|owner|u|me|self)\.id\b")
-_SCANNED = [*Path("backend/api").glob("*.py"), Path("backend/push.py")]
-_ADMIN_ONLY = {"users.py"}  # the admin's user manager works on one user's lines by definition
+# Rule: a PROFILE ACCESS decision must go through accessible_profile() / accessible_ids(). The test scans every
+# backend module (not tests, models or migrations) for the two ways such a decision is written against the profile's
+# owner: comparing `SipProfile.owner_id` / a profile variable's `.owner_id` (either side of the operator, or
+# `.in_(`), and `filter_by(owner_id=...)`. A hit is allowed only when the SAME line carries `# owner-only` plus a
+# reason: the owner's own default line, admin views of one user's lines, joins that pair a row with its owner, and the
+# like. Per-user rows that merely carry an owner_id of their own (contacts, history, buttons...) are not profile
+# access and are not matched. Reads such as `profile.owner_id` as a value (crypto context, colour cache) are fine too.
+_RAW_OWNER = re.compile(
+    r"\bSipProfile\.owner_id(?:\s*[!=]=|\.in_\()"
+    r"|\b(?:profile|prof|line|p|pr)\.owner_id\s*[!=]="
+    r"|[!=]=\s*(?:SipProfile|profile|prof|line|p|pr)\.owner_id\b"
+    r"|filter_by\(\s*owner_id\s*="
+)
 
 
-def test_no_raw_owner_checks_left_in_profile_routes():
+def test_no_raw_owner_checks_left_in_backend():
     root = Path(__file__).resolve().parent.parent
     offenders = []
-    for f in sorted(_SCANNED):
-        path = root / f
-        if f.name in _ADMIN_ONLY:
+    for path in sorted((root / "backend").rglob("*.py")):
+        rel = path.relative_to(root)
+        if rel.parts[1] == "migrations" or rel.name.startswith("models"):
             continue
-        lines = path.read_text().splitlines()
-        for i, line in enumerate(lines):
-            if _RAW_OWNER.search(line) and "owner-only" not in "\n".join(lines[max(0, i - 3) : i + 2]):
-                offenders.append(f"{f}:{i + 1}: {line.strip()}")
-    assert not offenders, "use accessible_profile()/accessible_ids(), or mark it `# owner-only`:\n" + "\n".join(
+        for n, line in enumerate(path.read_text().splitlines(), 1):
+            if _RAW_OWNER.search(line) and "# owner-only" not in line:
+                offenders.append(f"{rel}:{n}: {line.strip()}")
+    assert not offenders, "use accessible_profile()/accessible_ids(), or mark it `# owner-only: why`:\n" + "\n".join(
         offenders
     )
+
+
+def test_grep_rule_matches_both_orders_and_filter_by():
+    for bad in (
+        "if p.owner_id != user.id:",
+        "if user.id != p.owner_id:",
+        "SipProfile.owner_id == uid",
+        "uid == SipProfile.owner_id",
+        "SipProfile.owner_id.in_(ids)",
+        "q.filter_by(owner_id=u.id)",
+        "if profile.owner_id == other:",
+    ):
+        assert _RAW_OWNER.search(bad), bad
+    assert not _RAW_OWNER.search("Contact.owner_id == user.id")

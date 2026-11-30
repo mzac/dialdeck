@@ -81,7 +81,7 @@ async def _load(db: AsyncSession, user: User, profile_id: int) -> dict:
     profile = await _line(db, user, profile_id, write=False)
     out = settings_out(await db.get(ProfileSettings, profile_id), profile.owner_id)
     if (
-        profile.owner_id != user.id
+        profile.owner_id != user.id  # owner-only: display redaction after accessible_profile() already granted access
     ):  # owner-only view; a member of a shared line: colour and video only, none of the owner's settings
         out = {**out, "voicemail_number": "", "dial_rules": _rules_dict(DialRules()), "alert_info": "off"}
         out |= {"cid_privacy": "none", "cid_prefix": ""}

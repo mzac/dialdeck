@@ -11,6 +11,8 @@
   "shares.add": "Share",
   "shares.remove": "Stop sharing",
   "shares.owner": "owned by {name}",
+  "shares.policyWarn": "{user} has an outbound call policy of their own. A shared line follows the owner's policy, so they could dial numbers their policy blocks.",
+  "shares.shareAnyway": "Share anyway",
   "shares.confirmAdd": "Share {line} with {user}",
   "shares.confirmRemove": "Stop sharing {line} with {user}. Their devices are signed out of the line, and the line's other devices reconnect."
 }

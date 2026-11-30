@@ -259,7 +259,7 @@ def _apply_pending(rec: CallRecord) -> None:
     rec_ms = _ms(rec.started_at) or 0
     for p in list(_pending):
         if (
-            p.owner_id == rec.owner_id and p.profile_id == rec.profile_id and p.direction == rec.direction
+            p.owner_id == rec.owner_id and p.profile_id == rec.profile_id and p.direction == rec.direction  # owner-only: annotations are per person, not per line
             and abs(p.started_ms - rec_ms) <= MATCH_WINDOW_MS and number_matches(p.number, rec.remote_number)
         ):  # fmt: skip
             _apply_annotation(rec, p.note, p.rating, p.quality)

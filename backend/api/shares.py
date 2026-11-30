@@ -3,19 +3,18 @@ need the admin's own re-authentication. A member shares the line's browser leg (
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select, update
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import close_user_sockets
 from ..database import get_db
 from ..deps import require_admin
-from ..models import CallRecord, SipProfile, User
-from ..models_contacts import Contact, bump_rev
-from ..models_features import FeatureButton
-from ..models_paging import PageButton
+from ..models import SipProfile, User
+from ..models_policy import OutboundPolicy as PolicyRow
 from ..models_shares import ProfileShare
-from ..profiles import sync_asterisk, web_password
+from ..profiles import drop_member_refs, sync_asterisk, web_password
 from .auth import reauth
+from .policy import to_policy
 
 router = APIRouter(prefix="/api/shares", tags=["shares"])
 
@@ -34,6 +33,9 @@ class ShareIn(BaseModel):
     user_id: int
     admin_password: str | None = Field(default=None, max_length=256)
     admin_totp: str | None = Field(default=None, max_length=16)
+    # A line is rendered with its OWNER's outbound policy. Sharing it with someone whose own policy is stricter lets
+    # them dial what the owner can, so that needs an explicit yes.
+    override_policy: bool = False
 
 
 class Reauth(BaseModel):
@@ -49,7 +51,7 @@ async def _rows(db: AsyncSession, profile_id: int | None = None) -> list[ShareOu
             member.c.username,
         )  # fmt: skip
         .join(SipProfile, SipProfile.id == ProfileShare.profile_id)
-        .join(owner, owner.c.id == SipProfile.owner_id)
+        .join(owner, owner.c.id == SipProfile.owner_id)  # owner-only: joins a line to its owner's name
         .join(member, member.c.id == ProfileShare.user_id)
         .order_by(ProfileShare.profile_id, member.c.username)
     )
@@ -78,7 +80,7 @@ async def share_line(
     user = await db.get(User, body.user_id)
     if not profile or not user:
         raise HTTPException(404, "Line or user not found")
-    if user.id == profile.owner_id:
+    if user.id == profile.owner_id:  # owner-only: an owner is never a member
         raise HTTPException(400, "That user already owns this line")
     if user.is_disabled:
         raise HTTPException(400, "That user is disabled")
@@ -86,6 +88,14 @@ async def share_line(
         select(ProfileShare.id).where(ProfileShare.profile_id == profile.id, ProfileShare.user_id == user.id)
     ):
         raise HTTPException(409, "Already shared with that user")
+    member_policy = to_policy(await db.get(PolicyRow, user.id))
+    if member_policy.enforcing and member_policy != to_policy(await db.get(PolicyRow, profile.owner_id)):
+        if not body.override_policy:
+            raise HTTPException(
+                409,
+                "policy_mismatch: this user has an outbound call policy, but a shared line follows the owner's "
+                "policy, so they could dial numbers their own policy blocks. Share anyway to allow that.",
+            )
     db.add(ProfileShare(profile_id=profile.id, user_id=user.id, created_by=admin.id))
     await db.commit()
     return next(r for r in await _rows(db, profile.id) if r.user_id == user.id)
@@ -111,23 +121,9 @@ async def unshare_line(
     if not share or not profile:
         raise HTTPException(404, "Share not found")
     await db.delete(share)
-    # the member's leftovers on that line: history keeps its rows but loses the line (ids are reused), buttons go
-    await db.execute(
-        update(CallRecord)
-        .where(CallRecord.owner_id == user_id, CallRecord.profile_id == profile_id)
-        .values(profile_id=None)
-    )
-    await db.execute(delete(PageButton).where(PageButton.owner_id == user_id, PageButton.profile_id == profile_id))
-    await db.execute(
-        delete(FeatureButton).where(FeatureButton.owner_id == user_id, FeatureButton.profile_id == profile_id)
-    )
-    moved = await db.execute(
-        update(Contact)
-        .where(Contact.owner_id == user_id, Contact.preferred_profile_id == profile_id)
-        .values(preferred_profile_id=None)
-    )
-    if moved.rowcount:
-        await bump_rev(db, user_id)
+    # the member's leftovers on that line: history keeps its rows but loses the line (ids are reused); buttons,
+    # preferred-line contacts and a directory entry built on it go
+    await drop_member_refs(db, user_id, [profile_id])
     await db.commit()
     web_password(profile, rotate=True)
     close_user_sockets(user_id)

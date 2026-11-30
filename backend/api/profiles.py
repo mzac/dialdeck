@@ -7,13 +7,13 @@ from ..asterisk.manager import asterisk
 from ..asterisk.render import BROWSER_DOMAIN, endpoint_names
 from ..database import get_db
 from ..deps import current_user, require_admin
-from ..models_contacts import Contact, bump_rev
 from ..models_paging import PageButton
-from ..models import CallRecord, ProfileSettings, SipProfile, User
+from ..models import ProfileSettings, SipProfile, User
 from ..models_shares import ProfileShare
 from ..profiles import (
     LineOut,
     accessible_profile,
+    detach_profile_refs,
     forget_web_password,
     outs,
     outs_for,
@@ -30,7 +30,7 @@ router = APIRouter(prefix="/api/profiles", tags=["profiles"])
 async def _clear_other_defaults(db: AsyncSession, user: User, keep_id: int) -> None:
     await db.execute(
         update(SipProfile)  # owner-only: your own default line
-        .where(SipProfile.owner_id == user.id, SipProfile.id != keep_id)
+        .where(SipProfile.owner_id == user.id, SipProfile.id != keep_id)  # owner-only: the user's own default line
         .values(is_default=False)
     )
 
@@ -66,7 +66,9 @@ async def list_profiles(user: User = Depends(current_user), db: AsyncSession = D
     shared = select(ProfileShare.profile_id).where(ProfileShare.user_id == user.id)
     rows = await db.scalars(
         select(SipProfile)  # owner-only: plus the shared ones
-        .where((SipProfile.owner_id == user.id) | SipProfile.id.in_(shared))
+        .where(
+            (SipProfile.owner_id == user.id) | SipProfile.id.in_(shared)  # owner-only: own lines plus shared ones
+        )  # owner-only: own lines plus shared ones (the OR)
         .order_by(SipProfile.id)
     )
     return await outs_for(db, user, rows)
@@ -82,23 +84,17 @@ async def _create(body: ProfileCreate, owner: User, db: AsyncSession) -> dict:
 async def _delete(p: SipProfile, owner: User, db: AsyncSession) -> None:
     was_default = p.is_default
     # profile ids can be reused by SQLite: detach history so it never points at a future profile
-    await db.execute(update(CallRecord).where(CallRecord.profile_id == p.id).values(profile_id=None))
+    await detach_profile_refs(db, [p.id])  # every user's history / preferred line / directory entry, members included
     await db.execute(delete(ProfileSettings).where(ProfileSettings.profile_id == p.id))
     await db.execute(delete(ProfileShare).where(ProfileShare.profile_id == p.id))  # ids are reused
     await db.execute(delete(PageButton).where(PageButton.profile_id == p.id))
-    # same for contacts' preferred line (ids are reused)
-    moved = await db.execute(
-        update(Contact)  # owner-only: the owner's contacts
-        .where(Contact.owner_id == owner.id, Contact.preferred_profile_id == p.id)
-        .values(preferred_profile_id=None)
-    )
-    if moved.rowcount:
-        await bump_rev(db, owner.id)
     await db.delete(p)
     await db.flush()
     if was_default:
         nxt = await db.scalar(
-            select(SipProfile).where(SipProfile.owner_id == owner.id).order_by(SipProfile.id)
+            select(SipProfile)
+            .where(SipProfile.owner_id == owner.id)  # owner-only: admin view of one user's lines
+            .order_by(SipProfile.id)  # owner-only: admin view of one user's lines
         )  # owner-only
         if nxt:
             nxt.is_default = True
@@ -235,7 +231,11 @@ async def status(user: User = Depends(current_user), db: AsyncSession = Depends(
     st = (
         await asterisk.status() if config.ASTERISK_ENABLED else {"asterisk": "disabled", "upstream": {}, "browsers": {}}
     )
-    q = select(SipProfile, User.username).join(User, User.id == SipProfile.owner_id).order_by(SipProfile.id)
+    q = (
+        select(SipProfile, User.username)
+        .join(User, User.id == SipProfile.owner_id)  # owner-only: join
+        .order_by(SipProfile.id)  # owner-only: joins a line to its owner's name
+    )  # owner-only: joins a line to its owner's name
     if user.role != "admin":
         shared = select(ProfileShare.profile_id).where(ProfileShare.user_id == user.id)
         q = q.where((SipProfile.owner_id == user.id) | SipProfile.id.in_(shared))  # owner-only: plus shared lines

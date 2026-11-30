@@ -126,7 +126,9 @@ async def list_buttons(user: User = Depends(current_user), db: AsyncSession = De
 async def create_button(body: PageCreate, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     p = await accessible_profile(db, user, body.profile_id)  # your own line or one shared with you
     await _refuse_emergency(db, user, body.target)
-    n = await db.scalar(select(func.count(PageButton.id)).where(PageButton.profile_id == p.id))
+    n = await db.scalar(
+        select(func.count(PageButton.id)).where(PageButton.profile_id == p.id, PageButton.owner_id == user.id)
+    )
     if (n or 0) >= MAX_PER_LINE:
         raise HTTPException(409, f"At most {MAX_PER_LINE} page buttons per line")
     b = PageButton(owner_id=user.id, profile_id=p.id, label=body.label, target=body.target)

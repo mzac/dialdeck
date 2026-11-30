@@ -19,6 +19,7 @@ export default function LineSharing() {
   const [lineId, setLineId] = useState("");
   const [userId, setUserId] = useState("");
   const [error, setError] = useState("");
+  const [warn, setWarn] = useState("");
 
   const fetchAll = useCallback(
     () => Promise.all([api.get<Share[]>("/api/shares"), api.get<Status>("/api/status"), api.get<User[]>("/api/users")]),
@@ -45,15 +46,29 @@ export default function LineSharing() {
   // owners and existing members can't be picked twice
   const candidates = users.filter((u) => u.username !== line?.owner && !shares.some((s) => String(s.profile_id) === lineId && s.user_id === u.id));
 
-  function add(e: FormEvent) {
-    e.preventDefault();
+  function share(override: boolean) {
     if (!line || !member) return;
     setError("");
+    setWarn("");
     ask(t("shares.confirmAdd", { line: line.label, user: member.username }), async (c) => {
-      await api.post("/api/shares", { profile_id: line.id, user_id: member.id, ...c });
+      try {
+        await api.post("/api/shares", { profile_id: line.id, user_id: member.id, override_policy: override, ...c });
+      } catch (err) {
+        // the member's own outbound policy is stricter than the line's: ask before sharing anyway
+        if ((err as Error).message.startsWith("policy_mismatch")) {
+          setWarn(t("shares.policyWarn", { user: member.username }));
+          return;
+        }
+        throw err;
+      }
       setUserId("");
       await load();
     });
+  }
+
+  function add(e: FormEvent) {
+    e.preventDefault();
+    share(false);
   }
 
   function remove(s: Share) {
@@ -108,6 +123,14 @@ export default function LineSharing() {
           ))}
         </select>
         {error && <p className="text-sm text-danger">{error}</p>}
+        {warn && (
+          <div role="alert" className="space-y-2 rounded-lg border border-warn/40 bg-warn/10 p-3 text-sm">
+            <p>{warn}</p>
+            <button type="button" className="btn-ghost min-h-9 px-3 text-sm" onClick={() => share(true)}>
+              {t("shares.shareAnyway")}
+            </button>
+          </div>
+        )}
         <button className="btn-primary w-full" disabled={!line || !member}>
           {t("shares.add")}
         </button>

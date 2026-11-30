@@ -13,7 +13,15 @@ from ..models_prefs import UserPrefs, UserRingtone
 from . import ringtones
 from .auth import reauth
 from ..asterisk.render import endpoint_names
-from ..profiles import forget_web_password, rotate_web_passwords, sync_asterisk, upstream_states
+from ..models_shares import ProfileShare
+from ..profiles import (
+    detach_profile_refs,
+    drop_member_refs,
+    forget_web_password,
+    rotate_web_passwords,
+    sync_asterisk,
+    upstream_states,
+)
 from ..sso import delete_user_auth_data
 from ..schemas import UserCreate, UserOut, UserUpdate
 
@@ -32,7 +40,7 @@ async def list_users(_: User = Depends(require_admin), db: AsyncSession = Depend
     with_totp = set((await db.scalars(select(UserTotp.user_id).where(UserTotp.enabled.is_(True)))).all())
     out = []
     for u in users:
-        mine = [p for p in profiles if p.owner_id == u.id]
+        mine = [p for p in profiles if p.owner_id == u.id]  # owner-only: admin user manager counts a user's own lines
         o = UserOut.model_validate(u)
         o.lines_total = len(mine)
         o.totp_enabled = u.id in with_totp
@@ -95,7 +103,12 @@ async def update_user(
     await db.commit()
     if body.is_disabled or body.password:  # a role change alone must not drop the user's live calls
         close_user_sockets(user.id)
-        await rotate_web_passwords(db, user.id)
+        await rotate_web_passwords(db, user.id, include_shared=bool(body.is_disabled))
+    if body.is_disabled:  # a disabled user keeps no shared lines (and gets none of their calls or pushes)
+        gone = list(await db.scalars(select(ProfileShare.profile_id).where(ProfileShare.user_id == user.id)))
+        await db.execute(delete(ProfileShare).where(ProfileShare.user_id == user.id))
+        await drop_member_refs(db, user.id, gone)
+        await db.commit()
     if body.is_disabled is not None:
         await sync_asterisk(db)  # disabled users' profiles stop registering
     return user
@@ -108,10 +121,18 @@ async def delete_user(user_id: int, admin: User = Depends(require_admin), db: As
         raise HTTPException(404, "User not found")
     if user.id == admin.id:
         raise HTTPException(400, "You can't delete yourself")
-    for pid in await db.scalars(select(SipProfile.id).where(SipProfile.owner_id == user.id)):
+    own_ids = list(
+        await db.scalars(select(SipProfile.id).where(SipProfile.owner_id == user.id))  # owner-only: admin user manager
+    )  # owner-only: admin user manager: the deleted user's lines
+    for pid in own_ids:
         forget_web_password(pid)
+    await detach_profile_refs(
+        db, own_ids, except_user=user.id
+    )  # other users' (members') history / contacts / listings must not keep ids
     await delete_user_auth_data(db, user.id)  # TOTP secrets + SSO links (ids get reused)
-    await db.execute(delete(SipProfile).where(SipProfile.owner_id == user.id))
+    await db.execute(
+        delete(SipProfile).where(SipProfile.owner_id == user.id)  # owner-only: admin user manager
+    )  # owner-only: admin user manager: the deleted user's lines
     await db.execute(delete(PushSubscription).where(PushSubscription.user_id == user.id))
     await db.execute(delete(CallRecord).where(CallRecord.owner_id == user.id))
     await db.execute(delete(Favorite).where(Favorite.owner_id == user.id))
