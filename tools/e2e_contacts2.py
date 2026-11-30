@@ -85,11 +85,25 @@ def checks(browser, alice, bob, h) -> None:
         alice.get_by_role("button", name="Hang up").click()
         time.sleep(1)
 
-    # cleanup: delete everything this module created
+    # cleanup: delete everything this module created. Bob's screen is still settling after the call (incoming dialog
+    # closing, list re-rendering), which can re-mount the detail view under a click: wait, then retry each delete.
+    expect(bob.get_by_role("dialog", name="Incoming call")).to_have_count(0, timeout=15000)
     bob.get_by_role("button", name="Contacts").click()
+    left = []
     for n in ["Ring Alice", *NAMES]:
-        bob.get_by_text(n).first.click()
-        bob.get_by_label("Delete contact").click()
-        bob.get_by_role("alertdialog").get_by_role("button", name="Delete").click()
-        expect(bob.get_by_text(n)).to_have_count(0, timeout=15000)
+        for attempt in range(3):
+            if attempt and bob.get_by_text(n).count() == 0:
+                break  # an earlier attempt deleted it after all
+            try:
+                bob.get_by_text(n).first.click(timeout=10000)
+                bob.get_by_label("Delete contact").click(timeout=10000)
+                bob.get_by_role("alertdialog").get_by_role("button", name="Delete").click(timeout=10000)
+                expect(bob.get_by_text(n)).to_have_count(0, timeout=15000)
+                break
+            except Exception:  # noqa: BLE001  (Playwright TimeoutError/AssertionError): go back to the list and retry
+                bob.keyboard.press("Escape")
+                bob.get_by_role("button", name="Contacts").click()
+        else:
+            left.append(n)
+    check("contacts cleanup: everything this module created is deleted", not left, f"left={left}")
     bob.get_by_role("button", name="Phone", exact=True).click()
