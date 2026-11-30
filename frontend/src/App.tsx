@@ -27,6 +27,7 @@ import { useUpdateAvailable } from "./lib/version";
 const Contacts = lazy(() => import("./pages/Contacts"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 const Profiles = lazy(() => import("./pages/Profiles"));
+const Account = lazy(() => import("./pages/Account"));
 const Diagnostics = lazy(() => import("./pages/Diagnostics"));
 const StatusPage = lazy(() => import("./pages/Status"));
 const Users = lazy(() => import("./pages/Users"));
@@ -218,6 +219,7 @@ export default function App() {
         (callDetail ? <CallDetail number={callDetail.number} name={callDetail.name} onBack={() => setPage("recents")} /> : <Recents />)}
       {page === "status" && <StatusPage />}
       {page === "diag" && <Diagnostics />}
+      {page === "account" && <Account />}
       </Suspense>
       <IncomingCall />
       <IntercomBanner />

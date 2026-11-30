@@ -1,4 +1,5 @@
 import { currentPushEndpoint, unsubscribeThisDevice } from "./lib/push";
+import { syncOnSignIn } from "./lib/settingsSync";
 import { applyAppearance } from "./lib/theme";
 import { create } from "zustand";
 import { useContacts } from "./lib/contactsStore";
@@ -6,8 +7,8 @@ import { onAuthLost } from "./lib/events";
 import { adoptLegacyKeys, clearLegacyKeys, clearUserData, setStorageUser, uget, uset } from "./lib/storage";
 import { api, type Favorite, type Profile, type Status, type User } from "./api";
 
-export type Page = "phone" | "recents" | "contacts" | "profiles" | "settings" | "users" | "status" | "diag" | "adminsettings" | "logs" | "directory" | "features" | "calldetail";
-const PAGES: Page[] = ["phone", "recents", "contacts", "profiles", "settings", "users", "status", "diag", "adminsettings", "logs", "directory", "features", "calldetail"];
+export type Page = "phone" | "recents" | "contacts" | "profiles" | "settings" | "users" | "status" | "diag" | "adminsettings" | "logs" | "directory" | "features" | "calldetail" | "account";
+const PAGES: Page[] = ["phone", "recents", "contacts", "profiles", "settings", "users", "status", "diag", "adminsettings", "logs", "directory", "features", "calldetail", "account"];
 
 /** The page in the URL hash (#recents …), so reloads and the back button keep your place. */
 export function pageFromHash(): Page {
@@ -49,7 +50,7 @@ function applyLocalOrder(list: Favorite[]): Favorite[] {
   }
 }
 
-type Theme = "system" | "light" | "dark" | "amoled";
+export type Theme = "system" | "light" | "dark" | "amoled";
 
 /** N1: lib/theme.ts owns appearance (mode, accent, contrast, density); it re-reads storage. */
 export function applyTheme(_theme?: Theme) {
@@ -219,6 +220,7 @@ useApp.subscribe((s, prev) => {
   setStorageUser(id);
   if (id === null) return;
   adoptLegacyKeys(id);
+  void syncOnSignIn(); // P1: settings sync (after the per-user storage is bound)
   useApp.setState({ activeProfileId: Number(uget("profile")) || null, recentsSeenAt: Number(uget("recentsSeen")) || Date.now() });
 });
 

@@ -21,6 +21,7 @@ from . import (
     models_paging,
     models_reminders,
     models_speeddial,
+    models_uiprefs,
     models_screening,
     models_ops,
     models_provision,
@@ -63,6 +64,7 @@ from . import settings as app_settings
 from . import logbuffer
 from .api import logs as logs_api
 from .api import about as about_api
+from .api import account as account_api
 from .asterisk import ami
 from .asterisk.manager import asterisk
 from . import sipsrv
@@ -216,6 +218,7 @@ app.include_router(reminders.router)
 app.include_router(contactflags.router)
 app.include_router(paging.router)
 app.include_router(about_api.router)
+app.include_router(account_api.router)
 
 
 # Only the microphone and camera are used (plus PiP, fullscreen, wake lock and autoplay, which stay at their defaults).

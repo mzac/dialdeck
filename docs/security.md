@@ -293,3 +293,12 @@ BuildKit provenance. The workflow builds and pushes the image by digest only (no
 (a fixable CRITICAL finding fails the run; HIGH/CRITICAL results go to code scanning), and only then a final job
 applies `:latest`, `:edge`, `:X.Y.Z` and `:sha-...` to the scanned digest. Every third-party action is pinned to a full
 commit SHA (version in a trailing comment) and the jobs have only the permissions they need.
+
+## Account export, import and settings sync
+
+`/api/account/export` contains only the caller's own non-secret data. SIP, CardDAV, LDAP and other secrets and password hashes are never included; they are listed as "re-enter". `/api/account/import` caps the body at 5 MB before parsing, validates each section with the schema of its native endpoint, writes only under the caller's id, ignores any ids or roles in the file, creates no admin-only data, and only adds, never overwrites.
+
+Settings sync stores one small per-user JSON document of `dialdeck.*` browser keys (at most 16 KB), stamped by the server. The server refuses device ids, audio device choices, app-lock, permission-primer and intercom (auto-answer) keys, so they can't be synced even by a modified client. When a different person signs in on the same browser, the shared device-wide keys are replaced from that person's server copy, never pushed into their account.
+
+Avatars are magic-byte checked (no SVG), capped at 256 KB, stored under `DATA_DIR/avatars/<user id>/`, served only to their owner with `nosniff` and a sandbox CSP, and deleted with the user.
+

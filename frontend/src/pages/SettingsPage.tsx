@@ -1,4 +1,4 @@
-import { Activity, Ban, Bell, BookUser, BellOff, ChevronRight, Download, Hash, Info, KeyRound, LifeBuoy, LogOut, Play, ScrollText, ShieldCheck, Stethoscope, Settings as SettingsIcon, Users as UsersIcon } from "lucide-react";
+import { Activity, Ban, Bell, BookUser, BellOff, ChevronRight, Download, Hash, Info, KeyRound, LifeBuoy, LogOut, Play, ScrollText, ShieldCheck, Stethoscope, Settings as SettingsIcon, Users as UsersIcon, User as UserIcon } from "lucide-react";
 import AppearanceSection from "../components/settings/AppearanceSection";
 import TabsSection from "../components/settings/TabsSection";
 import HeadsetSection from "../components/settings/HeadsetSection";
@@ -105,6 +105,9 @@ export default function SettingsPage() {
                 <Screening />
               </Suspense>
             ),
+          },
+          {
+            key: "account", icon: UserIcon, label: t("account.title"), onClick: () => setPage("account"),
           },
           {
             key: "password", icon: KeyRound, label: "Change password", onClick: () => setPw(!pw),
