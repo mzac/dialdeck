@@ -182,10 +182,12 @@ def video_checks(browser, alice, bob, h) -> None:
         check("video: Remote video element shows pictures on both sides", all(w > 0 for w in widths), f"videoWidth={widths}")
         check("video: self view present", alice.locator('video[aria-label="Self view"]').count() == 1)
         _stall_recovers(h, alice, bob)
-        # #83 self-recovery hook: present on both sides; a healthy call needs no renegotiation (keyframe requests may
-        # happen during the deliberate stall above, so only restarts are held to 0)
+        # #83 self-recovery hook. The forced stall above drops frames in a transform while bytes keep flowing, so the
+        # engine's byte watcher is NOT exercised by it: here we only check the hook exists, and that a healthy call
+        # (bytes flowing) needed no ICE restart.
         rec = {n: p.evaluate("typeof window.dialdeck.videoRecoveries === 'function' ? window.dialdeck.videoRecoveries() : null") for n, p in (("alice", alice), ("bob", bob))}
         check("video: window.dialdeck.videoRecoveries() exists on both sides", all(isinstance(v, dict) for v in rec.values()), str(rec))
+        check("video: no recovery ICE restart on a healthy call", all(r.get("restarts", 0) == 0 for v in rec.values() if isinstance(v, dict) for r in v.values()), str(rec))
         print(f"  video recoveries: {rec}")
         ep = h.ast("pjsip show endpoint p1-web")
         rt = (re.search(r"(?m)^\s*rtp_timeout\s*:\s*(\d+)", ep) or [None, "?"])[1]

@@ -47,9 +47,6 @@ import { useApp } from "../store";
 import { PAUSE_MS, type PostDialToken, splitDialInput, stripPostDial, tokenizePostDial, modifyOpusFmtp } from "./dtmf";
 import { newWatch, stepWatch, type WatchSample, type WatchState } from "./videoWatch";
 
-// SIP INFO body that asks the far end for a keyframe; Asterisk (res_pjsip_dtmf_info) queues a video update from it.
-const FIR_XML =
-  '<?xml version="1.0" encoding="utf-8" ?><media_control><vc_primitive><to_encoder><picture_fast_update/></to_encoder></vc_primitive></media_control>';
 import {
   allowedHeaders,
   dialInterceptors,
@@ -302,6 +299,9 @@ type Leg = {
   forcing?: boolean; // we are tearing the socket down on purpose: not a failure
 };
 
+// SIP INFO body that asks the far end for a keyframe; chan_pjsip turns application/media_control+xml into a video update.
+const FIR_XML =
+  '<?xml version="1.0" encoding="utf-8" ?><media_control><vc_primitive><to_encoder><picture_fast_update/></to_encoder></vc_primitive></media_control>';
 const REFRESH_MIN_MS = 5000; // at most one web-credential fetch per line per 5 s
 
 class PhoneEngine {
@@ -1960,7 +1960,13 @@ class PhoneEngine {
     this.refreshVideo();
     const call = usePhone.getState().call;
     const vt = this.videoTransceiver();
-    if (!call || call.state !== "active" || !call.remoteVideo || !vt) return;
+    if (!call || call.state !== "active") return;
+    if (!call.remoteVideo || !vt) {
+      // no remote video expected: keep the stall watch disarmed so a later resume starts from a clean baseline
+      const w = this.videoWatches.get(call.id);
+      if (w) stepWatch(w, { now: Date.now(), videoBytes: w.videoBytes, audioBytes: w.audioBytes, expected: false });
+      return;
+    }
     let frames = 0;
     let videoBytes = 0;
     let audioBytes = 0;
@@ -2013,7 +2019,7 @@ class PhoneEngine {
     const secs = Math.round((sample.now - w.videoGrewAt) / 1000);
     if (act === "keyframe") {
       logEvent(`video stalled ${secs} s while audio flows: requesting a keyframe (attempt ${w.keyframes})`);
-      // Asterisk turns a SIP INFO picture_fast_update into a video update toward the other leg (RTCP FIR/PLI), the
+      // chan_pjsip turns a SIP INFO picture_fast_update into a video update toward the other leg (RTCP FIR/PLI), the
       // same relay the browser's own PLI takes; generateKeyFrame() refreshes OUR outgoing stream for the far end.
       void e.session
         .info({ requestOptions: { body: { contentDisposition: "render", contentType: "application/media_control+xml", content: FIR_XML } } })
@@ -2028,7 +2034,13 @@ class PhoneEngine {
       return;
     }
     logEvent(`video still stalled: renegotiating (ICE restart, attempt ${w.restarts})`);
-    void this.sendHold(e, false, { iceRestart: true, timeout: 6000 }).then((r) => logEvent(`video recovery ICE restart: ${r}`));
+    const op = Promise.resolve(true).then(async () => {
+      const r = await this.sendHold(e, false, { iceRestart: true, timeout: 6000 });
+      logEvent(`video recovery ICE restart: ${r}`);
+      return r === "ok";
+    });
+    e.holdOp = op; // later hold/resume requests queue behind it
+    void op.finally(() => e.holdOp === op && (e.holdOp = undefined));
   }
 
   /** Debug/E2E: recovery attempts per call id (keyframe requests and renegotiations). */

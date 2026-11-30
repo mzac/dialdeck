@@ -35,9 +35,29 @@ describe("stepWatch", () => {
     expect(run(60, () => 0, undefined, false).acts).toEqual([]);
   });
   it("rate-limits restarts per call and spaces them", () => {
-    const { acts } = run(300, () => 4000);
+    // video flows 3 s out of every 40 s, then dies: each episode may restart once, at most MAX_RESTARTS in all
+    const { acts } = run(400, (t) => (Math.floor(t / 40) * 3 + Math.min(t % 40, 3)) * 1000);
     const restarts = acts.filter((a) => a[1] === "restart").map((a) => a[0]);
     expect(restarts.length).toBe(MAX_RESTARTS);
     expect(restarts[1]! - restarts[0]!).toBeGreaterThanOrEqual(RESTART_COOLDOWN_MS / 1000);
+  });
+  it("never flowed (far end sends no video) → no action, ever", () => {
+    expect(run(120, () => 0).acts).toEqual([]);
+  });
+  it("one keyframe and one restart per dead episode, then silence until bytes flow again", () => {
+    const { acts } = run(200, (t) => (t < 5 ? t * 1000 : 4000));
+    expect(acts).toEqual([
+      [8, "keyframe"],
+      [12, "restart"],
+    ]);
+  });
+  it("a sample gap (hold, focus switch) re-baselines instead of firing on stale timers", () => {
+    const s = newWatch(0);
+    for (let t = 1; t <= 5; t++) stepWatch(s, { now: t * 1000, videoBytes: t * 1000, audioBytes: t * 100, expected: true });
+    // 60 s unwatched, video now flat but audio growing
+    const a = stepWatch(s, { now: 65000, videoBytes: 5000, audioBytes: 9000, expected: true });
+    expect(a).toBeNull();
+    expect(s.armed).toBe(false);
+    expect(stepWatch(s, { now: 66000, videoBytes: 5000, audioBytes: 9100, expected: true })).toBeNull();
   });
 });
