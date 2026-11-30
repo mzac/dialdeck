@@ -85,3 +85,62 @@ def checks(browser, alice, bob, mod) -> None:
             except Exception:  # noqa: BLE001
                 pass
         time.sleep(2)
+
+
+BYTES_IN = (
+    "(async () => { const pc = window.dialdeck.getPeerConnection(); const st = await pc.getStats();"
+    " let n = 0; st.forEach(r => { if (r.type === 'inbound-rtp' && r.kind === 'audio') n = r.bytesReceived; }); return n; })()"
+)
+
+
+def checks_k2(browser, alice, bob, mod) -> None:
+    """K2: Low bandwidth lands in the SDP we send; Call volume 200 % keeps audio flowing; the mic switch keeps processing.
+
+    Needs alice signed in and idle on the dialer (call it from e2e.py's main() after `checks`).
+    Prefs live in localStorage (`dialdeck.audio`), so alice reloads after seeding them.
+    """
+    check = mod.check
+    try:
+        alice.evaluate("localStorage.setItem('dialdeck.audio', JSON.stringify({lowBandwidth: true}))")
+        alice.reload()
+        expect(alice.get_by_label("Number")).to_be_visible(timeout=20000)
+        alice.get_by_label("Number").fill("600")
+        alice.get_by_role("button", name="Call", exact=True).click()
+        expect(alice.get_by_role("button", name="Hang up")).to_be_visible(timeout=15000)
+        expect(alice.get_by_role("button", name="Mute", exact=True)).to_be_enabled(timeout=15000)
+        sdp = alice.evaluate("window.dialdeck.localSdp()")
+        check("Low bandwidth: local SDP has useinbandfec=1", "useinbandfec=1" in sdp)
+        check("Low bandwidth: local SDP has usedtx=1", "usedtx=1" in sdp)
+        check("Low bandwidth: local SDP has maxaveragebitrate=16000", "maxaveragebitrate=16000" in sdp)
+
+        # in-call Audio sheet: volume to 200 %, audio still flows through the graph
+        alice.get_by_role("button", name="Audio", exact=True).click()
+        dlg = alice.get_by_role("dialog", name="Audio devices")
+        expect(dlg).to_be_visible(timeout=10000)
+        vol = dlg.get_by_label("Call volume")
+        vol.fill("200")
+        before = alice.evaluate(BYTES_IN)
+        time.sleep(2)
+        after = alice.evaluate(BYTES_IN)
+        check("Call volume 200 %: bytesReceived keeps growing", after > before, f"{before} -> {after}")
+
+        # processing survives a microphone switch: the new track keeps echo cancellation on
+        mics = dlg.get_by_role("radiogroup", name="Microphone").get_by_role("radio")
+        if mics.count() > 1:
+            mics.nth(1).click()
+            time.sleep(1)
+        ec = alice.evaluate(
+            "(() => { const pc = window.dialdeck.getPeerConnection();"
+            " const s = pc.getSenders().find(x => x.track && x.track.kind === 'audio');"
+            " return s ? s.track.getSettings().echoCancellation : null; })()"
+        )
+        check("echo cancellation still on after the mic choice", ec is not False, f"echoCancellation={ec}")
+        dlg.get_by_role("button", name="Close").click()
+        alice.get_by_role("button", name="Hang up").click()
+        expect(alice.get_by_label("Number")).to_be_visible(timeout=15000)
+    except AssertionError as e:
+        check("audio K2 (Low bandwidth / volume)", False, " | ".join(str(e).splitlines()[:3]))
+        mod.shot(alice, "41x-fail-alice")
+    finally:
+        alice.evaluate("localStorage.removeItem('dialdeck.audio')")
+        alice.reload()

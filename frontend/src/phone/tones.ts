@@ -405,6 +405,31 @@ export function holdBeep() {
   }
 }
 
+/** #121: short call-state tones in the earpiece (not the ringer): connect rises, disconnect falls, hold on/off. */
+export function connectTone() {
+  safe(() => {
+    play([660], 0.08, 0.04, 0);
+    play([880], 0.1, 0.04, 0.1);
+  });
+}
+export function disconnectTone() {
+  safe(() => {
+    play([880], 0.08, 0.04, 0);
+    play([480], 0.14, 0.04, 0.1);
+  });
+}
+export function holdTone(on: boolean) {
+  safe(() => (on ? play([520], 0.1, 0.04) : play([700], 0.1, 0.04)));
+}
+function safe(fn: () => void) {
+  try {
+    unlockAudio();
+    fn();
+  } catch {
+    /* audio blocked: skip the tone */
+  }
+}
+
 /** #68: a two-note chime at a minute mark. */
 export function markChime() {
   try {

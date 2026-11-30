@@ -64,7 +64,8 @@ import {
 } from "./hooks";
 import { wsUrl as wsUrlOf } from "../lib/base";
 import { sleep, wantsCredRetry, WeakNetMonitor, watchLifecycle, watchNetwork, withTimeout } from "./resilience";
-import { startCallWaitingTone, startRingback, startRingtone, stopTones, unlockAudio } from "./tones";
+import { startCallWaitingTone, startRingback, startRingtone, stopTones, unlockAudio, connectTone, disconnectTone, holdTone } from "./tones";
+import { bindAudio } from "../lib/audioPrefs";
 
 export type RegState = "off" | "connecting" | "registered" | "failed";
 export type CallState = "dialing" | "ringing" | "incoming" | "active" | "ended";
@@ -250,7 +251,9 @@ const slimFactory: SessionDescriptionHandlerFactory = (session, options) => {
   sdh.getDescription = async (o, m) => {
     const d = await getDescription(o, m);
     const body = slimVideoSdp(d.body);
-    return { ...d, body: mediaPrefs.opus ? modifyOpusFmtp(body, mediaPrefs.opus) : body };
+    const out = mediaPrefs.opus ? modifyOpusFmtp(body, mediaPrefs.opus) : body;
+    (sdh as { sentSdp?: string }).sentSdp = out; // what we really sent, for localSdp()
+    return { ...d, body: out };
   };
   return sdh;
 };
@@ -1706,7 +1709,8 @@ class PhoneEngine {
       const sender = this.pcOf(e)?.getSenders().find((x) => x.track?.kind === "audio");
       if (!sender) continue;
       try {
-        const st = await navigator.mediaDevices.getUserMedia({ audio: deviceId ? { deviceId: { exact: deviceId } } : true }); // "" = system default
+        // "" = system default. Keep the echo/noise/gain choices (K2) on the new track.
+        const st = await navigator.mediaDevices.getUserMedia({ audio: { ...(deviceId ? { deviceId: { exact: deviceId } } : {}), ...mediaPrefs.audio } });
         const t = st.getAudioTracks()[0]!;
         const c = getCall(e.id);
         t.enabled = !(c?.muted || c?.held);
@@ -1717,6 +1721,19 @@ class PhoneEngine {
         return;
       }
     }
+  }
+
+  /** Re-apply the echo/noise/gain constraints (mediaPrefs.audio) to the live microphone tracks. */
+  async applyAudioConstraints() {
+    for (const e of this.entries.values()) {
+      const t = this.pcOf(e)?.getSenders().find((x) => x.track?.kind === "audio")?.track;
+      if (t && mediaPrefs.audio) await t.applyConstraints(mediaPrefs.audio).catch(() => {});
+    }
+  }
+
+  /** The SDP this browser last sent for a call (the focused one by default); "" if none. */
+  localSdp(id?: string): string {
+    return ((this.entryOf(id)?.session.sessionDescriptionHandler as { sentSdp?: string } | undefined)?.sentSdp) ?? "";
   }
 
   /** Send tones on the focused call (or `opts.id`). Hooks may swallow a digit; every sent digit fires a `dtmf` event. */
@@ -2128,5 +2145,17 @@ function describe(code: number, reason: string, ringing = false): { endReason: s
 }
 
 export const phone = new PhoneEngine();
+bindAudio(
+  {
+    setMediaPrefs: (p) => phone.setMediaPrefs(p),
+    setRemoteAudioProcessor: (fn) => phone.setRemoteAudioProcessor(fn),
+    applyAudioConstraints: () => phone.applyAudioConstraints(),
+    onAnswered: (fn) => void events.on("answered", () => fn()),
+    onHeld: (fn) => void events.on("held", (_c, h) => fn(h)),
+    onEnded: (fn) => void events.on("ended", (_c, s) => fn(!s.failed || s.durationS > 0)),
+    liveCalls: () => phone["entries"].size,
+  },
+  { connect: connectTone, disconnect: disconnectTone, hold: holdTone },
+);
 // merge: tones.ts already registered window.dialdeck.ringtone()
 Object.assign(window as unknown as { dialdeck: PhoneEngine }, { dialdeck: Object.assign(phone, (window as unknown as { dialdeck?: object }).dialdeck ?? {}) });
