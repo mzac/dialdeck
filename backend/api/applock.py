@@ -7,6 +7,7 @@ sign in with the account password. The account password is accepted too (the fal
 the same limits. State is in memory (a restart forgets it, like the login throttles).
 """
 
+import math
 import re
 import time
 from dataclasses import dataclass
@@ -36,34 +37,64 @@ _clock = time.monotonic  # tests replace this
 class _State:
     fails: int = 0
     locked_until: float = 0.0
+    revoked: bool = False
+    last: float = 0.0
+
+
+Key = tuple[int, str | None]  # (user id, session id); the session id is None only for proxy-header sign-in (no cookie)
+DECAY = 3600  # seconds without a try before an old failure count is forgotten
+MAX_LOCK = 3600
 
 
 class AppLockThrottle:
+    """Counts tries per (user, session). The try is counted by `begin()` BEFORE the PIN is checked and before any await,
+    so parallel requests can't each get a free guess: at most 5 guesses run before the lockout, and the 10th try marks
+    the session revoked at once (the marker stays, later tries are refused without being checked).
+    A correct answer resets only THAT session's counter, so the owner unlocking never clears an attacker's count on
+    another session. A proxy-header sign-in has no session id: its tries are counted per user and never reset by a
+    success (they only decay after an hour), and the 10th try just keeps it locked (there is no session to revoke)."""
+
     def __init__(self) -> None:
-        self.state: dict[int, _State] = {}
+        self.state: dict[Key, _State] = {}
 
-    def wait(self, uid: int) -> int:
-        st = self.state.get(uid)
+    def wait(self, key: Key) -> int:
+        st = self.state.get(key)
         left = (st.locked_until - _clock()) if st else 0
-        return int(left) + 1 if left > 0 else 0
+        return math.ceil(left) if left > 0 else 0
 
-    def fail(self, uid: int) -> tuple[int, bool]:
-        """Record a wrong try. Returns (seconds locked out now, session must be revoked)."""
+    def begin(self, key: Key) -> tuple[str, int]:
+        """("go", 0): check it. ("locked", seconds) or ("revoked", 0): refuse without checking."""
         if len(self.state) > 5000:
             self.state.clear()
-        st = self.state.setdefault(uid, _State())
-        st.fails += 1
+        now_ = _clock()
+        st = self.state.setdefault(key, _State(last=now_))
+        if st.revoked:
+            return "revoked", 0
+        if st.locked_until > now_:
+            return "locked", math.ceil(st.locked_until - now_)
+        if st.fails and now_ - st.last > DECAY:
+            st.fails = 0
+        st.last = now_
+        st.fails += 1  # counted now; `succeed` takes it back
         if st.fails >= REVOKE_AT:
-            self.state.pop(uid, None)
-            return 0, True
-        if st.fails >= LOCK_AFTER:
-            secs = LOCK_BASE * 2 ** (st.fails - LOCK_AFTER)
-            st.locked_until = _clock() + secs
-            return secs, False
-        return 0, False
+            if key[1] is not None:
+                st.revoked = True  # the check of this one try still runs; every concurrent one is refused
+            st.locked_until = now_ + MAX_LOCK
+        elif st.fails >= LOCK_AFTER:
+            st.locked_until = now_ + min(MAX_LOCK, LOCK_BASE * 2 ** (st.fails - LOCK_AFTER))
+        return "go", 0
 
-    def reset(self, uid: int) -> None:
-        self.state.pop(uid, None)
+    def succeed(self, key: Key) -> None:
+        if key[1] is not None:
+            self.state.pop(key, None)
+
+    def is_revoked(self, key: Key) -> bool:
+        st = self.state.get(key)
+        return bool(st and st.revoked)
+
+    def reset_user(self, uid: int) -> None:
+        for k in [k for k in self.state if k[0] == uid]:
+            del self.state[k]
 
 
 applock_throttle = AppLockThrottle()
@@ -102,7 +133,7 @@ async def set_pin(
     else:
         db.add(AppLockPin(user_id=user.id, pin_hash=hash_password(body.pin)))
     await db.commit()
-    applock_throttle.reset(user.id)
+    applock_throttle.reset_user(user.id)
     return {"set": True}
 
 
@@ -133,31 +164,37 @@ async def verify(
     """Check the PIN (or, as the fallback, the account password). 403 wrong, 429 locked out, 401 `session_revoked`."""
     if (body.pin is None) == (body.password is None):
         raise HTTPException(400, "Send a PIN or the password")
-    wait = applock_throttle.wait(user.id)
-    if wait:
+    sid = current_sid(request)
+    key: Key = (user.id, sid)
+    verdict, wait = applock_throttle.begin(key)  # counts this try before anything is awaited (parallel requests)
+    if verdict == "locked":
         return _locked(wait)
+    if verdict == "revoked":
+        return await _revoke(db, user, sid)
     if body.pin is not None:
         row = await db.get(AppLockPin, user.id)
         if row is None:
+            applock_throttle.succeed(key)  # not a guess: nothing to check against
             raise HTTPException(400, "No PIN is set")
         ok = bool(PIN_RE.match(body.pin)) and verify_password(body.pin, row.pin_hash)
     else:
         ok = verify_password(body.password or "", user.password_hash)
     if ok:
-        applock_throttle.reset(user.id)
+        applock_throttle.succeed(key)
         return {"ok": True}
-    secs, revoke = applock_throttle.fail(user.id)
-    if revoke:
-        sid = current_sid(request)
-        if sid:
-            await revoke_sessions(db, user.id, only=sid)
-            await db.commit()
-            close_user_sockets(user.id, only_sid=sid)
-        resp = JSONResponse({"detail": "session_revoked"}, status_code=401)
-        resp.delete_cookie(COOKIE_NAME)
-        return resp
+    if applock_throttle.is_revoked(key):
+        return await _revoke(db, user, sid)
+    secs = applock_throttle.wait(key)
     if secs:
         return _locked(secs)
-    raise HTTPException(
-        403, "Wrong PIN" if body.pin is not None else "Wrong password"
-    )  # not 401: that signs the UI out
+    raise HTTPException(403, "Wrong PIN" if body.pin is not None else "Wrong password")  # not 401: signs the UI out
+
+
+async def _revoke(db: AsyncSession, user: User, sid: str | None) -> JSONResponse:
+    if sid:
+        await revoke_sessions(db, user.id, only=sid)
+        await db.commit()
+        close_user_sockets(user.id, only_sid=sid)
+    resp = JSONResponse({"detail": "session_revoked"}, status_code=401)
+    resp.delete_cookie(COOKIE_NAME)
+    return resp

@@ -24,6 +24,7 @@ class UserMode(Base):
     mode: Mapped[str] = mapped_column(String(8), default="normal")  # normal | simple | kiosk | guest
     set_by_admin: Mapped[bool] = mapped_column(Boolean, default=False)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # guests only
+    cleaned: Mapped[bool] = mapped_column(Boolean, default=False)  # an expired guest's clean-up has finished
 
 
 class AppLockPin(Base):

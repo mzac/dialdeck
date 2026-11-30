@@ -9,6 +9,8 @@ export default function ModeSection() {
   const [error, setError] = useState("");
   const simple = server?.mode === "simple";
   const adminSet = !!server?.locked;
+  // leaving needs a PIN (or the password): without a PIN an SSO / proxy-header user could not leave, so require one first
+  const hasPin = !!server?.applock_set;
 
   async function toggle(on: boolean) {
     setError("");
@@ -26,7 +28,7 @@ export default function ModeSection() {
       </h2>
       <div>
         <label className="flex min-h-11 items-center gap-3 text-sm">
-          <input type="checkbox" checked={simple} disabled={adminSet} onChange={(e) => void toggle(e.target.checked)} />
+          <input type="checkbox" checked={simple} disabled={adminSet || (!simple && !hasPin)} onChange={(e) => void toggle(e.target.checked)} />
           <span>{t("modes.simple.label")}</span>
         </label>
         <p className="text-xs text-muted">{adminSet ? t("modes.simple.adminSet") : t("modes.simple.hint")}</p>
@@ -34,10 +36,11 @@ export default function ModeSection() {
       <div className="border-t border-border pt-3">
         <div className="text-sm font-medium">{t("modes.kiosk.label")}</div>
         <p className="mb-2 text-xs text-muted">{t("modes.kiosk.hint")}</p>
-        <button type="button" className="btn-ghost min-h-11" onClick={() => setDeviceKiosk(true)}>
+        <button type="button" className="btn-ghost min-h-11" disabled={!hasPin} onClick={() => setDeviceKiosk(true)}>
           {t("modes.kiosk.start")}
         </button>
       </div>
+      {!hasPin && <p className="text-xs text-muted">{t("modes.applock.noPin")}</p>}
       {error && <p className="text-sm text-danger">{error}</p>}
     </section>
   );

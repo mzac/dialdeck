@@ -110,10 +110,27 @@ export function useAppLockWatch(uid: number | undefined, inCall: () => boolean) 
     const events = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
     for (const e of events) window.addEventListener(e, onActivity, { passive: true, capture: true });
     document.addEventListener("visibilitychange", onVisible);
+    // another tab of this browser writes the same key: never let it overwrite `locked: true` with a stale unlocked copy
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === null || !e.key.startsWith("dialdeck.applock.")) return;
+      const mine = useAppLock.getState().cfg;
+      const raw = (() => {
+        try {
+          return JSON.parse(uget(NAME) || "null");
+        } catch {
+          return null;
+        }
+      })();
+      const theirs = normalizeLock(raw);
+      if (mine.locked && mine.on && !theirs.locked) save(mine); // keep the lock, write it back
+      else useAppLock.setState({ cfg: theirs }); // otherwise follow (the other tab locked, or changed the setting)
+    };
+    window.addEventListener("storage", onStorage);
     const t = window.setInterval(check, 10_000);
     return () => {
       for (const e of events) window.removeEventListener(e, onActivity, { capture: true });
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("storage", onStorage);
       clearInterval(t);
     };
   }, [uid]); // eslint-disable-line react-hooks/exhaustive-deps

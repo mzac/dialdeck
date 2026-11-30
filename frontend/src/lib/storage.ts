@@ -91,6 +91,7 @@ function wipe(store: Storage, keys: string[], prefixes: string[]) {
 export function clearUserData(uid: number | null = currentUid) {
   if (uid !== null) wipe(localStorage, [userKey("recents", uid)], []);
   wipe(sessionStorage, USER_SESSION_KEYS, USER_SESSION_PREFIXES);
+  wipe(localStorage, ["dialdeck.kiosk"], []); // an explicit sign-out also ends this device's kiosk mode (lib/modes.ts)
 }
 
 /** Lost or expired session: nothing of the user is removed, only unowned legacy keys (kept apart from every user). */

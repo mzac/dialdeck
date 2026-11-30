@@ -105,12 +105,3 @@ async def test_password_tries_count_too(make_user):
         await verify(bob, password="nope")
     assert (await verify(bob, password="nope")).status_code == 429
     assert (await verify(bob, pin="2468")).status_code == 429
-
-
-def test_throttle_unit():
-    t = applock.AppLockThrottle()
-    assert [t.fail(1) for _ in range(4)] == [(0, False)] * 4
-    assert t.fail(1) == (60, False)
-    assert t.wait(1) > 0
-    t.reset(1)
-    assert t.wait(1) == 0

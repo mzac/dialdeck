@@ -11,11 +11,24 @@ import { useTimer } from "./InCall";
  * `incoming`: also render a ringing call (the lock screen does, because the normal incoming screen is covered).
  */
 export default function ModeCall({ incoming = false, big = false }: { incoming?: boolean; big?: boolean }) {
-  const t = useT();
   const call = usePhone((s) => s.call);
-  const timer = useTimer(call?.state === "active" ? call.startedAt : null);
-  if (!call || call.state === "ended") return null;
-  if (call.state === "incoming") return incoming ? <Ringing call={call} /> : null;
+  const calls = usePhone((s) => s.calls);
+  // every ringing call (a call-waiting second call too), not only the focused one
+  const ringing = incoming ? calls.filter((c) => c.state === "incoming") : [];
+  const live = call && call.state !== "incoming" && call.state !== "ended" ? call : null;
+  return (
+    <>
+      {live && <Live call={live} big={big} />}
+      {ringing.map((c) => (
+        <Ringing key={c.id} call={c} />
+      ))}
+    </>
+  );
+}
+
+function Live({ call, big }: { call: Call; big: boolean }) {
+  const t = useT();
+  const timer = useTimer(call.state === "active" ? call.startedAt : null);
   const name = displayName(call.remote, call.remoteName) || call.remote;
   return (
     <section aria-label={t("modes.call.inProgress")} className={`flex w-full flex-col items-center gap-4 ${big ? "py-10" : "py-2"}`}>

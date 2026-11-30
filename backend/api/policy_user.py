@@ -7,7 +7,7 @@
 - Admins can't be put in kiosk/guest (it would lock the only people who can undo it).
 """
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -37,7 +37,7 @@ def mode_out(row: UserMode | None, has_pin: bool = False) -> dict:
     return {
         "mode": mode,
         "locked": bool(row and (row.set_by_admin or mode in ("kiosk", "guest"))),
-        "expires_at": row.expires_at.isoformat() if row and row.expires_at else None,
+        "expires_at": aware(row.expires_at).isoformat() if row and row.expires_at else None,  # UTC, with offset
         "applock_set": has_pin,
     }
 
@@ -91,7 +91,7 @@ async def set_mode(
     if body.mode == "guest":
         if body.expires_at is None:
             raise HTTPException(422, "A guest needs an expiry")
-        expires = aware(body.expires_at)
+        expires = aware(body.expires_at).astimezone(timezone.utc)  # naive input is taken as UTC
         if expires <= now():
             raise HTTPException(422, "The expiry is in the past")
         if expires > now() + timedelta(days=MAX_GUEST_DAYS):
@@ -102,6 +102,7 @@ async def set_mode(
         db.add(row)
     row.mode = body.mode
     row.expires_at = expires
+    row.cleaned = False  # a new guest period needs a new clean-up when it ends
     row.set_by_admin = body.mode != "normal"  # back to normal hands control to the user again
     await db.commit()
     return mode_out(row)
