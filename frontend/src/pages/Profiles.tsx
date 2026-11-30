@@ -7,7 +7,9 @@ import { api, type Codec, type Profile } from "../api";
 import { humanSipError, humanTransportError } from "../lib/sipErrors";
 import { findPreset, PRESETS } from "../lib/presets";
 import { canVideo } from "../lib/videoDevices";
-import { useT } from "../lib/i18n";
+import { type MessageKey, useT } from "../lib/i18n";
+import HelpTip from "../components/HelpTip";
+import { startDemo } from "../phone/demo";
 import { type LineAlertMode } from "../lib/alertInfo";
 import { type PrivacyMode, setLineAlertMode, setLinePrivacyMode } from "../lib/intercom";
 import { phone } from "../phone/engine";
@@ -35,6 +37,7 @@ function upstreamLabel(s: string | undefined) {
 }
 
 export default function Profiles() {
+  const t = useT();
   const { profiles, status, activeProfileId, setActiveProfile, loadProfiles, loadStatus } = useApp();
   const [editing, setEditing] = useState<ProfileEx | "new" | null>(() => {
     if (!useApp.getState().openNewProfile) return null;
@@ -67,6 +70,10 @@ export default function Profiles() {
       {profiles.length === 0 && (
         <p className="card p-6 text-center text-muted">
           No accounts yet. Add the SIP extension or provider account this phone should use. It's the same details you'd put in a desk phone.
+          <span className="mt-3 block text-sm">{t("onboarding.demo.hint")}</span>
+          <button type="button" className="btn-ghost mt-2 min-h-10 px-3 text-sm" onClick={startDemo}>
+            {t("onboarding.demo.try")}
+          </button>
         </p>
       )}
       <ul className="space-y-3">
@@ -428,7 +435,7 @@ export function ProfileForm({
             <Field label="Port" hint="Leave empty for 5060, or the port DNS SRV records give for a domain.">
               <input className="input" type="number" inputMode="numeric" min={1} max={65535} value={f.server_port ?? ""} placeholder="Auto" onChange={(e) => up("server_port", e.target.value === "" ? null : Number(e.target.value))} />
             </Field>
-            <Field label="Transport">
+            <Field label="Transport" tip="onboarding.help.transport">
               <select className="input" value={f.transport} onChange={(e) => up("transport", e.target.value as "udp" | "tcp")}>
                 <option value="udp">UDP</option>
                 <option value="tcp">TCP</option>
@@ -436,13 +443,13 @@ export function ProfileForm({
             </Field>
           </div>
           <p className="-mt-2 text-xs text-muted">UDP and TCP aren't encrypted between DialDeck and your PBX. TLS is planned.</p>
-          <Field label="Auth username" hint="Only if different from the username">
+          <Field label="Auth username" tip="onboarding.help.authUser" hint="Only if different from the username">
             <input className="input" autoCapitalize="none" value={f.auth_username} onChange={(e) => up("auth_username", e.target.value.trim())} />
           </Field>
-          <Field label="Domain / realm" hint="Defaults to the server">
+          <Field label="Domain / realm" tip="onboarding.help.domain" hint="Defaults to the server">
             <input className="input" autoCapitalize="none" value={f.domain} onChange={(e) => up("domain", e.target.value.trim())} />
           </Field>
-          <Field label="Codecs toward your PBX" hint="The browser side is handled for you">
+          <Field label="Codecs toward your PBX" tip="onboarding.help.codecs" hint="The browser side is handled for you">
             <div className="space-y-2 pt-1">
               {CODECS.map((c) => (
                 <label key={c.id} className="flex items-center gap-3 text-sm">
@@ -457,7 +464,7 @@ export function ProfileForm({
               ))}
             </div>
           </Field>
-          <Field label="Registration expiry (seconds)">
+          <Field label="Registration expiry (seconds)" tip="onboarding.help.expiry">
             <input className="input" type="number" inputMode="numeric" min={60} max={86400} value={f.expiry} onChange={(e) => up("expiry", Number(e.target.value))} />
           </Field>
         </section>
@@ -494,10 +501,14 @@ export function ProfileForm({
   );
 }
 
-function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+function Field({ label, hint, tip, children }: { label: string; hint?: string; tip?: MessageKey; children: React.ReactNode }) {
+  const t = useT();
   return (
     <div>
-      <span className="label">{label}</span>
+      <span className="label">
+        {label}
+        {tip && <HelpTip field={label}>{t(tip)}</HelpTip>}
+      </span>
       {children}
       {hint && <p className="mt-1 text-xs text-muted">{hint}</p>}
     </div>

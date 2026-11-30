@@ -29,6 +29,7 @@ import type help from "../i18n/en/help.json";
 import type diag from "../i18n/en/diag.json";
 import type appearance from "../i18n/en/appearance.json";
 import type motion from "../i18n/en/motion.json";
+import type onboarding from "../i18n/en/onboarding.json";
 
 export type MessageKey =
   | keyof typeof core
@@ -44,7 +45,8 @@ export type MessageKey =
   | keyof typeof help
   | keyof typeof diag
   | keyof typeof appearance
-  | keyof typeof motion;
+  | keyof typeof motion
+  | keyof typeof onboarding;
 
 export type Params = Record<string, string | number>;
 export type RichParams = Record<string, string | number | ReactNode>;
