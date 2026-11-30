@@ -105,3 +105,6 @@ def _checks(browser, alice, bob, h) -> None:
         check("household directory: Back returns to Settings", True)
     except Exception as e:  # noqa: BLE001
         check("household directory: Back returns to Settings", False, str(e).splitlines()[0])
+    finally:  # later modules expect alice on the Phone screen
+        alice.get_by_role("button", name="Phone", exact=True).first.click()
+        expect(alice.get_by_label("Number", exact=True)).to_be_visible(timeout=15000)
