@@ -338,6 +338,7 @@ async def list_history(
     number: str | None = Query(None, max_length=128, description="only calls with this number (suffix match)"),
     tag: str | None = Query(None, max_length=MAX_TAG_LEN),
     follow_up: bool | None = None,
+    pinned: bool | None = None,
     before: int | None = Query(None, ge=0, description="cursor: epoch ms; only calls started before this"),
     before_id: int | None = Query(None, ge=0, description="with `before`: ties on the same ms continue below this id"),
     user: User = Depends(current_user),
@@ -358,6 +359,8 @@ async def list_history(
         q = q.where(wrapped.like(f"%,{_like_escape(tag.lower())},%", escape="\\"))
     if follow_up is not None:
         q = q.where(CallRecord.follow_up == follow_up)
+    if pinned is not None:
+        q = q.where(CallRecord.pinned == pinned)
     if before is not None:
         t = datetime.fromtimestamp(before / 1000, tz=timezone.utc)
         if before_id is not None:
