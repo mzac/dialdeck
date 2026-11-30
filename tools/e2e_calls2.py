@@ -182,6 +182,32 @@ def checks(browser, alice, bob, mod) -> None:
         time.sleep(1)
         check("merge: Mute applies to bob's mic (calls stay up)", bob.get_by_role("button", name="Unmute").count() == 1 and bob.get_by_role("button", name="Hang up").count() >= 2)
         bob.get_by_role("button", name="Unmute").click()
+        # #75: changing the microphone while merged re-merges with the new mic: still one conference, both still hear bob
+        try:
+            bob.get_by_role("button", name="Audio", exact=True).click()
+            sheet = bob.get_by_role("dialog", name="Audio devices")
+            mics = sheet.get_by_role("radiogroup", name="Microphone").get_by_role("radio")
+            deadline = time.time() + 10
+            while mics.count() < 2 and time.time() < deadline:
+                time.sleep(0.5)
+            mics.nth(mics.count() - 1).click()
+            sheet.get_by_role("button", name="Close").click()
+            expect(bob.get_by_text("Conference").first).to_be_visible(timeout=15000)
+            got = {who: _recv(page) for who, page in (("alice", alice), ("carol", carol))}
+            grew = {}
+            deadline = time.time() + 25
+            while time.time() < deadline:
+                time.sleep(1.5)
+                grew = {who: _recv(page) - got[who] for who, page in (("alice", alice), ("carol", carol))}
+                if all(v > 500 for v in grew.values()):
+                    break
+            held = bob.get_by_text("On hold").count()
+            check("merge: switching the microphone keeps the conference (both still hear audio)", all(v > 500 for v in grew.values()) and held == 0, f"{grew} held rows={held}")
+            bob.get_by_role("button", name="Audio", exact=True).click()
+            mics.first.click()  # back to the system default
+            sheet.get_by_role("button", name="Close").click()
+        except AssertionError as e:
+            check("merge: switching the microphone keeps the conference (both still hear audio)", False, " | ".join(str(e).splitlines()[:3]))
         # one party leaves: the other reverts to a normal call
         bob.get_by_role("button", name="Hang up carol").or_(bob.get_by_role("button", name="Hang up 1003")).first.click()
         expect(carol.get_by_label("Number")).to_be_visible(timeout=15000)

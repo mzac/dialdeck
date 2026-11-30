@@ -1693,8 +1693,15 @@ class PhoneEngine {
     return this.pc(id);
   }
 
-  /** Move every live call to another microphone (replaceTrack, no renegotiation). */
+  /** Move every live call to another microphone (replaceTrack, no renegotiation). "" = the system default. */
   async switchMic(deviceId: string) {
+    // Merged calls send a mix, not the raw microphone: un-merge, switch both calls, then merge again with the new mic.
+    if (this.conf) {
+      await this.unmerge();
+      await this.switchMic(deviceId);
+      await this.merge().catch((err: unknown) => this.notify((err as Error).message));
+      return;
+    }
     for (const e of this.entries.values()) {
       const sender = this.pcOf(e)?.getSenders().find((x) => x.track?.kind === "audio");
       if (!sender) continue;
