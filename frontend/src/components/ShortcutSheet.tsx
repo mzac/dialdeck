@@ -1,5 +1,4 @@
 import { X } from "lucide-react";
-import { useEffect } from "react";
 import { useT } from "../lib/i18n";
 import { SHORTCUTS, useShortcutSheet } from "../lib/keyboard";
 
@@ -8,12 +7,7 @@ export default function ShortcutSheet() {
   const t = useT();
   const open = useShortcutSheet((s) => s.open);
   const close = () => useShortcutSheet.setState({ open: false });
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && useShortcutSheet.setState({ open: false });
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+  // Esc and "?" are handled in lib/keyboard.ts, which also keeps other shortcuts from firing while the sheet is open.
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center">

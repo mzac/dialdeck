@@ -16,6 +16,7 @@ export const demoActive = () => useDemo.getState().active;
 let timers: ReturnType<typeof setTimeout>[] = [];
 let saved: { reg: ReturnType<typeof usePhone.getState>["reg"]; regError: string } | null = null;
 let seq = 0;
+let unsub: (() => void) | null = null;
 
 const later = (fn: () => void, ms: number) => {
   timers.push(setTimeout(fn, ms));
@@ -97,6 +98,10 @@ export function startDemo() {
   usePhone.setState({ reg: "registered", regError: "" }); // lets the dialer's call button work without an account
   useApp.getState().setPage("phone");
   later(ringDemoCaller, INCOMING_AFTER_MS);
+  // Adding a real account ends the demo at once, so real dials never reach the simulator and the engine owns `reg` again.
+  unsub = useApp.subscribe((st, prev) => {
+    if (st.profiles.length > 0 && prev.profiles.length === 0) exitDemo();
+  });
 }
 
 export function exitDemo() {
@@ -110,6 +115,10 @@ export function exitDemo() {
     calls().filter((c) => !c.id.startsWith("demo-")),
     null,
   );
-  if (saved) usePhone.setState(saved);
+  unsub?.();
+  unsub = null;
+  // Put back the pre-demo registration state only if it is still our fake one and no real account exists now.
+  const now = usePhone.getState();
+  if (saved && useApp.getState().profiles.length === 0 && now.reg === "registered" && now.regError === "") usePhone.setState(saved);
   saved = null;
 }

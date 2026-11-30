@@ -60,6 +60,17 @@ export function useKeyboard(enabled: boolean) {
         }
         return;
       }
+      if (useShortcutSheet.getState().open) {
+        // the sheet is modal: Esc closes it (and nothing else), every other key is ignored
+        if (e.key === "Escape") {
+          e.preventDefault();
+          useShortcutSheet.setState({ open: false });
+        } else if (e.key === "?") {
+          e.preventDefault();
+          useShortcutSheet.setState({ open: false });
+        }
+        return;
+      }
       if (e.key === "?" && !inNumber) {
         e.preventDefault();
         useShortcutSheet.setState((s) => ({ open: !s.open })); // #169: ShortcutSheet lists SHORTCUTS

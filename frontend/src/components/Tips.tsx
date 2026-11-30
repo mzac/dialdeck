@@ -5,20 +5,24 @@ import { uget, uset } from "../lib/storage";
 
 const KEY = "tips.last"; // "<day number>:<tip index>"
 const TIPS: MessageKey[] = ["onboarding.tips.1", "onboarding.tips.2", "onboarding.tips.3", "onboarding.tips.4", "onboarding.tips.5", "onboarding.tips.6"];
+// Tip 1 mentions the keyboard: only on devices with a fine pointer (desktop-like).
+const hasKeyboard = () => typeof window !== "undefined" && !!window.matchMedia?.("(pointer: fine)").matches;
 const day = () => Math.floor(Date.now() / 86_400_000);
 
 /** Which tip to show: none when one was shown or dismissed today, else the next in rotation. Exported for tests. */
 export function nextTip(last: string | null, today: number): number | null {
   const [d, i] = (last ?? "").split(":").map(Number);
   if (d === today) return null;
-  return Number.isFinite(i) ? (i + 1) % TIPS.length : 0;
+  const next = Number.isFinite(i) ? (i + 1) % TIPS.length : 0;
+  return next;
 }
 
 /** One-line rotating tip for the Phone empty state: at most one per day, dismissible. Renders nothing otherwise. */
 export default function Tips() {
   const t = useT();
   const [idx, setIdx] = useState<number | null>(() => {
-    const n = nextTip(uget(KEY), day());
+    let n = nextTip(uget(KEY), day());
+    if (n === 0 && !hasKeyboard()) n = 1;
     if (n !== null) uset(KEY, `${day()}:${n}`);
     return n;
   });

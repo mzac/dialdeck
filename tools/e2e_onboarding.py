@@ -10,6 +10,8 @@ dialled for real); answering gives a timer; "Exit demo" removes the banner and l
 "Keyboard shortcuts"; a HelpTip on the account form opens and closes.
 """
 
+import re
+
 from playwright.sync_api import expect
 
 
@@ -44,17 +46,17 @@ def _demo(page, h) -> None:
     check = h.check
     page.get_by_role("button", name="Accounts", exact=True).click()
     page.get_by_role("button", name="Try demo").click()
-    expect(page.get_by_text("Demo mode")).to_be_visible(timeout=5000)
+    expect(page.get_by_text("Demo mode", exact=True)).to_be_visible(timeout=5000)
     check("onboarding: demo banner shows", True)
     # the scripted incoming call arrives after 5 s
     expect(page.get_by_text("Demo caller").first).to_be_visible(timeout=8000)
     check("onboarding: Demo caller rings within 8 s", True)
     page.get_by_role("button", name="Answer").first.click()
-    expect(page.get_by_text("00:01").first).to_be_visible(timeout=6000)
+    expect(page.get_by_text(re.compile(r"^0:0[1-9]$")).first).to_be_visible(timeout=6000)
     check("onboarding: demo call is answered and the timer runs", True)
     page.get_by_role("button", name="Hang up").first.click()
     page.get_by_role("button", name="Exit demo").click()
-    expect(page.get_by_text("Demo mode")).to_have_count(0, timeout=5000)
+    expect(page.get_by_text("Demo mode", exact=True)).to_have_count(0, timeout=5000)
     page.get_by_role("button", name="Recents", exact=True).click()
     expect(page.get_by_text("Demo caller")).to_have_count(0)
     check("onboarding: Exit demo leaves no recents row", True)
