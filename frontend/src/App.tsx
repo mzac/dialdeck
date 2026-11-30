@@ -37,6 +37,10 @@ const FeatureButtons = lazy(() => import("./pages/FeatureButtons"));
 const CallDetail = lazy(() => import("./pages/CallDetail"));
 import { loadRingtones } from "./lib/ringtones";
 import { takeDialParam } from "./lib/dialParam";
+import DemoBanner from "./components/DemoBanner";
+import ShortcutSheet from "./components/ShortcutSheet";
+import WhatsNew from "./components/WhatsNew";
+import { watchHeadset } from "./lib/webhid";
 import { useApp } from "./store";
 import { useDialer } from "./lib/dialer";
 
@@ -92,6 +96,7 @@ export default function App() {
     void loadStatus();
     void loadRingtones();
     void useContacts.getState().load();
+    watchHeadset(); // K3: a paired WebHID headset reconnects without opening Settings (idempotent)
     const onFocus = () => void useContacts.getState().load();
     window.addEventListener("focus", onFocus);
     const t = window.setInterval(loadStatus, 10000);
@@ -197,6 +202,7 @@ export default function App() {
 
   return (
     <Layout>
+      <DemoBanner />
       <Suspense fallback={<div className="p-6 text-center text-muted">Loading…</div>}>
       {page === "phone" && <PhonePage />}
       {page === "recents" && <Recents />}
@@ -219,6 +225,8 @@ export default function App() {
       <SearchSheetHost />
       <Toaster />
       <PostCallSheet />
+      <ShortcutSheet />
+      <WhatsNew />
       {authLost && inCall && (
         <div role="status" className="fixed inset-x-4 top-3 z-50 rounded-lg bg-surface-2 px-3 py-2 text-center text-sm text-muted shadow">
           Signed out, finish your call

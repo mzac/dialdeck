@@ -1,4 +1,5 @@
 import { currentPushEndpoint, unsubscribeThisDevice } from "./lib/push";
+import { applyAppearance } from "./lib/theme";
 import { create } from "zustand";
 import { useContacts } from "./lib/contactsStore";
 import { onAuthLost } from "./lib/events";
@@ -48,11 +49,11 @@ function applyLocalOrder(list: Favorite[]): Favorite[] {
   }
 }
 
-type Theme = "system" | "light" | "dark";
+type Theme = "system" | "light" | "dark" | "amoled";
 
-export function applyTheme(theme: Theme) {
-  const dark = theme === "dark" || (theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
-  document.documentElement.classList.toggle("dark", dark);
+/** N1: lib/theme.ts owns appearance (mode, accent, contrast, density); it re-reads storage. */
+export function applyTheme(_theme?: Theme) {
+  applyAppearance();
 }
 
 type AppState = {

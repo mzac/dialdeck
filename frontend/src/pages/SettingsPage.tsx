@@ -1,4 +1,7 @@
-import { Activity, Ban, Bell, BookUser, BellOff, ChevronRight, Download, Hash, Info, KeyRound, LifeBuoy, LogOut, Monitor, Moon, Play, ScrollText, ShieldCheck, Stethoscope, Sun, Settings as SettingsIcon, Users as UsersIcon } from "lucide-react";
+import { Activity, Ban, Bell, BookUser, BellOff, ChevronRight, Download, Hash, Info, KeyRound, LifeBuoy, LogOut, Play, ScrollText, ShieldCheck, Stethoscope, Settings as SettingsIcon, Users as UsersIcon } from "lucide-react";
+import AppearanceSection from "../components/settings/AppearanceSection";
+import TabsSection from "../components/settings/TabsSection";
+import HeadsetSection from "../components/settings/HeadsetSection";
 import AudioProcessingSection from "../components/settings/AudioProcessingSection";
 import { type FormEvent, Fragment, lazy, Suspense, useEffect, useState } from "react";
 import { api } from "../api";
@@ -35,7 +38,7 @@ const Help = lazy(() => import("./Help"));
 
 export default function SettingsPage() {
   const t = useT();
-  const { user, theme, setTheme, setPage, logout } = useApp();
+  const { user, setPage, logout } = useApp();
   const [pw, setPw] = useState(false);
   const [pwDone, setPwDone] = useState(false);
   const [screening, setScreening] = useState(false);
@@ -157,28 +160,15 @@ export default function SettingsPage() {
       <RingingSection />
       <SpeedDialSection />
       <IntercomSection />
+      <HeadsetSection />
       <InCallSection />
       <HistorySection />
       <PagingSection />
       <AudioDevices />
       <AudioProcessingSection />
 
-      <section className="card p-4">
-        <div className="label">Theme</div>
-        <div className="grid grid-cols-3 gap-2">
-          {(
-            [
-              ["system", "Auto", Monitor],
-              ["light", "Light", Sun],
-              ["dark", "Dark", Moon],
-            ] as const
-          ).map(([id, label, Icon]) => (
-            <button key={id} onClick={() => setTheme(id)} className={`btn min-h-11 text-sm ${theme === id ? "bg-accent text-accent-fg" : "bg-surface-2"}`}>
-              <Icon size={16} /> {label}
-            </button>
-          ))}
-        </div>
-      </section>
+      <AppearanceSection />
+      <TabsSection />
 
       {hapticsSupported() && <HapticsToggle />}
 

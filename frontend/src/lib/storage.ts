@@ -2,7 +2,7 @@
  * Browser storage policy. Every localStorage / sessionStorage key falls in one of three classes:
  *
  * DEVICE-WIDE preferences (survive sign-out, shared by whoever uses this browser; nothing personal in them):
- *   dialdeck.theme, dialdeck.region, dialdeck.ringvol, dialdeck.haptics, dialdeck.muteReminder, dialdeck.ringstyle,
+ *   dialdeck.theme (system/light/dark/amoled), dialdeck.accent, dialdeck.contrast, dialdeck.density, dialdeck.keytones, dialdeck.region, dialdeck.ringvol, dialdeck.haptics, dialdeck.muteReminder, dialdeck.ringstyle,
  *   dialdeck.paging.delay, dialdeck.dev.* (audio/camera device ids), dialdeck.primed.* (permission primers shown),
  *   the cached UI language (lib/i18n.ts), dialdeck.settingsGroup (session, a one-shot hint),
  *   dialdeck.incall (in-call tool settings: beep, chimes, hang-up guard, post-call sheet).
@@ -26,7 +26,7 @@
 export const userKey = (name: string, uid: number | string) => `dialdeck.${name}.${uid}`;
 
 /** Per-user setting names (see the policy above). */
-export const USER_SETTINGS = ["recentsSeen", "favorder", "profile", "intercom", "alertRing", "ringtones", "dnd", "checklist.hidden", "forwarding"];
+export const USER_SETTINGS = ["recentsSeen", "favorder", "profile", "intercom", "alertRing", "ringtones", "dnd", "checklist.hidden", "forwarding", "tabs", "whatsnew.seen", "tips.last"];
 /** Bare keys older versions wrote (shared by everyone on the device). "dialdeck.recents" was never migrated. */
 export const LEGACY_KEYS = ["dialdeck.recents", ...USER_SETTINGS.map((n) => `dialdeck.${n}`)];
 const USER_SESSION_KEYS = ["dialdeck.dial"];

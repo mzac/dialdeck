@@ -1,4 +1,5 @@
 import { LineChip } from "../components/LineChip";
+import Tips from "../components/Tips";
 import VoicemailButton from "../components/VoicemailButton";
 import AudioSheet from "../components/AudioSheet";
 import { Check, ClipboardPaste, Delete, Headphones, Keyboard, Phone, Video, X } from "lucide-react";
@@ -38,7 +39,7 @@ export default function PhonePage() {
   if (call && call.state !== "incoming" && !paging) return <InCall key={call.id} call={call} />;
   // Desktop: dialer on the left, favorites + recent calls on the right. Phones just get the dialer.
   return (
-    <div className="mx-auto h-full md:flex md:max-w-4xl md:gap-8 md:px-4">
+    <div className="mx-auto h-full md:flex md:max-w-4xl md:gap-8 md:px-4 min-[900px]:max-w-7xl">
       <div className="h-full min-w-0 md:w-96 md:shrink-0">
         <Dialer />
       </div>
@@ -362,6 +363,7 @@ function Dialer() {
       {reg === "registered" && upstream === "down" && <Banner tone="warn">{t("dialer.pbxDown")}</Banner>}
 
       <FirstRunChecklist />
+      <Tips />
       {/* The quick-action strips may not push the keypad and Call button off a phone screen: cap their height and let them
           scroll, and let the number area shrink when they are present. */}
       <div className="max-h-[28vh] shrink-0 overflow-y-auto overscroll-contain">
