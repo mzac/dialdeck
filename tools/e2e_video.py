@@ -20,7 +20,7 @@ def _video(h, page) -> dict:
 
 
 def _set_video(h, page, on: bool = True) -> bool:
-    page.get_by_role("button", name="Accounts").click()
+    page.get_by_role("button", name="Accounts", exact=True).click()
     page.get_by_role("button", name="Edit").click()
     box = page.get_by_label("Video calls")
     expect(box).to_be_visible(timeout=15000)

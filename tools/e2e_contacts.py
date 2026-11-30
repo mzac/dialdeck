@@ -14,7 +14,7 @@ from playwright.sync_api import expect
 
 def checks(browser, alice, bob, h) -> None:
     check = h.check
-    bob.get_by_role("button", name="Contacts").click()
+    bob.get_by_role("button", name="Contacts", exact=True).click()
     bob.get_by_label("Add contact").click()
     dlg = bob.get_by_role("dialog", name="Add contact")
     expect(dlg).to_be_visible(timeout=15000)
@@ -48,7 +48,7 @@ def checks(browser, alice, bob, h) -> None:
         time.sleep(1)
 
     # cleanup so later checks see the original caller name
-    bob.get_by_role("button", name="Contacts").click()
+    bob.get_by_role("button", name="Contacts", exact=True).click()
     bob.get_by_text("Alice Demo").first.click()
     bob.get_by_label("Delete contact").click()
     bob.get_by_role("alertdialog").get_by_role("button", name="Delete").click()

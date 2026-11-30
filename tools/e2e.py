@@ -279,7 +279,7 @@ def main() -> int:
         expect(alice.get_by_text("Add your SIP account")).to_be_visible()
         check("first-run login + forced password change", True)
         shot(alice, "02-empty-phone")
-        alice.get_by_role("button", name="Accounts").click()
+        alice.get_by_role("button", name="Accounts", exact=True).click()
         shot(alice, "03-accounts-empty")
         alice.get_by_role("button", name="Add", exact=True).click()
         alice.get_by_placeholder("Office").fill("Demo PBX")
@@ -696,7 +696,7 @@ def main() -> int:
             login(alice2, "admin", "admin-pass-1")
             check("same account signed in on a second device", wait_ready(alice2))
             # renaming the account on device 1 must not knock device 2 offline
-            alice.get_by_role("button", name="Accounts").click()
+            alice.get_by_role("button", name="Accounts", exact=True).click()
             alice.get_by_role("button", name="Edit").click()
             alice.locator("form input").first.fill("Demo PBX (renamed)")
             alice.locator("form").get_by_role("button", name="Save").click()  # the dial-rules editor has its own Save
