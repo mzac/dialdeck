@@ -22,6 +22,12 @@ class User(Base):
     token_version: Mapped[int] = mapped_column(Integer, default=0)  # bump to sign out everywhere
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Self-service profile (P1, #190). display_name "" = show the username. Avatar: a colour (#rrggbb or "") and/or an
+    # uploaded image kept under DATA_DIR/avatars/<user id>/ (avatar_file is the stored name, avatar_mime its type).
+    display_name: Mapped[str] = mapped_column(String(80), default="", server_default="")
+    avatar_color: Mapped[str] = mapped_column(String(7), default="", server_default="")
+    avatar_file: Mapped[str] = mapped_column(String(64), default="", server_default="")
+    avatar_mime: Mapped[str] = mapped_column(String(32), default="", server_default="")
 
 
 class SipProfile(Base):
