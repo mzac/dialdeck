@@ -26,6 +26,7 @@ import type features from "../i18n/en/features.json";
 import history from "../i18n/en/history.json";
 import type about from "../i18n/en/about.json";
 import type help from "../i18n/en/help.json";
+import type diag from "../i18n/en/diag.json";
 
 export type MessageKey =
   | keyof typeof core
@@ -38,7 +39,8 @@ export type MessageKey =
   | keyof typeof features
   | keyof typeof history
   | keyof typeof about
-  | keyof typeof help;
+  | keyof typeof help
+  | keyof typeof diag;
 
 export type Params = Record<string, string | number>;
 export type RichParams = Record<string, string | number | ReactNode>;
