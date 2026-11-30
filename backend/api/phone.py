@@ -13,12 +13,10 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
 from .. import config, database
-from sqlalchemy import select
-
 from .. import sso
+from ..profiles import accessible_ids
 from ..auth import COOKIE_NAME, SocketHandle, register_socket, token_sid, token_via, unregister_socket
 from ..csrf import origin_matches, origin_mismatch_detail
-from ..models import SipProfile
 from ..deps import user_from_cookie
 
 router = APIRouter()
@@ -180,6 +178,10 @@ def _split_replaces(value: str) -> tuple[str, set[str]]:
     return parts[0], tags
 
 
+class _LineRevoked(Exception):
+    """A shared line this socket could use was unshared."""
+
+
 class _SessionEnded(Exception):
     pass
 
@@ -286,7 +288,7 @@ def forbidden_response(start: str, headers: dict[str, list[str]], status: int = 
 
 # ---- Endpoint binding ----------------------------------------------------------------------------------------
 # The browser legs are Asterisk endpoints pN-web (N = profile id). A socket may only talk as the endpoints of profiles
-# its own user owns: any frame naming another profile's endpoint (From/To/Contact/Authorization username/request URI,
+# its own user owns or that an admin shared with them (a shared line is the SAME pN-web; nothing else opens up): any frame naming another profile's endpoint (From/To/Contact/Authorization username/request URI,
 # percent-encoded or not) is refused, so a signed-in user can't REGISTER as, or call through, someone else's line even
 # if they somehow learned that line's browser password.
 
@@ -304,8 +306,9 @@ def foreign_endpoints(raw: str, own: set[int]) -> set[int]:
 
 
 async def _own_profile_ids(user_id: int) -> set[int]:
+    """Lines this user may speak as: their own plus the ones shared with them."""
     async with database.SessionLocal() as db:
-        return set((await db.scalars(select(SipProfile.id).where(SipProfile.owner_id == user_id))).all())
+        return await accessible_ids(db, user_id)
 
 
 def _same_origin(ws: WebSocket) -> bool:
@@ -410,6 +413,9 @@ async def ws_sip(ws: WebSocket):
             current = await _ws_user(ws, token, verify_exp=False)
             if not current or current.id != user.id or current.must_change_password:
                 raise _SessionEnded
+            held = await _own_profile_ids(user.id)
+            if own - held:  # a line was unshared (or deleted): drop this socket; it reconnects with what is left
+                raise _LineRevoked
 
     tasks = [
         asyncio.create_task(browser_to_asterisk()),
@@ -429,6 +435,8 @@ async def ws_sip(ws: WebSocket):
             not t.cancelled() and isinstance(t.exception(), _SessionEnded) for t in done
         ):
             close_code = 4401
+        elif any(not t.cancelled() and isinstance(t.exception(), _LineRevoked) for t in done):
+            close_code = 1008
     except (WebSocketDisconnect, ConnectionClosed):
         pass
     finally:

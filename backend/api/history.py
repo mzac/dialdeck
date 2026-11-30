@@ -21,6 +21,8 @@ from .. import database
 from ..database import get_db
 from ..deps import current_user
 from ..models import CallRecord, HistoryPrefs, SipProfile, User, now
+from ..models_shares import ProfileShare
+from ..profiles import accessible_ids, accessible_profile, audience
 
 log = logging.getLogger("dialdeck.history")
 router = APIRouter(prefix="/api/history", tags=["history"])
@@ -132,38 +134,45 @@ async def _record_screened(ev: dict[str, str]) -> None:
 
 
 async def _record(kind: str, pid: int, uid: str, direction: str, ev: dict[str, str]) -> None:
+    """Write the call event for everyone who has the line: the owner and, for a shared line, each member. Every
+    person gets their own row (own tags, notes, pin, delete)."""
     async with database.SessionLocal() as db:
-        owner = await db.scalar(select(SipProfile.owner_id).where(SipProfile.id == pid))
-        if owner is None:
+        profile = await db.get(SipProfile, pid)
+        if profile is None:
             return
-        rec = await db.scalar(
-            select(CallRecord).where(CallRecord.uniqueid == uid, CallRecord.owner_id == owner).limit(1)
-        )
-        number = _text(ev.get("Number"))
-        name = _text(ev.get("Name"))
-        if rec is None:
-            rec = CallRecord(
-                owner_id=owner, profile_id=pid, uniqueid=uid, direction=direction, remote_number=number,
-                remote_name=name, started_at=now(),
-            )  # fmt: skip
-            db.add(rec)
-        if kind == "DialDeckCallEnd":
-            ended = now()
-            secs = max(_int(ev.get("Answered")) or 0, 0)
-            cause = _int(ev.get("Cause"))
-            rec.ended_at = ended
-            rec.hangup_cause = cause
-            rec.disposition = disposition_for(direction, ev.get("Status", ""), secs, cause)
-            if rec.disposition == "answered":
-                rec.answered_at = ended - timedelta(seconds=secs)
-            if number and not rec.remote_number:
-                rec.remote_number = number
-            if name and not rec.remote_name:
-                rec.remote_name = name
-            _apply_pending(rec)
-        await db.flush()
-        await _prune(db, owner)
+        for owner in await audience(db, profile):
+            await _record_for(db, owner, kind, pid, uid, direction, ev)
         await db.commit()
+
+
+async def _record_for(
+    db: AsyncSession, owner: int, kind: str, pid: int, uid: str, direction: str, ev: dict[str, str]
+) -> None:
+    rec = await db.scalar(select(CallRecord).where(CallRecord.uniqueid == uid, CallRecord.owner_id == owner).limit(1))
+    number = _text(ev.get("Number"))
+    name = _text(ev.get("Name"))
+    if rec is None:
+        rec = CallRecord(
+            owner_id=owner, profile_id=pid, uniqueid=uid, direction=direction, remote_number=number,
+            remote_name=name, started_at=now(),
+        )  # fmt: skip
+        db.add(rec)
+    if kind == "DialDeckCallEnd":
+        ended = now()
+        secs = max(_int(ev.get("Answered")) or 0, 0)
+        cause = _int(ev.get("Cause"))
+        rec.ended_at = ended
+        rec.hangup_cause = cause
+        rec.disposition = disposition_for(direction, ev.get("Status", ""), secs, cause)
+        if rec.disposition == "answered":
+            rec.answered_at = ended - timedelta(seconds=secs)
+        if number and not rec.remote_number:
+            rec.remote_number = number
+        if name and not rec.remote_name:
+            rec.remote_name = name
+        _apply_pending(rec)
+    await db.flush()
+    await _prune(db, owner)
 
 
 STALE_AFTER = timedelta(hours=3)
@@ -323,8 +332,13 @@ def _out(r: CallRecord, label: str | None) -> CallOut:
 
 
 def _with_label():
+    member = select(ProfileShare.id).where(
+        ProfileShare.profile_id == SipProfile.id, ProfileShare.user_id == CallRecord.owner_id
+    )
     return select(CallRecord, SipProfile.label).outerjoin(
-        SipProfile, (SipProfile.id == CallRecord.profile_id) & (SipProfile.owner_id == CallRecord.owner_id)
+        SipProfile,
+        (SipProfile.id == CallRecord.profile_id)
+        & ((SipProfile.owner_id == CallRecord.owner_id) | member.exists()),  # owner-only: or a member's own row
     )
 
 
@@ -433,11 +447,10 @@ async def annotate(body: AnnotateIn, user: User = Depends(current_user), db: Asy
     yet (the End event hasn't arrived) the annotation waits 10 min and is applied when the row closes.
     Returns `{id, pending}`: `id` is null while pending.
     """
-    owned = await db.scalar(
-        select(SipProfile.id).where(SipProfile.id == body.profile_id, SipProfile.owner_id == user.id)
-    )
-    if owned is None:
-        raise HTTPException(404, "Account not found")
+    try:
+        await accessible_profile(db, user, body.profile_id)  # your own line or one shared with you
+    except HTTPException:
+        raise HTTPException(404, "Account not found") from None
     quality = body.quality.model_dump(exclude_none=True) if body.quality else None
     t = datetime.fromtimestamp(body.started_at_ms / 1000, tz=timezone.utc)
     w = timedelta(milliseconds=MATCH_WINDOW_MS)
@@ -454,7 +467,7 @@ async def annotate(body: AnnotateIn, user: User = Depends(current_user), db: Asy
         await db.commit()
         return {"id": rec.id, "pending": False}
     _purge_pending()
-    mine = [p for p in _pending if p.owner_id == user.id]
+    mine = [p for p in _pending if p.owner_id == user.id]  # owner-only: annotations are per person, not per line
     if len(mine) >= PENDING_MAX_PER_USER:
         _pending.remove(mine[0])
     if len(_pending) >= 1000:
@@ -505,9 +518,9 @@ async def patch_record(rid: int, body: PatchIn, user: User = Depends(current_use
     if "pinned" in sent and body.pinned is not None:
         r.pinned = body.pinned
     await db.commit()
-    label = await db.scalar(
-        select(SipProfile.label).where(SipProfile.id == r.profile_id, SipProfile.owner_id == user.id)
-    )
+    label = None
+    if r.profile_id is not None and r.profile_id in await accessible_ids(db, user.id):
+        label = await db.scalar(select(SipProfile.label).where(SipProfile.id == r.profile_id))
     return _out(r, label)
 
 
@@ -650,9 +663,8 @@ async def stats(
         .where(CallRecord.owner_id == user.id, CallRecord.started_at >= first)
         .group_by(CallRecord.profile_id, bucket)
     )  # fmt: skip
-    labels = dict(
-        (await db.execute(select(SipProfile.id, SipProfile.label).where(SipProfile.owner_id == user.id))).all()
-    )
+    mine = await accessible_ids(db, user.id)
+    labels = dict((await db.execute(select(SipProfile.id, SipProfile.label).where(SipProfile.id.in_(mine)))).all())
     lines: dict[int | None, dict] = {}
     for pid, w, calls, s, missed in await db.execute(q):
         if w is None or not 0 <= int(w) < weeks:

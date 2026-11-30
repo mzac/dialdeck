@@ -5,6 +5,7 @@ import logging
 from dataclasses import replace
 import secrets
 
+from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,6 +13,7 @@ from . import config, crypto, sipsrv, upstream
 from .asterisk.manager import asterisk
 from .asterisk.render import ProfileConf, endpoint_names
 from .models import ProfileSettings, SipProfile, User
+from .models_shares import ProfileShare
 from .schemas import PROFILE_COLORS, ProfileOut, validate_alert_info, validate_cid_prefix, validate_cid_privacy
 
 log = logging.getLogger("dialdeck")
@@ -38,11 +40,59 @@ def web_password(p: SipProfile, rotate: bool = False) -> str:
 async def rotate_web_passwords(db: AsyncSession, user_id: int) -> None:
     """New browser-leg credentials for all of a user's lines (their credentials or sessions changed) and push them to
     Asterisk. Browsers that are still signed in fetch fresh ones when their next REGISTER is refused."""
-    rows = (await db.scalars(select(SipProfile).where(SipProfile.owner_id == user_id))).all()
+    rows = (
+        await db.scalars(
+            select(SipProfile).where(  # owner-only: plus the lines shared with them (the same pN-web password)
+                (SipProfile.owner_id == user_id)
+                | SipProfile.id.in_(select(ProfileShare.profile_id).where(ProfileShare.user_id == user_id))
+            )
+        )
+    ).all()
     for p in rows:
         web_password(p, rotate=True)
     if rows:
         await sync_asterisk(db)
+
+
+# ---- shared lines (P2) ----------------------------------------------------------------------------------------
+# One rule for "may this user touch this line": the owner may do everything; an admin-shared member may use it
+# (read=True: see label/colour/registration, fetch the browser leg's credentials, place and take calls) but never
+# edit or delete it. Anyone else gets the same 404 as for a line that does not exist.
+
+
+async def shared_ids(db: AsyncSession, user_id: int) -> set[int]:
+    return set(await db.scalars(select(ProfileShare.profile_id).where(ProfileShare.user_id == user_id)))
+
+
+async def accessible_ids(db: AsyncSession, user_id: int) -> set[int]:
+    """Profile ids the user owns or is a member of."""
+    own = set(await db.scalars(select(SipProfile.id).where(SipProfile.owner_id == user_id)))  # owner-only
+    return own | await shared_ids(db, user_id)
+
+
+async def accessible_profile(db: AsyncSession, user: User, profile_id: int, write: bool = False) -> SipProfile:
+    """The profile if `user` owns it, or (write=False) is a member of it. Otherwise 404, never 403."""
+    p = await db.get(SipProfile, profile_id)
+    if p and p.owner_id == user.id:
+        return p
+    if (
+        p
+        and not write
+        and await db.scalar(
+            select(ProfileShare.id).where(ProfileShare.profile_id == profile_id, ProfileShare.user_id == user.id)
+        )
+    ):
+        return p
+    raise HTTPException(404, "Profile not found")
+
+
+async def member_ids(db: AsyncSession, profile_id: int) -> list[int]:
+    return list(await db.scalars(select(ProfileShare.user_id).where(ProfileShare.profile_id == profile_id)))
+
+
+async def audience(db: AsyncSession, profile: SipProfile) -> list[int]:
+    """Everyone who gets this line's calls: the owner first, then the members (history rows, push notifications)."""
+    return [profile.owner_id, *await member_ids(db, profile.id)]
 
 
 def forget_web_password(profile_id: int) -> None:
@@ -251,6 +301,34 @@ async def colors_for(db: AsyncSession, owner_id: int) -> dict[int, str]:
         out[i] = free[0] if free else PROFILE_COLORS[len(used) % len(PROFILE_COLORS)]
         used.append(out[i])
     return out
+
+
+class LineOut(ProfileOut):
+    shared: bool = False  # a line shared with you: label, colour and registration only
+
+
+def to_shared_out(p: SipProfile, color: str = "") -> LineOut:
+    """What a member sees: no server, account name, password state or owner."""
+    return LineOut(
+        id=p.id, owner_id=0, label=p.label, is_default=False, is_enabled=p.is_enabled, server_host="", server_port=0,
+        transport="", username="", auth_username="", domain="", display_name="", codecs=[], expiry=0,
+        has_password=False, color=color, shared=True,
+    )  # fmt: skip
+
+
+async def outs_for(db: AsyncSession, user: User, rows) -> list[LineOut]:
+    """Profiles as `user` may see them: the full view for their own lines, the reduced one for shared lines."""
+    res: list[LineOut] = []
+    cache: dict[int, dict[int, str]] = {}
+    for p in rows:
+        if p.owner_id not in cache:
+            cache[p.owner_id] = await colors_for(db, p.owner_id)
+        color = cache[p.owner_id].get(p.id, "")
+        if p.owner_id == user.id:
+            res.append(LineOut(**to_out(p, color).model_dump()))
+        else:
+            res.append(to_shared_out(p, color))
+    return res
 
 
 async def outs(db: AsyncSession, rows) -> list[ProfileOut]:
