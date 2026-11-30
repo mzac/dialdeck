@@ -2,6 +2,12 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/*
+ * Tokens. lib/theme.ts sets, on <html>: .dark, data-accent, data-amoled, data-contrast, data-density.
+ * Order matters (equal specificity): base -> accents -> AMOLED -> high contrast. lib/theme.test.ts parses this file and
+ * checks every accent / accent-fg pair (>= 4.5:1) and the high-contrast text pairs (>= 7:1), so keep the one-line
+ * `--accent: #xxxxxx; --accent-fg: #xxxxxx;` shape.
+ */
 :root {
   --bg: #f5f6f8;
   --surface: #ffffff;
@@ -10,11 +16,14 @@
   --border: #dde1e8;
   --text: #0f172a;
   --muted: #64748b;
-  --accent: #0ea5e9;
+  --accent: #0369a1;
   --accent-fg: #ffffff;
   --ok: #16a34a;
   --warn: #d97706;
   --danger: #dc2626;
+  /* Density (#155): row height for list rows (.row-h) and the minimum height of buttons (.btn). */
+  --row-h: 3.25rem;
+  --tap: 2.75rem;
 }
 
 .dark {
@@ -30,6 +39,64 @@
   --ok: #22c55e;
   --warn: #f59e0b;
   --danger: #ef4444;
+}
+
+/* ---- accent colours (#141): light, then dark ---- */
+:root[data-accent="sky"] { --accent: #0369a1; --accent-fg: #ffffff; }
+:root[data-accent="violet"] { --accent: #6d28d9; --accent-fg: #ffffff; }
+:root[data-accent="emerald"] { --accent: #047857; --accent-fg: #ffffff; }
+:root[data-accent="rose"] { --accent: #be123c; --accent-fg: #ffffff; }
+:root[data-accent="amber"] { --accent: #b45309; --accent-fg: #ffffff; }
+:root[data-accent="slate"] { --accent: #475569; --accent-fg: #ffffff; }
+.dark[data-accent="sky"] { --accent: #38bdf8; --accent-fg: #06121f; }
+.dark[data-accent="violet"] { --accent: #a78bfa; --accent-fg: #0b0f17; }
+.dark[data-accent="emerald"] { --accent: #34d399; --accent-fg: #06150f; }
+.dark[data-accent="rose"] { --accent: #fb7185; --accent-fg: #1a0509; }
+.dark[data-accent="amber"] { --accent: #fbbf24; --accent-fg: #1a1203; }
+.dark[data-accent="slate"] { --accent: #cbd5e1; --accent-fg: #0b0f17; }
+
+/* ---- AMOLED (#143): dark with true-black surfaces so OLED pixels switch off ---- */
+.dark[data-amoled] {
+  --bg: #000000;
+  --surface: #000000;
+  --surface-2: #0d0d10;
+  --surface-3: #1a1a1f;
+  --border: #2a2a31;
+}
+
+/* ---- High contrast (#176): AAA (>= 7:1) text everywhere, strong borders, 2 px focus rings ---- */
+:root[data-contrast="high"] {
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #f0f0f0;
+  --surface-3: #dcdcdc;
+  --border: #000000;
+  --text: #000000;
+  --muted: #333333;
+  --accent: #0a2f7a;
+  --accent-fg: #ffffff;
+  --ok: #14532d;
+  --warn: #7c2d12;
+  --danger: #7f1d1d;
+}
+.dark[data-contrast="high"] {
+  --bg: #000000;
+  --surface: #000000;
+  --surface-2: #141414;
+  --surface-3: #2b2b2b;
+  --border: #ffffff;
+  --text: #ffffff;
+  --muted: #d4d4d4;
+  --accent: #7dd3fc;
+  --accent-fg: #000000;
+  --ok: #86efac;
+  --warn: #fde047;
+  --danger: #fca5a5;
+}
+
+:root[data-density="compact"] {
+  --row-h: 2.5rem;
+  --tap: 2.5rem;
 }
 
 @theme inline {
@@ -66,6 +133,31 @@ body {
   overscroll-behavior: none;
 }
 
+/* Text-size audit (#175): the OS/browser font size only reaches us through rem, and long words must wrap instead of
+   pushing the page sideways at 200 % text. */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+body {
+  overflow-wrap: anywhere;
+}
+/* Flex/grid children may shrink below their content, so truncate/wrap can work. */
+button,
+input,
+select,
+textarea {
+  min-width: 0;
+  max-width: 100%;
+}
+/* Fixed pixel font sizes do not follow the OS text size; the few that exist are re-declared in rem here. */
+.text-\[10px\] {
+  font-size: 0.625rem;
+}
+.text-\[11px\] {
+  font-size: 0.6875rem;
+}
+
 /* iPhone notch / home indicator */
 .pt-safe {
   padding-top: env(safe-area-inset-top);
@@ -81,7 +173,8 @@ body {
   @apply mb-1 block text-sm font-medium text-muted;
 }
 @utility btn {
-  @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 font-medium transition active:scale-[0.98] disabled:opacity-50;
+  @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 font-medium transition active:scale-[0.98] disabled:opacity-50;
+  min-height: var(--tap);
 }
 @utility btn-primary {
   @apply btn bg-accent text-accent-fg;
@@ -95,6 +188,10 @@ body {
 @utility card {
   @apply rounded-2xl border border-border bg-surface;
 }
+/* A list row: at least --row-h tall (density-aware). */
+@utility row-h {
+  min-height: var(--row-h);
+}
 
 /* Visible keyboard focus on everything clickable (not on mouse/touch taps). */
 button:focus-visible,
@@ -105,6 +202,42 @@ summary:focus-visible,
 [tabindex]:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* High contrast: a border on every control and a focus ring that has its own halo, on any background. */
+[data-contrast="high"] :is(button, select, input, textarea, .btn, .input) {
+  border: 1px solid var(--text);
+}
+[data-contrast="high"] :is(button, a, select, input, textarea, summary, [role="button"], [tabindex]):focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px var(--bg);
+}
+
+/* ---- Dialpad (#153) ----
+   --key is the key diameter: capped by 4.75rem, by the width, and by the height (so four rows fit short phones).
+   Landscape / short screens: two rows of six keys, scaled with min(vw, vh). */
+.dialpad {
+  --key: min(4.75rem, 22vw, 11.5vh);
+}
+.dialpad-key {
+  max-width: var(--key);
+}
+.dialpad-digit {
+  font-size: calc(var(--key) * 0.37);
+}
+@media (max-height: 600px) and (orientation: landscape) {
+  .dialpad {
+    --key: min(3.75rem, 14vh, 9vw);
+    max-width: none;
+    grid-template-columns: repeat(6, var(--key));
+    justify-content: center;
+    column-gap: min(1.5rem, 2vw);
+    row-gap: 0.5rem;
+  }
+  .dialpad-letters {
+    display: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
