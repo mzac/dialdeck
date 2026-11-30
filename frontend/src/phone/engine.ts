@@ -116,6 +116,7 @@ export type Simulator = Partial<{
   toggleHold: (id?: string) => boolean;
   ensureHeld: (id?: string) => boolean;
   swap: () => unknown;
+  endAndAnswer: (id: string) => unknown;
 }>;
 
 export type Recent = {
@@ -1320,6 +1321,7 @@ class PhoneEngine {
 
   /** Call waiting: hang up the live call(s) and answer the new one. */
   async endAndAnswer(id: string) {
+    if (this.sim?.endAndAnswer) return void this.sim.endAndAnswer(id);
     for (const e of [...this.entries.values()]) if (e.id !== id) this.hangup(e.id);
     await this.answer(id);
   }

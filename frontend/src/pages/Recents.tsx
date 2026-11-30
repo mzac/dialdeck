@@ -246,7 +246,7 @@ function RecentList() {
   const [knownTags, setKnownTags] = useState<string[]>([]);
   const [selecting, setSelecting] = useState(false);
   const [sel, setSel] = useState<number[]>([]); // first-call id of each selected row
-  const [tagging, setTagging] = useState<{ ids: number[]; initial: string[]; bulk: boolean } | null>(null);
+  const [tagging, setTagging] = useState<{ ids: number[]; initial: string[]; bulk: boolean; opener?: string } | null>(null);
   const [seenIds, setSeenIds] = useState<number[]>([]);
   const seenAtMount = useRef(useApp.getState().recentsSeenAt);
   const [seenAll, setSeenAll] = useState(false);
@@ -541,7 +541,7 @@ function RecentList() {
             <button className="btn-ghost" onClick={act(() => void patch(r.id, { follow_up: !r.follow_up }))}>
               <Flag size={16} /> {r.follow_up ? t("history.recents.clearFollowUp") : t("history.recents.followUp")}
             </button>
-            <button className="btn-ghost" onClick={act(() => setTagging({ ids: [r.id], initial: r.tags ?? [], bulk: false }))}>
+            <button className="btn-ghost" onClick={act(() => setTagging({ ids: [r.id], initial: r.tags ?? [], bulk: false, opener: `More actions for ${name}` }))}>
               <Tag size={16} /> {t("history.recents.tags")}
             </button>
             <button className="btn-ghost" onClick={act(copy)}>
@@ -698,6 +698,7 @@ function RecentList() {
         <TagEditor
           initial={tagging.initial}
           suggestions={knownTags}
+          returnFocus={() => [...document.querySelectorAll<HTMLElement>("button[aria-label]")].find((b) => b.getAttribute("aria-label") === tagging.opener) ?? null}
           onClose={() => setTagging(null)}
           onSave={(tags) => {
             if (tagging.bulk) void bulkTag(tags);

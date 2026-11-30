@@ -64,11 +64,17 @@ export default function SettingsPage() {
   useEffect(() => {
     const id = consumeSettingsAnchor();
     if (!id) return;
-    const timer = window.setTimeout(() => {
+    // Some sections (Devices) render nothing until their data loads: retry for up to ~2 s.
+    let tries = 0;
+    let timer = 0;
+    const seek = () => {
       const el = document.getElementById(id);
-      el?.scrollIntoView({ block: "start", behavior: prefersReducedMotion() ? "auto" : "smooth" });
-      el?.focus({ preventScroll: true });
-    }, 60);
+      if (el) {
+        el.scrollIntoView({ block: "start", behavior: prefersReducedMotion() ? "auto" : "smooth" });
+        el.focus({ preventScroll: true });
+      } else if (++tries < 20) timer = window.setTimeout(seek, 100);
+    };
+    timer = window.setTimeout(seek, 60);
     return () => clearTimeout(timer);
   }, []);
 

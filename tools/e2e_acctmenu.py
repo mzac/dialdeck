@@ -15,14 +15,17 @@ from playwright.sync_api import expect
 
 
 def checks(browser, alice, bob, h) -> None:
-    size = alice.viewport_size or {"width": 1280, "height": 800}
     try:
         alice.set_viewport_size({"width": 1100, "height": 800})
         _menu(alice, h)
     except Exception as e:  # noqa: BLE001 (playwright timeouts, assertion errors)
         h.check("account menu", False, str(e).splitlines()[0] if str(e) else type(e).__name__)
     finally:
-        alice.set_viewport_size(size)
+        alice.set_viewport_size({"width": 390, "height": 844})
+        try:  # leave alice where the other modules expect her: on the Phone tab
+            alice.get_by_role("button", name="Phone", exact=True).click()
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def _menu(alice, h) -> None:
@@ -40,5 +43,9 @@ def _menu(alice, h) -> None:
     menu.get_by_role("menuitem", name="Your account").click()
     expect(alice.get_by_role("heading", name="Your account")).to_be_visible(timeout=10000)
     alice.get_by_role("button", name="Two-factor sign-in and password").click()
-    expect(alice.locator("#settings-twofa")).to_be_visible(timeout=10000)
-    check("Account > 2FA link opens Settings at the two-factor section", alice.evaluate("document.activeElement && document.activeElement.id") == "settings-twofa")
+    focused = True
+    try:
+        expect(alice.locator("#settings-twofa")).to_be_focused(timeout=5000)
+    except Exception:  # noqa: BLE001 (Playwright TimeoutError is not an AssertionError)
+        focused = False
+    check("Account > 2FA link opens Settings at the two-factor section", focused)

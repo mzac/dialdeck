@@ -36,6 +36,7 @@ export default function Sheet({
   onSubmit,
   className = "max-w-md",
   z = "z-40",
+  returnFocus,
 }: {
   label: string;
   onClose: () => void;
@@ -43,6 +44,8 @@ export default function Sheet({
   onSubmit?: (e: FormEvent<HTMLFormElement>) => void;
   className?: string;
   z?: string;
+  /** Where focus goes on close when the opener is gone (a sheet opened from another sheet's button). */
+  returnFocus?: () => HTMLElement | null;
 }) {
   const t = useT();
   const panel = useRef<HTMLDivElement & HTMLFormElement>(null);
@@ -51,12 +54,15 @@ export default function Sheet({
   const start = useRef<number | null>(null);
   const close = useRef(onClose);
   close.current = onClose;
+  const returnFocusRef = useRef(returnFocus);
+  returnFocusRef.current = returnFocus;
 
   useEffect(() => {
     const el = panel.current;
     if (el && !el.contains(document.activeElement)) el.querySelector<HTMLElement>(FOCUSABLE)?.focus();
     return () => {
       if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus();
+      else returnFocusRef.current?.()?.focus();
     };
   }, [trigger]);
 

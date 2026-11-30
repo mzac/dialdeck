@@ -6,7 +6,7 @@ import Sheet from "./Sheet";
 const TAG_RE = /^[\p{L}\p{N} _-]{1,24}$/u;
 
 /** Bottom sheet to edit a list of tags (also used in bulk mode to pick the tags to add to many rows). */
-export default function TagEditor({ initial, suggestions, onSave, onClose }: { initial: string[]; suggestions: string[]; onSave: (tags: string[]) => void; onClose: () => void }) {
+export default function TagEditor({ initial, suggestions, onSave, onClose, returnFocus }: { initial: string[]; suggestions: string[]; onSave: (tags: string[]) => void; onClose: () => void; returnFocus?: () => HTMLElement | null }) {
   const t = useT();
   const [tags, setTags] = useState(initial);
   const [text, setText] = useState("");
@@ -19,7 +19,7 @@ export default function TagEditor({ initial, suggestions, onSave, onClose }: { i
   };
   const rest = suggestions.filter((s) => !tags.some((x) => x.toLowerCase() === s.toLowerCase())).slice(0, 12);
   return (
-    <Sheet label={t("history.recents.tagTitle")} onClose={onClose}>
+    <Sheet label={t("history.recents.tagTitle")} onClose={onClose} returnFocus={returnFocus}>
       <div className="space-y-3">
         <div className="flex flex-wrap gap-2">
           {tags.map((x) => (

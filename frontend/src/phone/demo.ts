@@ -114,6 +114,10 @@ const sim: Simulator = {
     holdOthers(target.id);
     publish(calls().map((x) => (x.id === target.id ? { ...x, held: false } : x)), target.id);
   },
+  endAndAnswer(id) {
+    for (const c of live()) if (c.id !== id && c.state !== "incoming") endCall(c.id);
+    sim.answer?.(id);
+  },
   sendDtmf(digits) {
     const c = usePhone.getState().call;
     if (c?.state === "active") patch(c.id, { dtmfSent: (c.dtmfSent ?? "") + digits });
