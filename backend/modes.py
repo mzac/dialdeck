@@ -27,6 +27,8 @@ ALLOWED_WRITES = [
     # (POST /api/auth/change-password is allowed only while must_change_password is set: see enforce())
     ("POST", re.compile(r"^/api/push/(subscribe|unsubscribe|decline)$")),
     ("POST", re.compile(r"^/api/me/applock/verify$")),
+    # unlocking the app lock with a passkey uses the re-auth ceremony (it changes nothing else)
+    ("POST", re.compile(r"^/api/passkeys/reauth/(begin|finish)$")),
 ]
 # GETs refused for kiosk/guest: other people's names (directory), bulk exports, device/session list, sign-in links.
 DENIED_READS = [

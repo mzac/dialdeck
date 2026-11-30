@@ -39,6 +39,9 @@ const FeatureButtons = lazy(() => import("./pages/FeatureButtons"));
 const CallDetail = lazy(() => import("./pages/CallDetail"));
 import { loadRingtones } from "./lib/ringtones";
 import { takeDialParam } from "./lib/dialParam";
+import { passkeyReauth, type PasskeyList } from "./lib/webauthn";
+import { setPasskeyUnlock } from "./lib/unlock";
+import { api } from "./api";
 import LeaveNoteHost from "./components/LeaveNoteHost";
 import DemoBanner from "./components/DemoBanner";
 import ShortcutSheet from "./components/ShortcutSheet";
@@ -100,6 +103,11 @@ export default function App() {
     void loadRingtones();
     void useContacts.getState().load();
     watchHeadset(); // K3: a paired WebHID headset reconnects without opening Settings (idempotent)
+    // M3 + M1: the app lock offers a passkey when this user has one (it uses the passkey re-auth ceremony)
+    void api
+      .get<PasskeyList>("/api/passkeys")
+      .then((l) => setPasskeyUnlock(l.available && l.items.length ? () => passkeyReauth().then(() => true, () => false) : null))
+      .catch(() => setPasskeyUnlock(null));
     const onFocus = () => void useContacts.getState().load();
     window.addEventListener("focus", onFocus);
     const t = window.setInterval(loadStatus, 10000);

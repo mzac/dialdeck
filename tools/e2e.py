@@ -41,7 +41,7 @@ ASSIGN = {
     # shard 2 (~170 s): video (CPU heavy: its own shard keeps the runner free for it) and network
     "e2e_video": 2, "e2e_lateoffer": 2, "e2e_network": 2, "e2e_ring": 2, "e2e_ux": 2, "e2e_search": 2, "e2e_audio": 2,
     # shard 3 (~160 s): call policy and PWA
-    "e2e_pwa": 3, "e2e_rotation": 3, "e2e_screening": 3, "e2e_policy": 3, "e2e_dialing": 3, "e2e_incall": 3, "e2e_features": 2, "inline_call": 3, "e2e_contacts": 3, "e2e_contacts2": 3, "e2e_recents2": 3, "e2e_about": 3, "e2e_motion": 3, "e2e_account": 1, "e2e_shares": 1, "e2e_admin2": 2, "e2e_acctmenu": 4, "e2e_passkeys": 3,
+    "e2e_pwa": 3, "e2e_rotation": 3, "e2e_screening": 3, "e2e_policy": 3, "e2e_dialing": 3, "e2e_incall": 3, "e2e_features": 2, "inline_call": 3, "e2e_contacts": 3, "e2e_contacts2": 3, "e2e_recents2": 3, "e2e_about": 3, "e2e_motion": 3, "e2e_account": 1, "e2e_shares": 1, "e2e_admin2": 2, "e2e_modes": 2, "e2e_acctmenu": 4, "e2e_passkeys": 3,
     # shard 4 (~165 s): the rest; e2e_i18n is last because it switches bob's locale and back
     "e2e_calls": 4, "e2e_directory": 4, "inline_tail": 4, "e2e_logs": 4, "e2e_provision": 4,
     "e2e_dialer": 4, "e2e_incoming": 4, "e2e_alertinfo": 4, "e2e_intercom": 4, "e2e_i18n": 4, "e2e_appearance": 4, "e2e_onboarding": 4, "e2e_diag2": 2,
@@ -904,6 +904,11 @@ def main() -> int:
             import e2e_passkeys  # Chromium virtual authenticator; signs bob out and back in
 
             e2e_passkeys.checks(browser, alice, bob, sys.modules[__name__])
+
+        if begin("e2e_modes"):
+            import e2e_modes  # kiosk / guest limits and the app lock
+
+            e2e_modes.checks(browser, alice, bob, sys.modules[__name__])
 
         if begin("e2e_recents2"):
             import e2e_recents2

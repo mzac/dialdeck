@@ -326,3 +326,11 @@ The dialplan stamps each browser-leg INVITE with `X-DialDeck-Uid` (the call's ch
 
 Off by default (`UPDATE_CHECK`, admin setting). While off, DialDeck makes no request of this kind. When an admin turns it on, the server asks `https://api.github.com/repos/mzac/dialdeck/releases/latest` at most once per 24 hours, only when an admin opens About, and shows the result to admins only. The request goes through `netguard.fetch` with a fixed allowlist of exactly `api.github.com` (private ranges stay refused), without redirects, with an 8 s timeout and a 256 KB cap, and sends no cookies, no instance or user identifier, only `Accept` and the generic `User-Agent: DialDeck`. The answer is validated (a semver tag; the link must point at github.com/mzac/dialdeck).
 
+## Modes and app lock
+
+Kiosk and guest accounts are enforced on the server. Every non-GET request except logout, push registration, the app-lock check, the passkey re-auth used to unlock it and (only while a password change is forced) change-password returns 403, and a few cross-user and bulk-export reads are refused. A guest is disabled at its expiry (401, sessions revoked, shared lines dropped, web passwords rotated), including when a WebSocket or the proxy-header path notices first; a background sweep handles guests who make no requests. The restrictions never apply to admin accounts. Users can switch between normal and simple only when an admin did not set the mode.
+
+Guests dial over SIP under the line owner's dialplan and outbound policy, including PBX feature codes. The mode does not narrow what a shared line may dial, so set an allow-list policy on a guest's line.
+
+The app lock is a client-side privacy screen for shared devices, not a security boundary: the session cookie stays valid, and someone with devtools or the cookie can still read the data. It hides the UI, sheets and search and blocks shortcuts, but ringing calls (including a call-waiting one) can be answered or declined and a live call controlled. The PIN is bcrypt-hashed; tries are counted per session before the check, 5 wrong tries lock it for 60 s (doubling) and the 10th revokes that session (a proxy-header sign-in has no session, so its tries are counted per user and decay after an hour). The lock setting and the kiosk device flag never sync between devices.
+

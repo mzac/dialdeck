@@ -24,6 +24,7 @@ from . import (
     models_uiprefs,
     models_passkeys,
     models_admin,
+    models_modes,
     models_screening,
     models_ops,
     models_provision,
@@ -70,6 +71,8 @@ from .api import account as account_api
 from .api import shares as shares_api
 from .api import passkeys as passkeys_api
 from .api import adminboard, announcements, notes as notes_api, templates as templates_api
+from .api import applock as applock_api, policy_user
+from . import modes as modes_mod
 from .asterisk import ami
 from .asterisk.manager import asterisk
 from . import sipsrv
@@ -144,6 +147,17 @@ async def _push_event(fn, ev) -> None:
         log.exception("push event handler failed")
 
 
+async def _guest_sweep_loop() -> None:
+    """M3: disable expired guests (and finish their clean-up) even when they make no requests."""
+    while True:
+        await asyncio.sleep(60)
+        try:
+            async with database.SessionLocal() as db:
+                await modes_mod.sweep_expired_guests(db)
+        except Exception:  # noqa: BLE001  (keep the loop alive; the next minute retries)
+            log.exception("guest sweep failed")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     config.secret_key()  # fail/generate early
@@ -172,8 +186,9 @@ async def lifespan(app: FastAPI):
     sync_task = asyncio.create_task(carddav.sync_loop())
     reminder_task = asyncio.create_task(reminders.reminder_loop())
     srv_task = asyncio.create_task(sipsrv_refresh_loop()) if config.ASTERISK_ENABLED else None
+    guest_task = asyncio.create_task(_guest_sweep_loop())
     yield
-    for t in (sync_task, reminder_task, srv_task):
+    for t in (sync_task, reminder_task, srv_task, guest_task):
         if t:
             t.cancel()
             try:
@@ -231,6 +246,8 @@ app.include_router(adminboard.router)
 app.include_router(announcements.router)
 app.include_router(templates_api.router)
 app.include_router(notes_api.router)
+app.include_router(policy_user.router)
+app.include_router(applock_api.router)
 
 
 # Only the microphone and camera are used (plus PiP, fullscreen, wake lock and autoplay, which stay at their defaults).

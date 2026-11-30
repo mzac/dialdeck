@@ -6,6 +6,7 @@ import Announcements from "../components/admin/Announcements";
 import Templates from "../components/admin/Templates";
 import { useApp } from "../store";
 import PolicyEditor from "../components/PolicyEditor";
+import UserModeEditor from "../components/admin/UserModeEditor";
 import { useReauth } from "../components/Reauth";
 import { InviteLinks, SignInAnotherDevice } from "./Provision";
 import { ProfileForm, type ProfileEx } from "./Profiles";
@@ -112,7 +113,7 @@ export default function Users() {
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState("");
   const [managing, setManaging] = useState<User | null>(null);
-  const [panel, setPanel] = useState<{ id: number; kind: "reset" | "delete" | "totp" | "policy" | "qr" } | null>(null);
+  const [panel, setPanel] = useState<{ id: number; kind: "reset" | "delete" | "totp" | "policy" | "qr" | "mode" } | null>(null);
   const { ask, node: reauthNode } = useReauth();
 
   const load = () => api.get<UserRow[]>("/api/users").then(setUsers).catch((e) => setError(e.message));
@@ -191,6 +192,12 @@ export default function Users() {
               </button>
               <button
                 className="btn-ghost min-h-9 px-3 text-sm"
+                onClick={() => setPanel(panel?.id === u.id && panel.kind === "mode" ? null : { id: u.id, kind: "mode" })}
+              >
+                Mode
+              </button>
+              <button
+                className="btn-ghost min-h-9 px-3 text-sm"
                 onClick={() => setPanel(panel?.id === u.id && panel.kind === "qr" ? null : { id: u.id, kind: "qr" })}
               >
                 <QrCode size={14} /> Sign-in QR
@@ -236,6 +243,7 @@ export default function Users() {
             </div>
             {panel?.id === u.id && panel.kind === "qr" && <SignInAnotherDevice userId={u.id} />}
             {panel?.id === u.id && panel.kind === "policy" && <PolicyEditor userId={u.id} username={u.username} />}
+            {panel?.id === u.id && panel.kind === "mode" && <UserModeEditor userId={u.id} username={u.username} isAdmin={u.role === "admin"} />}
             {panel?.id === u.id && panel.kind === "reset" && (
               <ResetPanel
                 u={u}
