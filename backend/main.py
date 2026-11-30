@@ -22,6 +22,8 @@ from . import (
     models_reminders,
     models_speeddial,
     models_uiprefs,
+    models_passkeys,
+    models_admin,
     models_screening,
     models_ops,
     models_provision,
@@ -59,13 +61,15 @@ from .api import (
     users,
     voicemail,
 )
-from . import carddav, historyjobs, ldapdir, support
+from . import carddav, historyjobs, ldapdir, support, updatecheck
 from . import settings as app_settings
 from . import logbuffer
 from .api import logs as logs_api
 from .api import about as about_api
 from .api import account as account_api
 from .api import shares as shares_api
+from .api import passkeys as passkeys_api
+from .api import adminboard, announcements, notes as notes_api, templates as templates_api
 from .asterisk import ami
 from .asterisk.manager import asterisk
 from . import sipsrv
@@ -79,6 +83,7 @@ if "OUTBOUND_ALLOWED_HOSTS" not in app_settings.SPECS:  # once per process (test
     app_settings.register(carddav.GROUP, carddav.settings_specs())
     app_settings.register(ldapdir.GROUP, ldapdir.SETTINGS)
     app_settings.register(support.GROUP, support.SETTINGS)
+    app_settings.register(updatecheck.GROUP, updatecheck.SETTINGS)
 
 logging.basicConfig(level=config.LOG_LEVEL, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logbuffer.install()
@@ -185,6 +190,7 @@ sso.install_peer_capture()
 app = FastAPI(title="DialDeck", version=config.VERSION, lifespan=lifespan, docs_url=None, redoc_url=None)
 app.add_middleware(CsrfMiddleware)
 app.include_router(auth.router)
+app.include_router(passkeys_api.router)
 app.include_router(admin.router)
 app.include_router(admin.users_router)
 app.include_router(users.router)
@@ -221,6 +227,10 @@ app.include_router(paging.router)
 app.include_router(about_api.router)
 app.include_router(account_api.router)
 app.include_router(shares_api.router)
+app.include_router(adminboard.router)
+app.include_router(announcements.router)
+app.include_router(templates_api.router)
+app.include_router(notes_api.router)
 
 
 # Only the microphone and camera are used (plus PiP, fullscreen, wake lock and autoplay, which stay at their defaults).

@@ -28,6 +28,7 @@ const Contacts = lazy(() => import("./pages/Contacts"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 const Profiles = lazy(() => import("./pages/Profiles"));
 const Account = lazy(() => import("./pages/Account"));
+const AdminBoard = lazy(() => import("./pages/AdminBoard"));
 const Diagnostics = lazy(() => import("./pages/Diagnostics"));
 const StatusPage = lazy(() => import("./pages/Status"));
 const Users = lazy(() => import("./pages/Users"));
@@ -38,6 +39,7 @@ const FeatureButtons = lazy(() => import("./pages/FeatureButtons"));
 const CallDetail = lazy(() => import("./pages/CallDetail"));
 import { loadRingtones } from "./lib/ringtones";
 import { takeDialParam } from "./lib/dialParam";
+import LeaveNoteHost from "./components/LeaveNoteHost";
 import DemoBanner from "./components/DemoBanner";
 import ShortcutSheet from "./components/ShortcutSheet";
 import WhatsNew from "./components/WhatsNew";
@@ -220,6 +222,7 @@ export default function App() {
       {page === "status" && <StatusPage />}
       {page === "diag" && <Diagnostics />}
       {page === "account" && <Account />}
+      {page === "adminboard" && (user.role === "admin" ? <AdminBoard /> : <PhonePage />)}
       </Suspense>
       <IncomingCall />
       <IntercomBanner />
@@ -227,6 +230,7 @@ export default function App() {
       <SearchSheetHost />
       <Toaster />
       <PostCallSheet />
+      <LeaveNoteHost />
       <ShortcutSheet />
       <WhatsNew />
       {authLost && inCall && (
