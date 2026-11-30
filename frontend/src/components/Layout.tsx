@@ -15,6 +15,10 @@ import RegBadge from "./RegBadge";
 import { useTabs, visibleTabs } from "../lib/tabs";
 import { MOTION_CSS, prefersReducedMotion } from "./Sheet";
 import { syncLocaleFromServer, type MessageKey, useT } from "../lib/i18n";
+import { useAppLock, useAppLockWatch } from "../lib/appLock";
+import { allowedPages, useMode, useModeStore, useModeSync } from "../lib/modes";
+import AppLock from "./AppLock";
+import { GuestBanner, SimpleSettingsGate } from "./ModeChrome";
 
 const TABS: { page: Page; label: MessageKey; icon: typeof Grid3x3 }[] = [
   { page: "phone", label: "nav.phone", icon: Grid3x3 },
@@ -31,14 +35,28 @@ export default function Layout({ children }: { children: ReactNode }) {
   const t = useT();
   const tabPrefs = useTabs();
   useEffect(() => void syncLocaleFromServer(), []); // saved language and time format follow the user across devices
-  const { page, setPage: rawSetPage, profiles, activeProfileId } = useApp();
+  const { page, setPage: rawSetPage, profiles, activeProfileId, user } = useApp();
+  // M3: simple mode / kiosk / guest reduce the chrome; the app lock covers everything (components/AppLock.tsx).
+  const mode = useMode();
+  const settingsUnlocked = useModeStore((s) => s.settingsUnlocked);
+  const locked = useAppLock((s) => s.cfg.on && s.cfg.locked);
+  useModeSync(user?.id);
+  useAppLockWatch(user?.id, () => !!usePhone.getState().call);
+  const allowed = allowedPages(mode, settingsUnlocked);
+  const reduced = mode === "kiosk" || mode === "guest";
   // #144: tab changes cross-fade with the View Transitions API where it exists; elsewhere the page fades in (CSS).
   const setPage = (p: Page) => {
     const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown };
     if (hasVT && doc.startViewTransition && !prefersReducedMotion() && p !== page) doc.startViewTransition(() => flushSync(() => rawSetPage(p)));
     else rawSetPage(p);
   };
-  const tabs = visibleTabs(tabPrefs, profiles.length > 0).map((p) => TABS.find((x) => x.page === p)!);
+  const tabs = visibleTabs(tabPrefs, profiles.length > 0)
+    .filter((p) => !allowed || allowed.includes(p))
+    .map((p) => TABS.find((x) => x.page === p)!);
+  useEffect(() => {
+    // kiosk, guest and simple mode only reach their own pages: a hash typed by hand or an old bookmark lands on Phone
+    if (allowed && !allowed.includes(page) && !(page === "calldetail" && allowed.includes("recents"))) rawSetPage("phone");
+  }, [mode, settingsUnlocked, page]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     // #156: opening DialDeck at `/` (no page in the URL) goes to the user's chosen first tab. Phone is the default.
     if (firstTabApplied) return;
@@ -82,13 +100,14 @@ export default function Layout({ children }: { children: ReactNode }) {
   // E2: tab title + favicon (#138), app icon badge (#124: missed + waiting voicemail)
   const ringing = usePhone((s) => s.calls.find((c) => c.state === "incoming"));
   const live = usePhone((s) => s.call);
-  const tabName = ringing ? displayName(ringing.remote, ringing.remoteName) : live && live.state !== "ended" ? displayName(live.remote, live.remoteName) : "";
+  // locked: the tab title names nobody and shows no missed count (it is visible in the tab strip and task switchers)
+  const tabName = locked ? "" : ringing ? displayName(ringing.remote, ringing.remoteName) : live && live.state !== "ended" ? displayName(live.remote, live.remoteName) : "";
   useEffect(() => {
     if (ringing) applyTabState({ kind: "ringing", name: tabName });
     else if (live && live.state !== "ended") applyTabState({ kind: "incall", name: tabName });
-    else if (missed > 0) applyTabState({ kind: "missed", missed });
+    else if (missed > 0 && !locked) applyTabState({ kind: "missed", missed });
     else applyTabState({ kind: "idle" });
-  }, [!!ringing, live?.id, live?.state, tabName, missed]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [!!ringing, live?.id, live?.state, tabName, missed, locked]); // eslint-disable-line react-hooks/exhaustive-deps
   const [vm, setVm] = useState(0);
   useEffect(() => {
     if (!("setAppBadge" in navigator)) return;
@@ -119,6 +138,7 @@ export default function Layout({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex h-full flex-col">
+      {mode !== "kiosk" && (
       <header className="pt-safe border-b border-border bg-surface">
         <div className="mx-auto flex h-14 max-w-5xl items-center gap-3 px-4">
           <Logo />
@@ -137,7 +157,9 @@ export default function Layout({ children }: { children: ReactNode }) {
             ))}
           </nav>
           <div className="ms-auto flex min-w-0 items-center gap-2">
-            <SearchButton className="!min-h-8 !px-2" />
+            {mode === "simple" && !settingsUnlocked && <SimpleSettingsGate />}
+            {mode !== "guest" && mode !== "simple" && <SearchButton className="!min-h-8 !px-2" />}
+            {mode !== "guest" && mode !== "simple" && (
             <button
               type="button"
               aria-label={t("nav.dnd")}
@@ -148,11 +170,14 @@ export default function Layout({ children }: { children: ReactNode }) {
             >
               {dnd ? <BellOff size={16} /> : <BellRing size={16} />}
             </button>
+            )}
             {active && <span className="hidden truncate text-sm text-muted sm:inline">{active.label}</span>}
             <RegBadge />
           </div>
         </div>
       </header>
+      )}
+      {mode === "guest" && <GuestBanner />}
 
       {inCall && page !== "phone" && (
         // E2: return bar with mute + hang-up (#71)
@@ -194,6 +219,7 @@ export default function Layout({ children }: { children: ReactNode }) {
         </div>
       </main>
 
+      {!reduced && (
       <nav className="pb-safe border-t border-border bg-surface md:hidden">
         <div className="grid" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
           {tabs.map(({ page: p, label, icon: Icon }) => (
@@ -211,6 +237,8 @@ export default function Layout({ children }: { children: ReactNode }) {
           ))}
         </div>
       </nav>
+      )}
+      <AppLock />
     </div>
   );
 }

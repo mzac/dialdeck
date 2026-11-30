@@ -26,7 +26,7 @@
 export const userKey = (name: string, uid: number | string) => `dialdeck.${name}.${uid}`;
 
 /** Per-user setting names (see the policy above). */
-export const USER_SETTINGS = ["recentsSeen", "favorder", "profile", "intercom", "alertRing", "ringtones", "dnd", "checklist.hidden", "forwarding", "tabs", "whatsnew.seen", "tips.last"];
+export const USER_SETTINGS = ["recentsSeen", "favorder", "profile", "intercom", "alertRing", "ringtones", "dnd", "checklist.hidden", "forwarding", "tabs", "whatsnew.seen", "tips.last", "applock"];
 /** Bare keys older versions wrote (shared by everyone on the device). "dialdeck.recents" was never migrated. */
 export const LEGACY_KEYS = ["dialdeck.recents", ...USER_SETTINGS.map((n) => `dialdeck.${n}`)];
 const USER_SESSION_KEYS = ["dialdeck.dial"];
