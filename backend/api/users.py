@@ -10,7 +10,7 @@ from ..deps import require_admin
 from ..models import CallRecord, Favorite, PushSubscription, SipProfile, User
 from ..models_ops import UserTotp
 from ..models_prefs import UserPrefs, UserRingtone
-from . import ringtones
+from . import account, ringtones
 from .auth import reauth
 from ..asterisk.render import endpoint_names
 from ..profiles import forget_web_password, rotate_web_passwords, sync_asterisk, upstream_states
@@ -120,4 +120,5 @@ async def delete_user(user_id: int, admin: User = Depends(require_admin), db: As
     await db.delete(user)
     await db.commit()
     shutil.rmtree(ringtones.user_dir(user_id), ignore_errors=True)
+    shutil.rmtree(account.avatar_dir(user_id), ignore_errors=True)
     await sync_asterisk(db)
