@@ -1,0 +1,57 @@
+"""Diagnostics: full network test and the test recording (batch K3). Needs alice signed in and registered.
+
+Integrator: call from e2e.py's main() once alice is registered:
+
+    import e2e_diag2
+    e2e_diag2.checks(browser, alice, bob, sys.modules[__name__])
+
+Covers: the Network test runs (10 s echo call to *7979) and shows the "Direct UDP" row green; the test recording
+produces a playable blob longer than 4 s. The page uses a fake microphone (the e2e browser launches with one).
+WebHID is Chromium-only and needs real hardware, so it is covered by the Vitest fixtures, not here.
+"""
+
+from playwright.sync_api import expect
+
+
+def _open_diag(page):
+    page.get_by_role("button", name="Settings", exact=True).click()
+    page.get_by_role("button", name="Diagnostics").click()
+    expect(page.get_by_role("heading", name="Diagnostics")).to_be_visible(timeout=10000)
+
+
+def _network(alice, h) -> None:
+    _open_diag(alice)
+    alice.get_by_role("button", name="Test network").click()
+    verdict = alice.get_by_test_id("net-verdict")
+    expect(verdict).to_be_visible(timeout=40000)
+    row = alice.get_by_test_id("net-row-udp")
+    expect(row).to_be_visible(timeout=5000)
+    h.check("network test: Direct UDP row is green", row.get_attribute("data-level") == "ok", row.get_attribute("data-level") or "")
+    h.check("network test: shows round trip", alice.get_by_test_id("net-row-rtt").count() > 0)
+
+
+def _recording(alice, h) -> None:
+    _open_diag(alice)
+    alice.get_by_role("button", name="Record 5 seconds").click()
+    done = alice.get_by_test_id("rec-done")
+    expect(done).to_be_visible(timeout=15000)
+    secs = float(done.get_attribute("data-seconds") or "0")
+    h.check("test recording lasts more than 4 s", secs > 4, f"seconds={secs}")
+    ok = alice.evaluate(
+        """async () => {
+            const a = document.querySelector('[data-testid=rec-audio]');
+            if (!a || !a.src.startsWith('blob:')) return false;
+            const r = await fetch(a.src); const b = await r.blob();
+            return b.size > 0;
+        }"""
+    )
+    h.check("test recording is a playable blob", bool(ok))
+
+
+def checks(browser, alice, bob, h) -> None:
+    """Each part is wrapped, so one timeout fails its own check and the run goes on."""
+    for name, part in (("network test", _network), ("test recording", _recording)):
+        try:
+            part(alice, h)
+        except Exception as e:  # noqa: BLE001 (playwright timeouts, assertion errors)
+            h.check(f"diag2: {name}", False, str(e).splitlines()[0] if str(e) else type(e).__name__)

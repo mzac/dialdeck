@@ -1,11 +1,12 @@
 import { ChevronLeft, Mic } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
+import MicTestRecorder from "../components/MicTestRecorder";
+import NetworkTest from "../components/NetworkTest";
 import RingCheck, { takeRingCheckRequest } from "../components/RingCheck";
 import { IOS_FACTS, IOS_TIPS, installSteps, isIOS } from "../lib/platform";
 import { phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
-import { apiUrl } from "../lib/base";
 import { useT } from "../lib/i18n";
 
 /** Built-in loopback extension (render.ECHO_TEST_EXTEN): answered and echoed by DialDeck itself, never sent to the PBX. */
@@ -103,6 +104,8 @@ export default function Diagnostics() {
       </Section>
 
       <MicTest />
+
+      <MicTestRecorder />
 
       <NetworkTest />
 
@@ -266,72 +269,6 @@ function IosGuide() {
               ))}
             </ol>
           </>
-        )}
-      </div>
-    </Section>
-  );
-}
-
-type NetResult = { types: string[]; ms: number; healthMs: number | null; hint: string };
-
-/** Pre-call network test: ICE candidate gathering (STUN/TURN reachability) and a round-trip to the server. */
-function NetworkTest() {
-  const [running, setRunning] = useState(false);
-  const [res, setRes] = useState<NetResult | null>(null);
-
-  async function run() {
-    setRunning(true);
-    setRes(null);
-    const t0 = performance.now();
-    let healthMs: number | null = null;
-    try {
-      const h0 = performance.now();
-      const r = await fetch(apiUrl("/health"), { cache: "no-store" });
-      if (r.ok) healthMs = Math.round(performance.now() - h0);
-    } catch {
-      /* leave null */
-    }
-    const types = new Set<string>();
-    const pc = new RTCPeerConnection({ iceServers: phone.iceServers });
-    pc.createDataChannel("t");
-    await new Promise<void>((done) => {
-      const timer = window.setTimeout(done, 6000);
-      pc.onicecandidate = (e) => {
-        if (!e.candidate) {
-          clearTimeout(timer);
-          done();
-        } else if (e.candidate.type) types.add(e.candidate.type);
-      };
-      void pc.createOffer().then((o) => pc.setLocalDescription(o));
-    });
-    pc.close();
-    const list = ["host", "srflx", "relay"].filter((t) => types.has(t));
-    const configured = phone.iceServers.length > 0;
-    const hint = types.has("relay")
-      ? "TURN works: calls can be relayed even through strict firewalls."
-      : types.has("srflx")
-        ? "UDP to the STUN server works. Direct audio should be fine."
-        : configured
-          ? "No reply from the STUN/TURN server. UDP may be blocked on this network: calls may connect with no audio."
-          : "No STUN/TURN server configured, so only local addresses were found. That is fine when DialDeck is on the same network.";
-    setRes({ types: list, ms: Math.round(performance.now() - t0), healthMs, hint });
-    setRunning(false);
-  }
-
-  return (
-    <Section title="Network test">
-      <div className="space-y-3 px-4 py-3" aria-live="polite">
-        <button className="btn-ghost w-full" disabled={running} onClick={() => void run()}>
-          {running ? "Testing…" : "Test network"}
-        </button>
-        {res && (
-          <div className="space-y-1 text-sm">
-            <p>
-              Test complete. Candidate types: <strong>{res.types.join(", ") || "none"}</strong> ({res.ms} ms)
-            </p>
-            <p>Round trip to DialDeck: {res.healthMs === null ? "failed" : `${res.healthMs} ms`}</p>
-            <p className="text-muted">{res.hint}</p>
-          </div>
         )}
       </div>
     </Section>
