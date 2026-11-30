@@ -18,6 +18,7 @@ import TagEditor from "../components/TagEditor";
 import VirtualList, { type VItem } from "../components/VirtualList";
 import StatsCard from "../components/StatsCard";
 import { useT } from "../lib/i18n";
+import { uset } from "../lib/storage";
 
 function when(ts: number) {
   const d = new Date(ts);
@@ -239,23 +240,33 @@ function RecentList() {
   const showAccount = profiles.length > 1;
   const count = useRef(0);
   const paging = useRef(false);
+  const selectingRef = useRef(false);
   useEffect(() => {
     count.current = calls?.length ?? 0;
   }, [calls]);
+  useEffect(() => {
+    selectingRef.current = selecting;
+  }, [selecting]);
 
   const load = useCallback(async () => {
     try {
       const tq = tag ? `&tag=${encodeURIComponent(tag)}` : "";
-      const lim = Math.min(1000, Math.max(PAGE, count.current));
+      const first = count.current === 0;
       const [c, p, f] = await Promise.all([
-        api.get<Call[]>(`/api/history?limit=${lim}${tq}`),
+        api.get<Call[]>(`/api/history?limit=${PAGE}${tq}`),
         api.get<Call[]>(`/api/history?pinned=true&limit=50${tq}`),
         api.get<Call[]>("/api/history?follow_up=true&limit=50"),
       ]);
-      setCalls(c);
+      // refresh only the newest page; keep whatever older pages are already loaded
+      const oldest = c[c.length - 1];
+      setCalls((cur) => {
+        if (!cur || c.length < PAGE || !oldest) return c;
+        const older = cur.filter((x) => x.started_at < oldest.started_at || (x.started_at === oldest.started_at && x.id < oldest.id));
+        return [...c, ...older];
+      });
+      if (first || c.length < PAGE) setHasMore(c.length >= PAGE);
       setPinned(p);
       setFollowUps(f);
-      setHasMore(c.length >= lim && lim < 1000);
       setKnownTags((k) => [...new Set([...k, ...[...c, ...p, ...f].flatMap((x) => x.tags ?? [])])].sort());
     } catch {
       /* keep what we have */
@@ -284,8 +295,8 @@ function RecentList() {
 
   useEffect(() => {
     void load();
-    const timer = setInterval(() => document.visibilityState === "visible" && !paging.current && void load(), 15000);
-    const onVis = () => document.visibilityState === "visible" && void load();
+    const timer = setInterval(() => document.visibilityState === "visible" && !paging.current && !selectingRef.current && void load(), 15000);
+    const onVis = () => document.visibilityState === "visible" && !selectingRef.current && void load();
     document.addEventListener("visibilitychange", onVis);
     return () => {
       clearInterval(timer);
@@ -378,7 +389,12 @@ function RecentList() {
   const markSeen = async () => {
     const ids = selectedCalls();
     try {
-      await api.post("/api/history/bulk", { ids, action: "seen" });
+      const res = await api.post<{ seen_until?: number | null }>("/api/history/bulk", { ids, action: "seen" });
+      // advance the badge marker, never backwards
+      if (res.seen_until && res.seen_until > useApp.getState().recentsSeenAt) {
+        uset("recentsSeen", String(res.seen_until));
+        useApp.setState({ recentsSeenAt: res.seen_until });
+      }
     } catch {
       /* the marker is client-side anyway */
     }
@@ -548,7 +564,7 @@ function RecentList() {
               <ListChecks size={16} /> {selecting ? t("history.recents.cancelSelect") : t("history.recents.select")}
             </button>
           )}
-          {visible.length > 0 && !selecting && (
+          {visible.length > 0 && !selecting && !tag && (
             <button className="text-sm text-muted" onClick={() => remove(visible.map((c) => c.id), "Cleared all recent calls", true)}>
               Clear
             </button>
@@ -589,7 +605,11 @@ function RecentList() {
           <Chip label="Outgoing" on={filter === "out"} onClick={() => setFilter("out")} />
           {showAccount && profiles.map((p) => <Chip key={p.id} label={p.label} on={filter === `line:${p.id}`} onClick={() => setFilter(`line:${p.id}`)} />)}
           {knownTags.map((x) => (
-            <Chip key={`tag:${x}`} label={t("history.recents.tagFilter", { tag: x })} on={tag === x} onClick={() => setTag(tag === x ? null : x)} />
+            <Chip key={`tag:${x}`} label={t("history.recents.tagFilter", { tag: x })} on={tag === x} onClick={() => {
+                setCalls(null);
+                setHasMore(false);
+                setTag(tag === x ? null : x);
+              }} />
           ))}
         </div>
       )}
