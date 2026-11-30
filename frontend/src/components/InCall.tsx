@@ -141,8 +141,14 @@ export default function InCall({ call }: { call: Call }) {
         <div className={`mt-2 flex items-center justify-center gap-2 tabular-nums ${failed ? "text-red-300" : "text-white/70"}`}>
           {failed && <TriangleAlert size={16} />}
           {/* State changes are announced; the ticking timer is not. */}
+          {(call.state === "dialing" || call.state === "ringing") && (
+            <span aria-hidden="true" className="relative flex h-2.5 w-2.5">
+              <span className="dd-ring-dot absolute inset-0 rounded-full bg-green-400" />
+              <span className="relative h-2.5 w-2.5 rounded-full bg-green-400" />
+            </span>
+          )}
           <span aria-live="polite">{status}{call.state === "active" && !call.held && <span className="sr-only">{t("call.connected")}</span>}</span>
-          {call.state === "active" && <span>{call.held ? ` · ${timer}` : timer}</span>}
+          {call.state === "active" && <span className="dd-morph-in">{call.held ? ` · ${timer}` : timer}</span>}
           {quality && (
             <span
               role="img"

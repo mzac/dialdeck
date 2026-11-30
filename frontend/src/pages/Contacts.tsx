@@ -1,7 +1,10 @@
-import { Download, GitMerge, Phone, Plus, Upload } from "lucide-react";
+import { BookUser, Download, GitMerge, Phone, Plus, Upload } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Avatar from "../components/Avatar";
 import AzScrubber from "../components/AzScrubber";
+import EmptyState from "../components/EmptyState";
+import PullToRefresh from "../components/PullToRefresh";
+import { SkeletonList } from "../components/Skeleton";
 import ContactDetail from "../components/ContactDetail";
 import ImportContacts from "../components/ImportContacts";
 import MergeSheet from "../components/MergeSheet";
@@ -90,6 +93,7 @@ export default function Contacts() {
   if (opened) return <ContactDetail contact={opened} onBack={() => setOpen(null)} />;
 
   return (
+    <PullToRefresh onRefresh={load}>
     <div className="mx-auto max-w-2xl p-4">
       <div className="mb-3 flex items-center gap-2">
         <input
@@ -140,7 +144,15 @@ export default function Contacts() {
           </button>
         </p>
       )}
-      {loaded && contacts.length === 0 && srcGroups.length === 0 && <p className="py-8 text-center text-muted">No contacts yet. Tap + to add one.</p>}
+      {!loaded && <SkeletonList />}
+      {loaded && contacts.length === 0 && srcGroups.length === 0 && (
+        <EmptyState
+          icon={<BookUser size={32} />}
+          title={t("motion.empty.contacts")}
+          hint={t("motion.empty.contactsHint")}
+          action={{ label: t("motion.empty.contactsAction"), onClick: () => setImporting(true) }}
+        />
+      )}
       {contacts.length > 0 && groups.length === 0 && srcGroups.length === 0 && <p className="py-8 text-center text-muted">No matches.</p>}
       {shown.map(([letter, list]) => (
         <section key={letter} id={`az-${letter}`} aria-label={t("directory.az.section", { letter })} className="scroll-mt-1">
@@ -197,5 +209,6 @@ export default function Contacts() {
       ))}
       {contacts.length >= RAIL_MIN && groups.length > 1 && <AzScrubber letters={groups.map(([l]) => l)} onJump={jump} />}
     </div>
+    </PullToRefresh>
   );
 }

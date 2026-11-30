@@ -1,5 +1,6 @@
 import { BellOff, BellRing, BookUser, Clock, Grid3x3, Settings, Mic, MicOff, PhoneOff, Settings2, X } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { api } from "../api";
 import { phone, usePhone } from "../phone/engine";
 import { type Page, useApp } from "../store";
@@ -11,6 +12,8 @@ import { SearchButton } from "./SearchSheet";
 import MiniCallWindow, { PopOutButton } from "./MiniCallWindow";
 import Logo from "./Logo";
 import RegBadge from "./RegBadge";
+import { useTabs, visibleTabs } from "../lib/tabs";
+import { MOTION_CSS, prefersReducedMotion } from "./Sheet";
 import { syncLocaleFromServer, type MessageKey, useT } from "../lib/i18n";
 
 const TABS: { page: Page; label: MessageKey; icon: typeof Grid3x3 }[] = [
@@ -21,10 +24,31 @@ const TABS: { page: Page; label: MessageKey; icon: typeof Grid3x3 }[] = [
   { page: "settings", label: "nav.settings", icon: Settings },
 ];
 
+const hasVT = typeof document !== "undefined" && "startViewTransition" in document;
+let firstTabApplied = false; // choose-the-first-tab (#156) applies once per page load
+
 export default function Layout({ children }: { children: ReactNode }) {
   const t = useT();
+  const tabPrefs = useTabs();
   useEffect(() => void syncLocaleFromServer(), []); // saved language and time format follow the user across devices
-  const { page, setPage, profiles, activeProfileId } = useApp();
+  const { page, setPage: rawSetPage, profiles, activeProfileId } = useApp();
+  // #144: tab changes cross-fade with the View Transitions API where it exists; elsewhere the page fades in (CSS).
+  const setPage = (p: Page) => {
+    const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown };
+    if (hasVT && doc.startViewTransition && !prefersReducedMotion() && p !== page) doc.startViewTransition(() => flushSync(() => rawSetPage(p)));
+    else rawSetPage(p);
+  };
+  const tabs = visibleTabs(tabPrefs, profiles.length > 0).map((p) => TABS.find((x) => x.page === p)!);
+  useEffect(() => {
+    // #156: opening DialDeck at `/` (no page in the URL) goes to the user's chosen first tab. Phone is the default.
+    if (firstTabApplied) return;
+    firstTabApplied = true;
+    const hash = location.hash.replace(/^#\/?/, "");
+    if (hash === "" && tabPrefs.first !== "phone") {
+      history.replaceState(null, "", `#${tabPrefs.first}`);
+      useApp.setState({ page: tabPrefs.first });
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const active = profiles.find((p) => p.id === activeProfileId);
   const inCall = usePhone((s) => !!s.call && s.call.state !== "ended");
   const dnd = usePhone((s) => s.dnd);
@@ -85,7 +109,13 @@ export default function Layout({ children }: { children: ReactNode }) {
     setBadge(missed + vm);
   }, [missed, vm]);
 
+  const pageRef = useRef<HTMLDivElement>(null);
   const current = page === "users" || page === "directory" || page === "status" || page === "adminsettings" || page === "logs" ? "settings" : page === "diag" ? "phone" : page;
+
+  // Without View Transitions, fade the page area only (a remount would drop state in the sheets and banners).
+  useEffect(() => {
+    if (!hasVT && !prefersReducedMotion()) pageRef.current?.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 180 });
+  }, [current]);
 
   return (
     <div className="flex h-full flex-col">
@@ -93,7 +123,7 @@ export default function Layout({ children }: { children: ReactNode }) {
         <div className="mx-auto flex h-14 max-w-5xl items-center gap-3 px-4">
           <Logo />
           <nav className="ms-6 hidden gap-1 md:flex">
-            {TABS.map((tab) => (
+            {tabs.map((tab) => (
               <button
                 key={tab.page}
                 onClick={() => setPage(tab.page)}
@@ -157,13 +187,16 @@ export default function Layout({ children }: { children: ReactNode }) {
         </div>
       )}
 
-      <main className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto h-full max-w-5xl">{children}</div>
+      <main className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain">
+        <style>{MOTION_CSS}</style>
+        <div ref={pageRef} className="mx-auto h-full max-w-5xl">
+          {children}
+        </div>
       </main>
 
       <nav className="pb-safe border-t border-border bg-surface md:hidden">
-        <div className="grid grid-cols-5">
-          {TABS.map(({ page: p, label, icon: Icon }) => (
+        <div className="grid" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
+          {tabs.map(({ page: p, label, icon: Icon }) => (
             <button
               key={p}
               onClick={() => setPage(p)}
