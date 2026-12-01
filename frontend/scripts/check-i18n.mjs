@@ -37,6 +37,11 @@ for (const file of walk(root).filter((f) => /\.(tsx?|jsx?)$/.test(f) && !f.endsW
   }
 }
 
+// Keys kept in JSON data files (whatsnew.json: "shell.whatsnew.v1_1_0.1"): used, and checked like the ones in code.
+for (const m of readFileSync(join(root, "whatsnew.json"), "utf8").matchAll(/"([a-z][A-Za-z0-9]*(?:\.[A-Za-z0-9_]+)+)"/g)) {
+  if (KEY.test(m[1]) && namespaces.has(m[1].split(".")[0]) && !used.has(m[1])) used.set(m[1], "whatsnew.json");
+}
+
 // Keys built at run time (t(`err.sip.${code}.title`), t(prefix + ".x")): the static part counts as a prefix that marks
 // every defined key below it as used, instead of reporting an undefined key.
 const prefixed = (k) => {

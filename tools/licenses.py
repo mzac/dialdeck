@@ -319,8 +319,8 @@ def fixed_components(version: str, asterisk_version: str, extras: dict | None = 
             "note": "Original sounds synthesized by tools/make_ringtones.py.",
         },
         {
-            "type": "app", "name": "Noto Sans Arabic", "version": "v33", "license": "OFL-1.1",
-            "url": "https://github.com/notofonts/arabic", "purl": "pkg:generic/noto-sans-arabic@v33", "texts": [],
+            "type": "app", "name": "Noto Sans Arabic", "version": "2.012", "license": "OFL-1.1",
+            "url": "https://github.com/notofonts/arabic", "purl": "pkg:generic/noto-sans-arabic@2.012", "texts": [],
             "_texts": x.get("fonts", []),
             "note": "Bundled font (frontend/public/fonts), used for Arabic text only. Never fetched from a third party.",
         },

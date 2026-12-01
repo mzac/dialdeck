@@ -402,6 +402,7 @@ function Dialer() {
           </button>
           <input
             ref={inputRef}
+            data-dialer
             aria-label={t("dialer.number")}
             role="combobox"
             aria-expanded={suggestions.length > 0}

@@ -18,10 +18,20 @@ export function installSteps(): string[] | null {
 }
 
 /** A string list that is translated each time it is read (module-level constants cannot follow a language change). */
-const live = (prefix: string, n: number): string[] =>
-  new Proxy([] as string[], {
-    get: (_, prop) => Reflect.get(Array.from({ length: n }, (__, i) => t(`${prefix}.${i + 1}` as MessageKey)), prop),
+export const live = (prefix: string, n: number): string[] => {
+  const list = () => Array.from({ length: n }, (_, i) => t(`${prefix}.${i + 1}` as MessageKey));
+  // Every trap forwards to a fresh list: `map`/`filter` check `has` for each index, spread reads `length` and the iterator.
+  return new Proxy([] as string[], {
+    get: (_, prop) => Reflect.get(list(), prop),
+    has: (_, prop) => Reflect.has(list(), prop),
+    ownKeys: () => Reflect.ownKeys(list()),
+    getOwnPropertyDescriptor: (_, prop) => {
+      const d = Reflect.getOwnPropertyDescriptor(list(), prop);
+      // `length` is non-configurable on the target, so it must stay that way here; indices are reported configurable.
+      return d && { ...d, configurable: prop !== "length" };
+    },
   });
+};
 
 /** What iOS does and does not allow a web app to do. Shown honestly, no promises. */
 export const IOS_FACTS: string[] = live("shell.ios.fact", 5);

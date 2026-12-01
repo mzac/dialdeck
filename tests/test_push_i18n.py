@@ -17,9 +17,27 @@ def test_resolve_languages():
 def test_every_language_has_a_catalog_and_only_known_keys():
     assert set(i18n.CATALOGS) == set(i18n.SUPPORTED)
     for lang, cat in i18n.CATALOGS.items():
-        assert set(cat) <= set(i18n.EN), lang
-        for key, text in cat.items():  # placeholders must match English
-            assert sorted(p for p in i18n.EN[key].split("{")[1:]) == sorted(p for p in text.split("{")[1:]), key
+        for key, text in cat.items():  # placeholders must match English (plural forms: the `.other` source)
+            src = i18n.EN.get(key) or i18n.EN.get(key.rsplit(".", 1)[0] + ".other")
+            assert src is not None, (lang, key)
+            assert sorted(src.split("{")[1:]) == sorted(text.split("{")[1:]), key
+
+
+def test_plural_categories_and_digest_title(monkeypatch):
+    assert [i18n.plural_category("ar", n) for n in (0, 1, 2, 3, 11, 100)] == [
+        "zero",
+        "one",
+        "two",
+        "few",
+        "many",
+        "other",
+    ]
+    assert i18n.plural_category("fr", 0) == "one" and i18n.plural_category("de", 0) == "other"
+    msg = {"type": "missed", "tk": "push.missed.digest", "tn": 4, "tp": {"names": " (Ann)"}}
+    assert i18n.localize(msg, "fr")["title"] == "4 missed calls (Ann)"  # untranslated: English fallback
+    monkeypatch.setitem(i18n.CATALOGS["ar"], "push.missed.digest.few", "{count} few{names}")
+    assert i18n.localize({**msg, "tn": 3}, "ar")["title"] == "3 few (Ann)"
+    assert i18n.localize({**msg, "tn": 1}, "en")["title"] == "1 missed call (Ann)"
 
 
 def test_untranslated_falls_back_to_english_and_params_are_literal():

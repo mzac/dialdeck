@@ -21,6 +21,8 @@ EN: dict[str, str] = {
     "push.call.decline": "Decline",
     "push.call.answeredElsewhere": "Answered on another device",
     "push.missed.from": "Missed call from {who}",
+    "push.missed.digest.one": "{count} missed call{names}",
+    "push.missed.digest.other": "{count} missed calls{names}",
     "push.signin.title": "New sign-in",
     "push.signin.body": "New sign-in: {device}",
     "push.signin.generic": "A new device signed in to your DialDeck account.",
@@ -72,11 +74,46 @@ def tr(language: str | None, key: str, **params: object) -> str:
     return text
 
 
+def plural_category(language: str | None, n: int) -> str:
+    """CLDR plural category for an integer: Arabic has all six, French/Portuguese treat 0 as singular."""
+    lang = resolve(language)
+    if lang == "ar":
+        if n == 0:
+            return "zero"
+        if n == 1:
+            return "one"
+        if n == 2:
+            return "two"
+        if 3 <= n % 100 <= 10:
+            return "few"
+        if 11 <= n % 100 <= 99:
+            return "many"
+        return "other"
+    if lang in ("fr", "pt-BR"):
+        return "one" if n in (0, 1) else "other"
+    return "one" if n == 1 else "other"
+
+
+def tr_n(language: str | None, key: str, n: int, **params: object) -> str:
+    """Plural message: looks up `key.<category>` in the language, then `key.other`, then English."""
+    lang = resolve(language)
+    cat = plural_category(language, n)
+    for k in (f"{key}.{cat}", f"{key}.other"):
+        if CATALOGS.get(lang, {}).get(k):
+            return tr(language, k, count=n, **params)
+    return tr("en", f"{key}.{plural_category('en', n)}", count=n, **params)
+
+
 def localize(message: dict, language: str | None) -> dict:
-    """A copy of a push message with its text in `language`. `tk`/`bk` (+ `tp`/`bp` params) become title/body."""
+    """A copy of a push message with its text in `language`. `tk`/`bk` (+ `tp`/`bp` params) become title/body.
+
+    With `tn` (a count) `tk` names a plural message (`<tk>.one`, `<tk>.other`...) and `count` is added to its params."""
     out = dict(message)
     if "tk" in out:
-        out["title"] = tr(language, out.pop("tk"), **out.pop("tp", {}))
+        if "tn" in out:
+            out["title"] = tr_n(language, out.pop("tk"), int(out.pop("tn")), **out.pop("tp", {}))
+        else:
+            out["title"] = tr(language, out.pop("tk"), **out.pop("tp", {}))
     if "bk" in out:
         out["body"] = tr(language, out.pop("bk"), **out.pop("bp", {}))
     out["s"] = {k.removeprefix("push."): tr(language, k) for k in _WORKER_KEYS}

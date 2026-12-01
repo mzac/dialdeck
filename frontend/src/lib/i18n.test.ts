@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatLocale, formatMessage, intlLocale, isRtl, LANGUAGES, resolveLanguage, setLanguage, t, tRich } from "./i18n";
+import { AUTO_LOCALES, formatLocale, formatMessage, intlLocale, isRtl, LANGUAGES, resolveLanguage, setLanguage, t, tRich } from "./i18n";
 
 describe("formatMessage (ICU-lite)", () => {
   it("interpolates params and leaves unknown ones visible", () => {
@@ -78,11 +78,20 @@ describe("languages", () => {
     expect(LANGUAGES[0]!.name).toBe("English");
   });
   it("maps regional browser languages onto the supported ones", () => {
-    expect(resolveLanguage("", ["pt-PT"])).toBe("pt-BR");
-    expect(resolveLanguage("", ["pt"])).toBe("pt-BR");
-    expect(resolveLanguage("", ["fr-CA"])).toBe("fr");
-    expect(resolveLanguage("", ["ar-EG"])).toBe("ar");
+    AUTO_LOCALES.add("pt-BR").add("fr").add("ar");
+    try {
+      expect(resolveLanguage("", ["pt-PT"])).toBe("pt-BR");
+      expect(resolveLanguage("", ["pt"])).toBe("pt-BR");
+      expect(resolveLanguage("", ["fr-CA"])).toBe("fr");
+      expect(resolveLanguage("", ["ar-EG"])).toBe("ar");
+    } finally {
+      AUTO_LOCALES.clear();
+    }
     expect(resolveLanguage("pt-BR", ["en"])).toBe("pt-BR");
+  });
+  it("does not auto-select a beta language whose catalog is not ready, but honours an explicit choice", () => {
+    expect(resolveLanguage("", ["fr-CA", "de"])).toBe("en");
+    expect(resolveLanguage("fr", ["en"])).toBe("fr");
   });
   it("sets lang and dir on <html>, and falls back to en per key for empty catalogs", async () => {
     const g = globalThis as unknown as { document?: unknown };

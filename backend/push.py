@@ -202,7 +202,7 @@ async def send_to_user(user_id: int, message: dict, ttl: int = 30, exclude_sessi
         q = q.where(PushSubscription.id.not_in(bound) | PushSubscription.id.in_(live))
         subs = (await db.scalars(q)).all()
         prefs = await db.get(UserPrefs, user_id)
-        body = json.dumps(localize(message, prefs.language if prefs else "")).encode()
+        body = json.dumps(localize(message, prefs.language if prefs else ""), ensure_ascii=False).encode()
         delivered = 0
         for sub in subs:
             ok, _ = await _deliver(db, sub, body, ttl)
@@ -221,7 +221,9 @@ async def send_to_session(user_id: int, sid: str, message: dict, ttl: int = 60) 
         )
         if sub is None:
             return None
-        result = await _deliver(db, sub, json.dumps(message).encode(), ttl)
+        prefs = await db.get(UserPrefs, user_id)
+        body = json.dumps(localize(message, prefs.language if prefs else ""), ensure_ascii=False).encode()
+        result = await _deliver(db, sub, body, ttl)
         await db.commit()
         return result
 

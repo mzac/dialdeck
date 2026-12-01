@@ -4,8 +4,8 @@
     e2e_keyboard.checks(browser, alice, bob, sys.modules[__name__])
 
 A fresh desktop session for the admin user is driven with the keyboard alone (Tab / Shift+Tab / Enter / Space / Esc;
-there is no mouse click on the page after the first load): sign in, dial 600, mute, hold, hang up, open Recents, call
-the number back, then bob calls and the admin answers with Enter; a second call from bob is declined with Esc.
+there is no mouse click on the page): sign in, dial 600, mute, hold, hang up, open Recents, call
+the number back (a Recents row fills the dialer and switches to Phone), then bob calls and the admin answers with Enter; a second call from bob is declined with Esc.
 Runs in English (the accessible names below are the English labels, like every other module in tools/).
 """
 
@@ -54,104 +54,128 @@ def _sign_in(page, h) -> None:
     page.keyboard.press("Enter")
 
 
+def _step(h, name: str, fn) -> bool:
+    """Run one step; a failure is reported as a failed check and never aborts the shard."""
+    try:
+        fn()
+        h.check(name, True)
+        return True
+    except Exception as e:  # noqa: BLE001  (AssertionError, Playwright timeouts, a Tab that never arrives)
+        h.check(name, False, (str(e).splitlines() or [""])[0][:200])
+        return False
+
+
+def _visible(page, name: str, timeout: int = 15000) -> None:
+    expect(page.get_by_role("button", name=name, exact=True)).to_be_visible(timeout=timeout)
+
+
+def _leave_call(page) -> None:
+    """Always get back to an idle dialer: Esc hangs up, Esc again dismisses the ended screen."""
+    for _ in range(3):
+        if page.get_by_role("button", name="Hang up", exact=True).count() or page.get_by_role("button", name="Close", exact=True).count():
+            page.keyboard.press("Escape")
+            time.sleep(1.2)
+    if page.get_by_role("button", name="Close", exact=True).count():
+        page.get_by_role("button", name="Close", exact=True).click()
+
+
 def checks(browser, alice, bob, h) -> None:
-    check = h.check
     kb = h.new_page(browser, mobile=False)
     try:
-        _sign_in(kb, h)
-        check("keyboard: signed in with Tab/Enter", h.wait_ready(kb, 30))
+        _step(h, "keyboard: sign in with Tab/Enter", lambda: (_sign_in(kb, h), expect(kb.get_by_label("Number", exact=True)).to_be_visible(timeout=30000)))
+        if not h.wait_ready(kb, 30):
+            h.check("keyboard: phone is ready", False)
+            return
 
         # ---- dial 600 ----
-        num = kb.get_by_label("Number", exact=True)
-        expect(num).to_be_visible(timeout=15000)
-        _tab_to(kb, r"^Number$")
-        kb.keyboard.type("600")
-        _press_on(kb, r"^Call$")
-        try:
-            expect(kb.get_by_role("button", name="Hang up")).to_be_visible(timeout=15000)
+        def dial():
+            _tab_to(kb, r"^Number$")
+            kb.keyboard.type("600")
+            _press_on(kb, r"^Call$")
+            _visible(kb, "Hang up")
             s = h.wait_media(kb, 3)
-            check("keyboard: dialled 600 and audio flows", s.get("bytesReceived", 0) > 0, f"recv={s.get('bytesReceived')}B")
+            assert s.get("bytesReceived", 0) > 0, f"recv={s.get('bytesReceived')}B"
 
-            # ---- mute and hold with Tab + Space ----
-            _press_on(kb, r"^Mute$", key="Space")
-            expect(kb.get_by_role("button", name="Unmute")).to_be_visible(timeout=5000)
-            check("keyboard: Space on Mute mutes", True)
-            _press_on(kb, r"^Unmute$", key="Space")
-            expect(kb.get_by_role("button", name="Mute")).to_be_visible(timeout=5000)
-            _press_on(kb, r"^Hold$", key="Space")
-            expect(kb.get_by_role("button", name="Resume")).to_be_visible(timeout=8000)
-            check("keyboard: Space on Hold holds the call", True)
-            _press_on(kb, r"^Resume$", key="Space")
-            expect(kb.get_by_role("button", name="Hold")).to_be_visible(timeout=8000)
+        if _step(h, "keyboard: dial 600 (Tab, type, Enter on Call) and audio flows", dial):
+            # Space on a focused Mute/Hold button must activate it (push-to-talk must not swallow it)
+            _step(h, "keyboard: Space on Mute mutes", lambda: (_press_on(kb, r"^Mute$", key="Space"), _visible(kb, "Unmute", 5000)))
+            _step(h, "keyboard: Space on Unmute unmutes", lambda: (_press_on(kb, r"^Unmute$", key="Space"), _visible(kb, "Mute", 5000)))
+            _step(h, "keyboard: Space on Hold holds", lambda: (_press_on(kb, r"^Hold$", key="Space"), _visible(kb, "Resume", 8000)))
+            _step(h, "keyboard: Space on Resume resumes", lambda: (_press_on(kb, r"^Resume$", key="Space"), _visible(kb, "Hold", 8000)))
+            _step(h, "keyboard: Enter on Hang up ends the call", lambda: (_press_on(kb, r"^Hang up$"), expect(kb.get_by_role("button", name="Hang up", exact=True)).to_have_count(0, timeout=15000)))
+        _leave_call(kb)
 
-            # ---- hang up ----
-            _press_on(kb, r"^Hang up$")
-        finally:
-            if kb.get_by_role("button", name="Hang up").count():
-                kb.keyboard.press("Escape")  # always leave the call
-        time.sleep(1.5)
-        if kb.get_by_role("button", name="Close", exact=True).count():  # the ended screen
-            _press_on(kb, r"^Close$")
-        expect(kb.get_by_label("Number", exact=True)).to_be_visible(timeout=15000)
-        check("keyboard: Enter on Hang up ends the call", True)
+        # ---- Recents: tapping a row fills the dialer and switches to Phone; then Enter on Call calls back ----
+        def recents():
+            _press_on(kb, r"Recents$")
+            expect(kb.get_by_role("heading", name="Recents")).to_be_visible(timeout=15000)
 
-        # ---- Recents, then call back the 600 entry ----
-        _press_on(kb, r"Recents$")
-        expect(kb.get_by_role("heading", name="Recents")).to_be_visible(timeout=15000)
-        check("keyboard: Enter on the Recents tab opens it", True)
-        try:
-            _press_on(kb, r"600")  # the row opens its detail
-            _press_on(kb, r"^Call( back)?\b", limit=40)
-            expect(kb.get_by_role("button", name="Hang up")).to_be_visible(timeout=15000)
-            check("keyboard: call back from Recents places a call", True)
-        except Exception as e:  # noqa: BLE001
-            check("keyboard: call back from Recents places a call", False, str(e).splitlines()[0])
-        finally:
-            if kb.get_by_role("button", name="Hang up").count():
-                kb.keyboard.press("Escape")
-            time.sleep(1.5)
-            if kb.get_by_role("button", name="Close", exact=True).count():
-                _press_on(kb, r"^Close$")
+        if _step(h, "keyboard: Enter on the Recents tab opens it", recents):
 
-        # ---- incoming from bob: Enter answers, a second call is declined with Esc ----
-        _press_on(kb, r"Phone$")
-        expect(kb.get_by_label("Number", exact=True)).to_be_visible(timeout=15000)
-        kb.evaluate("() => (document.activeElement instanceof HTMLElement) && document.activeElement.blur()")
-        bob.get_by_label("Number", exact=True).fill("1001")
-        bob.get_by_role("button", name="Call", exact=True).click()
-        try:
+            def call_back():
+                _press_on(kb, r"Echo test|600")  # the row (setup favourites 600 as "Echo test")
+                expect(kb.get_by_label("Number", exact=True)).to_be_visible(timeout=15000)
+                assert "600" in re.sub(r"\D", "", kb.get_by_label("Number", exact=True).input_value())
+                _press_on(kb, r"^Call$")
+                _visible(kb, "Hang up")
+
+            _step(h, "keyboard: call back from a Recents row (Enter, then Enter on Call)", call_back)
+        _leave_call(kb)
+
+        # ---- incoming from bob: Enter answers; a second call is declined with Esc ----
+        def to_phone():
+            _press_on(kb, r"Phone$")
+            expect(kb.get_by_label("Number", exact=True)).to_be_visible(timeout=15000)
+            kb.evaluate("() => (document.activeElement instanceof HTMLElement) && document.activeElement.blur()")
+
+        def bob_calls():
+            bob.get_by_label("Number", exact=True).fill("1001")
+            bob.get_by_role("button", name="Call", exact=True).click()
+
+        def answer():
+            to_phone()
+            bob_calls()
             expect(kb.get_by_role("dialog", name="Incoming call")).to_be_visible(timeout=20000)
             kb.keyboard.press("Enter")
-            expect(kb.get_by_role("button", name="Hang up")).to_be_visible(timeout=15000)
-            check("keyboard: Enter answers the incoming call from bob", True)
-        except AssertionError as e:
-            check("keyboard: Enter answers the incoming call from bob", False, str(e).splitlines()[0])
-        kb.keyboard.press("Escape")  # hang up
-        time.sleep(1.5)
-        for page in (bob, kb):
-            if page.get_by_role("button", name="Close", exact=True).count():
-                page.get_by_role("button", name="Close", exact=True).click()
-        expect(bob.get_by_label("Number", exact=True)).to_be_visible(timeout=15000)
+            _visible(kb, "Hang up")
 
-        bob.get_by_label("Number", exact=True).fill("1001")
-        bob.get_by_role("button", name="Call", exact=True).click()
-        try:
+        _step(h, "keyboard: Enter answers the incoming call from bob", answer)
+        _leave_call(kb)
+        _bob_idle(bob)
+
+        def decline():
+            to_phone()
+            bob_calls()
             expect(kb.get_by_role("dialog", name="Incoming call")).to_be_visible(timeout=20000)
             kb.keyboard.press("Escape")
             expect(kb.get_by_role("dialog", name="Incoming call")).to_be_hidden(timeout=10000)
-            check("keyboard: Esc declines the incoming call", True)
-        except AssertionError as e:
-            check("keyboard: Esc declines the incoming call", False, str(e).splitlines()[0])
-        time.sleep(1.5)
-        for page in (bob, kb):
-            if page.get_by_role("button", name="Hang up").count():
-                page.get_by_role("button", name="Hang up").click()
-            if page.get_by_role("button", name="Close", exact=True).count():
-                page.get_by_role("button", name="Close", exact=True).click()
-        h.shot(kb, "keyboard-done")
-    finally:
-        kb.context.close()
-        try:  # bob back to an idle dialer for the next module
-            bob.get_by_role("button", name="Phone", exact=True).click()
+
+        _step(h, "keyboard: Esc declines the incoming call", decline)
+        _leave_call(kb)
+        _bob_idle(bob)
+        try:
+            h.shot(kb, "keyboard-done")
         except Exception:  # noqa: BLE001
             pass
+    finally:
+        try:
+            kb.context.close()
+        except Exception:  # noqa: BLE001
+            pass
+        _bob_idle(bob)
+
+
+def _bob_idle(bob) -> None:
+    """Bob back on an idle dialer for the next module (hang up / dismiss whatever the last call left)."""
+    try:
+        time.sleep(1.0)
+        for _ in range(2):
+            if bob.get_by_role("button", name="Hang up", exact=True).count():
+                bob.get_by_role("button", name="Hang up", exact=True).click()
+                time.sleep(1.0)
+            if bob.get_by_role("button", name="Close", exact=True).count():
+                bob.get_by_role("button", name="Close", exact=True).click()
+        bob.get_by_role("button", name="Phone", exact=True).click()
+        expect(bob.get_by_label("Number", exact=True)).to_be_visible(timeout=15000)
+    except Exception:  # noqa: BLE001
+        pass

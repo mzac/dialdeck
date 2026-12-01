@@ -166,6 +166,13 @@ export function setFormatPrefs(p: Partial<FormatPrefs>) {
   notify();
 }
 
+/**
+ * Languages whose catalog is complete enough to be chosen AUTOMATICALLY from the browser's language list. A beta
+ * language with an empty or partial catalog is only used when the user picks it in Settings, so nobody gets a
+ * half-English UI by default. The translation batch flips a language on by adding its code here (e.g. "fr").
+ */
+export const AUTO_LOCALES = new Set<string>([]);
+
 /** Pick the best supported language: exact match, then same base language, else `en`. */
 export function resolveLanguage(preference: string, browser: readonly string[] = typeof navigator === "undefined" ? [] : (navigator.languages ?? [navigator.language])): string {
   const have = LANGUAGES.map((l) => l.code);
@@ -174,7 +181,7 @@ export function resolveLanguage(preference: string, browser: readonly string[] =
     const w = want.toLowerCase();
     const base = w.split("-")[0]!;
     const hit = lower.get(w) ?? lower.get(base) ?? have.find((c) => c.toLowerCase().split("-")[0] === base && c !== PSEUDO);
-    if (hit && (preference || hit !== PSEUDO)) return hit;
+    if (hit && (preference || (hit !== PSEUDO && (hit === "en" || AUTO_LOCALES.has(hit))))) return hit;
   }
   return "en";
 }
