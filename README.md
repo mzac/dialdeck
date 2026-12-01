@@ -58,6 +58,10 @@
     <td><img src="docs/images/16-status.png" alt="Connection status" width="200"></td>
     <td><img src="docs/images/06-dialer-light.png" alt="Dial pad in the light theme" width="200"></td>
   </tr>
+  <tr>
+    <td><img src="docs/images/17-settings.png" alt="The grouped Settings menu" width="200"></td>
+    <td><img src="docs/images/24-settings-group.png" alt="A Settings group page: appearance, accent colours and density" width="200"></td>
+  </tr>
 </table>
 
 <p align="center"><img src="docs/images/18-desktop.png" alt="DialDeck on a desktop browser: dial pad, favorites and recent calls" width="720"></p>

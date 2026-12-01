@@ -28,7 +28,7 @@ from pathlib import Path
 
 from playwright.sync_api import Page, expect, sync_playwright
 
-from settings_nav import HELP, RINGING, open_settings
+from settings_nav import APPEARANCE, HELP, RINGING, open_settings
 
 BASE = os.getenv("BASE_URL", "http://localhost:8080").rstrip("/")
 SCALE = float(os.getenv("SCALE", "2"))
@@ -319,7 +319,10 @@ def alice_screens(page: Page) -> None:
     nav(page, "Accounts")
     shot(page, "05-accounts")
     nav(page, "Settings", exact=True)
-    shot(page, "17-settings")
+    shot(page, "17-settings")  # the grouped Settings menu
+    open_settings(page, APPEARANCE)
+    page.wait_for_timeout(500)
+    shot(page, "24-settings-group")  # one group page (accent colours, density, language ...)
     open_settings(page, HELP)
     page.get_by_role("button", name="Connection status", exact=True).click()
     expect(page.get_by_role("heading", name="Connection status")).to_be_visible()
