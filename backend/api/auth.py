@@ -32,6 +32,7 @@ from ..auth import (
 from ..crypto import ctx_totp, decrypt, encrypt
 from ..database import get_db
 from ..deps import current_user, current_user_any, user_from_cookie
+from ..models_modes import RESTRICTED_MODES, UserMode
 from ..models import User
 from ..profiles import rotate_web_passwords
 from ..models_ops import OidcLink, UserTotp
@@ -101,7 +102,7 @@ async def login(body: LoginBody, request: Request, response: Response, db: Async
     throttle.reset(key)
     user.last_login_at = datetime.now(timezone.utc)
     await db.commit()
-    await issue_session(db, request, response, user, remember=body.remember)
+    await issue_session(db, request, response, user, remember=body.remember, method="password")
     return user
 
 
@@ -472,6 +473,9 @@ async def oidc_callback(
         me_user = await user_from_cookie(request.cookies.get(COOKIE_NAME), db)
         if not me_user or me_user.id != saved["c"]:
             return _oidc_fail("signin_required")
+        mode_row = await db.get(UserMode, me_user.id)
+        if me_user.role != "admin" and mode_row and mode_row.mode in RESTRICTED_MODES:
+            return _oidc_fail("not_allowed")  # a kiosk/guest account cannot add a way to sign in
         if link and link.user_id != me_user.id:
             return _oidc_fail("identity_taken")
         if not link:
@@ -547,7 +551,7 @@ async def oidc_callback(
         return _oidc_fail("conflict")
     resp = RedirectResponse(config.under_base("/"), status_code=303)
     await issue_session(
-        db, request, resp, user, hours=config.OIDC_SESSION_HOURS, sso=True, remember=bool(saved.get("m"))
+        db, request, resp, user, hours=config.OIDC_SESSION_HOURS, sso=True, remember=bool(saved.get("m")), method="oidc"
     )
     resp.delete_cookie(OIDC_COOKIE, path=config.under_base("/api/auth/oidc"))
     return resp

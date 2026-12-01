@@ -27,7 +27,7 @@ export function setPasskeyUnlock(fn: (() => Promise<boolean>) | null): void {
 export async function refreshPasskeyUnlock(): Promise<void> {
   try {
     const l = await api.get<PasskeyList>("/api/passkeys");
-    setPasskeyUnlock(l.available && l.items.length ? () => passkeyReauth().then(() => true, () => false) : null);
+    setPasskeyUnlock(l.available && l.items.length ? () => passkeyReauth("unlock").then(() => true, () => false) : null);
   } catch {
     setPasskeyUnlock(null);
   }

@@ -223,9 +223,12 @@ async def session_state(sid: str, user_id: int, db=None) -> tuple[bool, bool]:
         return hit[1], hit[3]
     pending = _session_inflight.get(sid)
     if pending is not None:
-        valid, rem = await asyncio.shield(pending)
+        res = await asyncio.shield(pending)
+        if res is None:  # the leader was cancelled (its request went away): its cancellation is not ours, look it up
+            return await session_state(sid, user_id, db)
+        valid, rem = res
         return valid and _session_cache.get(sid, (0, False, None, False))[2] == user_id, rem
-    fut: asyncio.Future[tuple[bool, bool]] = asyncio.get_running_loop().create_future()
+    fut: asyncio.Future[tuple[bool, bool] | None] = asyncio.get_running_loop().create_future()
     _session_inflight[sid] = fut
     try:
         if db is not None:
@@ -242,6 +245,9 @@ async def session_state(sid: str, user_id: int, db=None) -> tuple[bool, bool]:
             _session_cache.clear()
         _session_cache[sid] = (mono + SESSION_CACHE_TTL, valid, user_id, rem)
         fut.set_result((valid, rem))
+    except asyncio.CancelledError:
+        fut.set_result(None)  # waiters do their own lookup; they must not inherit the leader's cancellation
+        raise
     except BaseException as e:
         fut.set_exception(e)
         fut.exception()  # mark retrieved: waiters re-raise it themselves
@@ -301,11 +307,13 @@ def within_lifetime(token: str | None, remembered: bool) -> bool:
     return time.time() - times[0] <= limit
 
 
-async def create_session(db, request, user, alert: bool = True, remembered: bool = False) -> UserSession:
+async def create_session(
+    db, request, user, alert: bool = True, remembered: bool = False, method: str = ""
+) -> UserSession:
     """Record a new login. With `alert`, the user's other devices hear about it (push + in-app banner)."""
     await _prune_sessions(db)
     ua = (request.headers.get("user-agent") or "")[:200]
-    row = UserSession(id=str(uuid.uuid4()), user_id=user.id, user_agent=ua, remembered=remembered)
+    row = UserSession(id=str(uuid.uuid4()), user_id=user.id, user_agent=ua, remembered=remembered, method=method)
     db.add(row)
     await db.commit()
     if alert:
@@ -318,7 +326,7 @@ async def create_session(db, request, user, alert: bool = True, remembered: bool
 
 
 async def issue_session(
-    db, request, response, user, hours=None, via=None, reuse=False, sso=False, remember=False
+    db, request, response, user, hours=None, via=None, reuse=False, sso=False, remember=False, method=""
 ) -> str:
     """Set the login cookie. `reuse` keeps the caller's live session (password change, token_version bump);
     otherwise this is a new sign-in and gets a new session. `remember` ("Keep me signed in") lengthens the session
@@ -330,7 +338,12 @@ async def issue_session(
             row = None
     if row is None:
         row = await create_session(
-            db, request, user, alert=not reuse, remembered=bool(remember and config.REMEMBER_ME_ENABLED)
+            db,
+            request,
+            user,
+            alert=not reuse,
+            remembered=bool(remember and config.REMEMBER_ME_ENABLED),
+            method=method or via or "",
         )
     hours = lifetime_hours(row.remembered, hours)
     keep = token_times(request.cookies.get(COOKIE_NAME)) if reuse and current_sid(request) == row.id else None

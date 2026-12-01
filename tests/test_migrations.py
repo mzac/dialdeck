@@ -140,11 +140,13 @@ async def test_upgrade_from_a_pre_91_database_then_sign_in(tmp_path):
     await _run(path)
     c = sqlite3.connect(path)
     c.execute("ALTER TABLE user_sessions DROP COLUMN remembered")
-    c.execute("UPDATE schema_version SET version = ?", (len(migrations.MIGRATIONS) - 1,))
+    c.execute("ALTER TABLE user_sessions DROP COLUMN method")
+    c.execute("UPDATE schema_version SET version = ?", (len(migrations.MIGRATIONS) - 2,))
     c.commit()
     assert "remembered" not in _cols(path, "user_sessions")
     c.close()
-    assert migrations.MIGRATIONS[-1].__name__ == "m_s91_session_remembered"
+    assert migrations.MIGRATIONS[-2].__name__ == "m_s91_session_remembered"
+    assert migrations.MIGRATIONS[-1].__name__ == "m_s1f_session_method"
 
     database.init_engine(f"sqlite+aiosqlite:///{path}")
     async with lifespan(app):
@@ -152,5 +154,5 @@ async def test_upgrade_from_a_pre_91_database_then_sign_in(tmp_path):
         r = await client.post("/api/auth/login", json={"username": "admin", "password": "admin", "remember": True})
         assert r.status_code == 200, r.text
     await database.engine.dispose()
-    assert "remembered" in _cols(path, "user_sessions")
+    assert {"remembered", "method"} <= set(_cols(path, "user_sessions"))
     assert _version(path) == len(migrations.MIGRATIONS)

@@ -447,6 +447,31 @@ async def test_registering_later_needs_the_password(app, admin, make_user):
     assert (await bob.post("/api/passkeys/register/begin", json={"password": "second-pass-1"})).status_code == 200
 
 
+async def test_a_qr_redeemed_session_is_not_young(app, admin, make_user):
+    """A stolen cookie can mint a QR for its own account without re-auth; the session it redeems must still need the
+    password to add a passkey."""
+    bob = await make_user("bob")
+    tok = (await bob.post("/api/provision/qr", json={})).json()["token"]
+    dev = await _client(app)
+    assert (await dev.post("/api/provision/redeem", json={"token": tok})).status_code == 200
+    r = await dev.post("/api/passkeys/register/begin", json={})
+    assert r.status_code == 401 and "password_required" in r.text
+    assert (await bob.post("/api/passkeys/register/begin", json={})).status_code == 200  # a real sign-in still counts
+    await dev.aclose()
+
+
+async def test_unlock_assertion_is_not_a_password_substitute(app, admin, make_user):
+    """Unlocking the app lock with a passkey proves presence only: it must not leave the two-minute fresh mark."""
+    bob = await make_user("bob")
+    auth = Authenticator()
+    item = await add_passkey(bob, auth)
+    opts = (await bob.post("/api/passkeys/reauth/begin")).json()
+    r = await bob.post("/api/passkeys/reauth/finish", json={**auth.get(opts), "purpose": "unlock"})
+    assert r.status_code == 200
+    assert (await bob.post(f"/api/passkeys/{item['id']}/delete", json={})).status_code == 401  # no mark was left
+    assert (await bob.post("/api/passkeys/reauth/finish", json={"credential": {}, "purpose": "x"})).status_code == 422
+
+
 # ---- relying party logic ------------------------------------------------------------------------------------------
 
 

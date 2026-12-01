@@ -4,6 +4,7 @@ import logging
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
@@ -88,6 +89,9 @@ class RenameIn(BaseModel):
 class AssertionIn(BaseModel):
     credential: CredIn
     remember: bool = False  # sign-in only: "Keep me signed in"
+    purpose: Literal["", "unlock"] = (
+        ""  # reauth only: "unlock" (app lock) proves presence but is no password substitute
+    )
 
 
 def _label(raw: str, fallback: str = "Passkey") -> str:
@@ -112,10 +116,16 @@ async def _own(db: AsyncSession, user: User, pk_id: int) -> PasskeyCredential:
     return row
 
 
+YOUNG_METHODS = ("password", "passkey", "oidc")
+
+
 async def _young_session(db: AsyncSession, request: Request) -> bool:
     sid = current_sid(request)
     row = await db.get(UserSession, sid) if sid else None
-    return bool(row and datetime.now(timezone.utc) - aware(row.created_at) < YOUNG_SESSION)
+    # only a real sign-in counts: a QR / invite redeem is minted without re-auth, so it must not unlock this
+    return bool(
+        row and row.method in YOUNG_METHODS and datetime.now(timezone.utc) - aware(row.created_at) < YOUNG_SESSION
+    )
 
 
 async def _confirm(
@@ -334,7 +344,8 @@ async def reauth_finish(
         raise HTTPException(401, "That passkey could not be verified") from None
     await db.commit()
     finish_throttle.reset(key)
-    webauthn.mark_fresh(uid, current_sid(request))
+    if body.purpose != "unlock":  # unlocking the app lock must not leave a two-minute stand-in for the password
+        webauthn.mark_fresh(uid, current_sid(request))
     return {"ok": True}
 
 
@@ -382,7 +393,7 @@ async def login_finish(body: AssertionIn, request: Request, response: Response, 
     finish_throttle.reset(key)
     user.last_login_at = datetime.now(timezone.utc)
     await db.commit()
-    await issue_session(db, request, response, user, remember=body.remember)
+    await issue_session(db, request, response, user, remember=body.remember, method="passkey")
     return user
 
 

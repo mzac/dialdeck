@@ -24,7 +24,7 @@ carried in the signed state cookie) sign-ins. The device session records `rememb
 cookie for the same session (password change, sign out other devices) keeps it. Revoking a device, sign out other
 devices, a password change or a disabled account end a remembered session exactly as before. The lifetime is also
 enforced on the server, not just by the cookie: tokens carry `iat`, and a session older than the lifetime the settings
-allow now is refused, so turning the option off or lowering `REMEMBER_ME_DAYS` cuts existing remembered sessions at once
+allow now is refused, so turning the option off or lowering `REMEMBER_ME_DAYS` cuts existing HTTP sessions at once (an open phone WebSocket is checked with `verify_exp=False`, so it only ends when it reconnects)
 (an ordinary session is measured against the longer of `SESSION_HOURS` and `OIDC_SESSION_HOURS`, since the cookie does
 not say whether it came from SSO; tokens from before this feature have no `iat` and just run to their `exp`). Re-issuing
 a cookie for a live session (password change, sign out other devices, SSO reconfirmation) keeps its original expiry.
@@ -73,7 +73,7 @@ CSP (scripts only from DialDeck itself) is what keeps that script out; do not lo
   (`GET /api/auth/oidc/reauth`, which asks the provider for a fresh login and returns to the page; the session's own
   cookie is re-issued with the new sign-in time). For header sign-in the trusted proxy is the authority: while it
   vouches for the admin (the header is present on a request from `AUTH_PROXY_TRUSTED_IPS`) no password is asked. Local
-  password sessions always need password and, when enabled, the two-step code.
+  password sessions always need the password (or a fresh passkey assertion) and, when enabled, the two-step code.
 - **One-time links die with the credential.** Unused sign-in QR codes are revoked on password change, "sign out other
   devices", enabling/disabling two-step and admin resets (invites too on an admin reset).
 - **Login throttling** is per IP+username (10 / 5 min) and per username (30 / 5 min). A browser that already holds a
@@ -89,7 +89,7 @@ CSP (scripts only from DialDeck itself) is what keeps that script out; do not lo
   browser whose password was rotated (another device, a password change, "sign out other devices", two-step on/off)
   gets 401/403 on its next REGISTER refresh or INVITE, fetches the new one and swaps it into the live registration
   (retrying that one call and re-registering), without a reload and without dropping a call. The proxy refuses any SIP
-  frame naming a `pN-web/up/out/in` endpoint of a profile the socket's user doesn't own. The socket re-checks its login
+  frame naming a `pN-web/up/out/in` endpoint of a profile the socket's user doesn't own or isn't a member of. The socket re-checks its login
   session every 10 s and closes with 4401 when it is revoked, logged out, disabled or its password changed (the session
   cookie's absolute expiry is checked when the socket opens, not during a call: a call in progress is not cut at that
   moment, but the browser must sign in again before the next socket opens; a role change does not close it either);

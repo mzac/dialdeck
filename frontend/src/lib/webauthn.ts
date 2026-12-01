@@ -130,8 +130,8 @@ export async function passkeySignIn<U>(opts?: { conditional?: boolean; signal?: 
 }
 
 /** Fresh assertion by one of the signed-in user's passkeys: good for one password-free confirmation (2 minutes). */
-export async function passkeyReauth(): Promise<void> {
+export async function passkeyReauth(purpose: "" | "unlock" = ""): Promise<void> {
   const options = await api.post<RequestOptions>("/api/passkeys/reauth/begin");
   const credential = await getCredential(options);
-  await api.post("/api/passkeys/reauth/finish", { credential });
+  await api.post("/api/passkeys/reauth/finish", purpose ? { credential, purpose } : { credential });
 }
