@@ -149,8 +149,9 @@ SPECS: dict[str, Spec] = {
            apply="asterisk_restart", validate=schemas.validate_external_ip, placeholder="203.0.113.10"),
         _S("PUBLIC_URL", "str", "", "network", "Public URL",
            "The address users type to reach DialDeck, including any sub-path (https://phone.example.com or "
-           "https://example.com/dialdeck). Reserved for upcoming features (passkeys, QR links, webhooks); "
-           "currently unused.",
+           "https://example.com/dialdeck). Passkeys use its host as the relying-party ID and its origin "
+           "(HTTPS and a host name, not an IP address); set it when DialDeck sits behind a proxy that rewrites the "
+           "Host header. Unset, passkeys fall back to the host the browser used.",
            validate=_public_url, placeholder="https://phone.example.com/dialdeck"),
         _S("UPSTREAM_TRUSTED_NETS", "str", "", "network", "Trusted upstream networks",
            "Incoming calls on an account are only accepted from the address(es) its server name resolves to. Add "
@@ -181,8 +182,20 @@ SPECS: dict[str, Spec] = {
         _S("SESSION_HOURS", "int", 168, "signin", "Session length (hours)",
            "How long a sign-in lasts before asking for the password again. 168 = one week.",
            validate=_int_range(1, 8760), min=1, max=8760),
+        _S("REMEMBER_ME_ENABLED", "bool", True, "signin", "\"Keep me signed in\" option",
+           "Show a \"Keep me signed in\" checkbox on the sign-in page. Off = every sign-in lasts the session length "
+           "above, and sessions already remembered fall back to it. The choice only ever lengthens a session "
+           "(never shorter than the session length)."),
+        _S("REMEMBER_ME_DAYS", "int", 30, "signin", "Keep me signed in (days)",
+           "How long a sign-in lasts when the person ticks \"Keep me signed in\" (1 to 365 days). Also applies to "
+           "passkey and SSO sign-ins. Lowering it, or turning the option off, also shortens sessions that are "
+           "already remembered, at once. Revoking a device still ends it too.",
+           validate=_int_range(1, 365), min=1, max=365),
         _S("COOKIE_SECURE", "bool", False, "signin", "Always mark cookies Secure",
            "Off = automatic (Secure whenever the request is HTTPS). Turn on to force it; sign-in then needs HTTPS."),
+        _S("PASSKEYS_ENABLED", "bool", True, "signin", "Passkeys",
+           "Let people sign in with passkeys (fingerprint, face or device lock). A passkey counts as two-step "
+           "sign-in. Needs HTTPS (or localhost) and a host name, not an IP address."),
         _S("OIDC_ISSUER", "str", "", "oidc", "Issuer URL",
            "The OpenID Connect provider (Authentik, Keycloak, Google...). SSO turns on when issuer and client ID "
            "are both set.", validate=_oidc_issuer, placeholder="https://auth.example.com/application/o/dialdeck/", sensitive=True),

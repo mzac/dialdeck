@@ -34,7 +34,7 @@ def checks(browser, alice, bob, h) -> None:
 
         def save_on_alice() -> None:
             """The user saves the line on device 1 (UI): the server rotates the web credential."""
-            alice.get_by_role("button", name="Accounts").click()
+            alice.get_by_role("button", name="Accounts", exact=True).click()
             alice.get_by_role("button", name="Edit").click()
             alice.locator("form").get_by_role("button", name="Save").click()  # the dial-rules editor has its own Save
             time.sleep(2)

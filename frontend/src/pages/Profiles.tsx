@@ -1,5 +1,7 @@
 import { LineColorPicker } from "../components/LineChip";
 import DialRulesEditor from "../components/DialRulesEditor";
+import StatusBadge, { type Status } from "../components/StatusBadge";
+import TemplatePicker from "../components/TemplatePicker";
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronLeft, Eye, EyeOff, Link2, Loader2, Plus, SlidersHorizontal, Star } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { absUrl } from "../lib/base";
@@ -7,34 +9,38 @@ import { api, type Codec, type Profile } from "../api";
 import { humanSipError, humanTransportError } from "../lib/sipErrors";
 import { findPreset, PRESETS } from "../lib/presets";
 import { canVideo } from "../lib/videoDevices";
-import { useT } from "../lib/i18n";
+import { type MessageKey, tRich, useT } from "../lib/i18n";
+import Ltr from "../components/Ltr";
+import HelpTip from "../components/HelpTip";
+import { startDemo } from "../phone/demo";
 import { type LineAlertMode } from "../lib/alertInfo";
 import { type PrivacyMode, setLineAlertMode, setLinePrivacyMode } from "../lib/intercom";
 import { phone } from "../phone/engine";
 import { useApp } from "../store";
 
-const CODECS: { id: Codec; label: string }[] = [
-  { id: "ulaw", label: "G.711 µ-law (North America)" },
-  { id: "alaw", label: "G.711 A-law (Europe, most of the world)" },
-  { id: "g722", label: "G.722 (HD voice)" },
-  { id: "opus", label: "Opus (only if your PBX supports it)" },
+const CODECS: { id: Codec; label: MessageKey }[] = [
+  { id: "ulaw", label: "settings.profile.codec.ulaw" },
+  { id: "alaw", label: "settings.profile.codec.alaw" },
+  { id: "g722", label: "settings.profile.codec.g722" },
+  { id: "opus", label: "settings.profile.codec.opus" },
 ];
 
 /** The API also reports needs_password (saved password can't be decrypted); api.ts doesn't know it yet. */
-export type ProfileEx = Profile & { needs_password?: boolean };
+export type ProfileEx = Profile & { needs_password?: boolean; /** an admin shared this line with you: read-only */ shared?: boolean };
 
 type Registration = { upstream: string; detail?: string };
 type Phase = "form" | "verifying" | "ok" | "rejected" | "unreachable" | "unknown";
 
-function upstreamLabel(s: string | undefined) {
-  if (!s) return { text: "Unknown", cls: "bg-surface-2 text-muted" };
-  if (s === "Registered") return { text: "Registered", cls: "bg-ok/15 text-ok" };
-  if (s === "Rejected") return { text: "Rejected: check password", cls: "bg-danger/15 text-danger" };
-  if (s === "Not configured") return { text: "Disabled", cls: "bg-surface-2 text-muted" };
-  return { text: s, cls: "bg-warn/15 text-warn" };
+function upstreamLabel(s: string | undefined, t: ReturnType<typeof useT>): { text: string; status: Status } {
+  if (!s) return { text: t("settings.profile.st.unknown"), status: "offline" };
+  if (s === "Registered") return { text: t("settings.profile.st.registered"), status: "registered" };
+  if (s === "Rejected") return { text: t("settings.profile.st.rejected"), status: "failing" };
+  if (s === "Not configured") return { text: t("settings.profile.st.disabled"), status: "offline" };
+  return { text: s, status: "ringing" };
 }
 
 export default function Profiles() {
+  const t = useT();
   const { profiles, status, activeProfileId, setActiveProfile, loadProfiles, loadStatus } = useApp();
   const [editing, setEditing] = useState<ProfileEx | "new" | null>(() => {
     if (!useApp.getState().openNewProfile) return null;
@@ -59,21 +65,28 @@ export default function Profiles() {
   return (
     <div className="mx-auto max-w-2xl p-4">
       <div className="mb-3 flex items-center justify-between">
-        <h1 className="text-xl font-semibold">SIP accounts</h1>
-        <button className="btn-primary min-h-10 px-3 text-sm" onClick={() => setEditing("new")}>
-          <Plus size={18} /> Add
-        </button>
+        <h1 className="text-xl font-semibold">{t("settings.profile.title")}</h1>
+        <div className="flex items-center gap-2">
+          <TemplatePicker onAdded={() => void loadProfiles().then(() => window.setTimeout(loadStatus, 1500))} />
+          <button className="btn-primary min-h-10 px-3 text-sm" onClick={() => setEditing("new")}>
+            <Plus size={18} aria-hidden="true" /> {t("settings.profile.add")}
+          </button>
+        </div>
       </div>
       {profiles.length === 0 && (
         <p className="card p-6 text-center text-muted">
-          No accounts yet. Add the SIP extension or provider account this phone should use. It's the same details you'd put in a desk phone.
+          {t("settings.profile.empty")}
+          <span className="mt-3 block text-sm">{t("onboarding.demo.hint")}</span>
+          <button type="button" className="btn-ghost mt-2 min-h-10 px-3 text-sm" onClick={startDemo}>
+            {t("onboarding.demo.try")}
+          </button>
         </p>
       )}
       <ul className="space-y-3">
         {(profiles as ProfileEx[]).map((p) => {
           const st = p.needs_password
-            ? { text: "Re-enter password", cls: "bg-danger/15 text-danger" }
-            : upstreamLabel(status?.profiles.find((s) => s.id === p.id)?.upstream);
+            ? { text: t("settings.profile.st.reenter"), status: "failing" as Status }
+            : upstreamLabel(status?.profiles.find((s) => s.id === p.id)?.upstream, t);
           const active = p.id === activeProfileId;
           return (
             <li key={p.id} className={`card p-4 ${active ? "border-accent" : ""}`}>
@@ -81,23 +94,30 @@ export default function Profiles() {
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <span className="truncate font-semibold">{p.label}</span>
-                    {p.is_default && <Star size={14} className="shrink-0 fill-warn text-warn" aria-label="Default" />}
+                    {p.is_default && <Star size={14} className="shrink-0 fill-warn text-warn" aria-label={t("settings.profile.default")} />}
                   </div>
-                  <div className="truncate text-sm text-muted">
-                    {p.username}@{p.domain || p.server_host}
-                  </div>
-                  <span className={`mt-2 inline-block rounded-full px-2 py-0.5 text-xs font-medium ${st.cls}`}>{st.text}</span>
+                  {p.shared ? (
+                    <div className="text-sm text-muted">{t("shares.badge")}</div>
+                  ) : (
+                    <div className="truncate text-sm text-muted">
+                      {p.username}@{p.domain || p.server_host}
+                    </div>
+                  )}
+                  <StatusBadge status={st.status} label={st.text} className="mt-2" />
+                  {p.shared && <p className="mt-2 text-xs text-muted">{t("shares.hint")}</p>}
                   {p.needs_password && (
-                    <p className="mt-2 text-xs text-danger">The saved password can't be read (the server key changed). Edit the account and enter it again.</p>
+                    <p className="mt-2 text-xs text-danger">{t("settings.profile.needsPassword")}</p>
                   )}
                 </div>
                 <div className="flex shrink-0 flex-col gap-2">
-                  <button className="btn-ghost min-h-9 px-3 text-sm" onClick={() => setEditing(p)}>
-                    Edit
-                  </button>
+                  {!p.shared && (
+                    <button className="btn-ghost min-h-9 px-3 text-sm" aria-label={t("settings.profile.editNamed", { name: p.label })} onClick={() => setEditing(p)}>
+                      {t("settings.profile.edit")}
+                    </button>
+                  )}
                   {p.is_enabled && !active && (
-                    <button className="btn-ghost min-h-9 px-3 text-sm" onClick={() => setActiveProfile(p.id)}>
-                      Use
+                    <button className="btn-ghost min-h-9 px-3 text-sm" aria-label={t("settings.profile.useNamed", { name: p.label })} onClick={() => setActiveProfile(p.id)}>
+                      {t("settings.profile.use")}
                     </button>
                   )}
                 </div>
@@ -112,29 +132,29 @@ export default function Profiles() {
 }
 
 function ClickToCall() {
+  const t = useT();
   const [done, setDone] = useState("");
   const canRegister = typeof navigator.registerProtocolHandler === "function";
   const link = absUrl("/?dial=NUMBER");
   function register() {
     try {
       navigator.registerProtocolHandler("tel", absUrl("/?dial=%s"));
-      setDone("Requested. Your browser may ask you to allow it.");
+      setDone(t("settings.profile.c2c.requested"));
     } catch (e) {
-      setDone(`Your browser refused: ${(e as Error).message}`);
+      setDone(t("settings.profile.c2c.refused", { error: (e as Error).message }));
     }
   }
   return (
     <section className="card mt-6 space-y-2 p-4 text-sm">
       <div className="flex items-center gap-2 font-semibold">
-        <Link2 size={16} className="text-accent" /> Click-to-call link
+        <Link2 size={16} className="text-accent" aria-hidden="true" /> {t("settings.profile.c2c.title")}
       </div>
       <p className="text-muted">
-        Link to <code className="break-all rounded bg-surface-2 px-1">{link}</code> from any web page to open DialDeck ready to call. Installed as an app, it also
-        handles tel: and sip: links.
+        {tRich("settings.profile.c2c.body", { link: <Ltr as="code" className="break-all rounded bg-surface-2 px-1">{link}</Ltr> })}
       </p>
       {canRegister && (
         <button type="button" className="btn-ghost min-h-9 px-3 text-sm" onClick={register}>
-          Use DialDeck for tel: links in this browser
+          {t("settings.profile.c2c.register")}
         </button>
       )}
       {done && <p className="text-xs text-muted">{done}</p>}
@@ -174,6 +194,7 @@ export function ProfileForm({
   focusPassword?: boolean;
   base?: string; // admins editing someone else's accounts use /api/users/{id}/profiles
 }) {
+  const t = useT();
   const [f, setF] = useState<FormState>(
     profile ? { ...profile, server_port: profile.server_port_explicit === false ? null : profile.server_port, password: "" } : EMPTY,
   );
@@ -227,7 +248,7 @@ export function ProfileForm({
       // (no teardown). Other devices notice at their next REGISTER refresh or INVITE and do the same.
       if (!/^\/api\/users\//.test(base) && f.is_enabled) void phone.refreshLine(res.id);
       setF((s) => ({ ...s, password: "" }));
-      if (res.apply_error) setError(`Saved, but the phone server couldn't apply it: ${res.apply_error}`);
+      if (res.apply_error) setError(t("settings.profile.applyError", { error: res.apply_error }));
       else if (!f.is_enabled) onClose();
       else void verify(res.id);
     } catch (err) {
@@ -267,7 +288,7 @@ export function ProfileForm({
   }
 
   async function remove() {
-    if (!profile || !confirm(`Delete "${profile.label}"?`)) return;
+    if (!profile || !confirm(t("settings.profile.deleteConfirm", { name: profile.label }))) return;
     await api.del(`${base}/${profile.id}`);
     onClose();
   }
@@ -276,21 +297,21 @@ export function ProfileForm({
     const hostPort = f.server_port ? `${f.server_host}:${f.server_port}` : f.server_host;
     return (
       <div className="mx-auto max-w-2xl space-y-4 p-4 pb-10" role="status">
-        <h1 className="text-xl font-semibold">{profile ? "Edit account" : "Add account"}</h1>
+        <h1 className="text-xl font-semibold">{profile ? t("settings.profile.formEdit") : t("settings.profile.formAdd")}</h1>
         <div className="card space-y-3 p-6 text-center">
           {phase === "verifying" && (
             <>
               <Loader2 className="mx-auto animate-spin text-accent" size={32} />
-              <p className="font-medium">Registering with your PBX…</p>
+              <p className="font-medium">{t("settings.profile.verifying")}</p>
               <p className="text-sm text-muted">
-                Trying {f.username}@{hostPort}. This can take a few seconds.
+                {tRich("settings.profile.trying", { target: <Ltr>{f.username}@{hostPort}</Ltr> })}
               </p>
             </>
           )}
           {phase === "ok" && (
             <>
               <CheckCircle2 className="mx-auto text-ok" size={32} />
-              <p className="font-medium text-ok">Connected to your PBX ✓</p>
+              <p className="font-medium text-ok">{t("settings.profile.connected")}</p>
             </>
           )}
           {(phase === "rejected" || phase === "unreachable" || phase === "unknown") && (
@@ -298,20 +319,20 @@ export function ProfileForm({
               <AlertTriangle className="mx-auto text-danger" size={32} />
               <p className="font-medium text-danger">
                 {phase === "rejected" && humanSipError(401).title}
-                {phase === "unreachable" && `${humanSipError(408).title}: can't reach the PBX at ${hostPort}`}
+                {phase === "unreachable" && tRich("settings.profile.unreachable", { title: humanSipError(408).title, host: <Ltr>{hostPort}</Ltr> })}
                 {phase === "unknown" && humanTransportError("ws").title}
               </p>
               <p className="text-sm text-muted">
-                {phase === "rejected" && `${humanSipError(401).detail} ${humanSipError(401).fix} Auth username is under Advanced.`}
-                {phase === "unreachable" && "Check the server address, port and transport, and that the PBX allows this host's IP."}
-                {phase === "unknown" && "The phone server may still be starting. Check the account status on the previous screen in a moment."}
+                {phase === "rejected" && t("settings.profile.rejectedDetail", { detail: humanSipError(401).detail, fix: humanSipError(401).fix ?? "" })}
+                {phase === "unreachable" && t("settings.profile.unreachableFix")}
+                {phase === "unknown" && t("settings.profile.unknownFix")}
               </p>
               <div className="flex justify-center gap-3 pt-2">
                 <button type="button" className="btn-primary" onClick={() => setPhase("form")}>
-                  Edit again
+                  {t("settings.profile.editAgain")}
                 </button>
                 <button type="button" className="btn-ghost" onClick={onClose}>
-                  Close anyway
+                  {t("settings.profile.closeAnyway")}
                 </button>
               </div>
             </>
@@ -326,15 +347,15 @@ export function ProfileForm({
     <>
     <form onSubmit={save} className={`mx-auto max-w-2xl space-y-4 p-4 ${profile ? "pb-4" : "pb-10"}`}>
       <div className="flex items-center gap-2">
-        <button type="button" onClick={onClose} className="-ml-2 p-2 text-muted" aria-label="Back">
-          <ChevronLeft />
+        <button type="button" onClick={onClose} className="-ms-2 p-2 text-muted" aria-label={t("settings.back")}>
+          <ChevronLeft className="rtl:-scale-x-100" aria-hidden="true" />
         </button>
-        <h1 className="text-xl font-semibold">{profile ? "Edit account" : "Add account"}</h1>
+        <h1 className="text-xl font-semibold">{profile ? t("settings.profile.formEdit") : t("settings.profile.formAdd")}</h1>
       </div>
 
       <section className="card space-y-4 p-4">
-        <Field label="Provider">
-          <select className="input" aria-label="Provider" value={presetId} onChange={(e) => pickPreset(e.target.value)}>
+        <Field label={t("settings.profile.provider")}>
+          <select className="input" aria-label={t("settings.profile.provider")} value={presetId} onChange={(e) => pickPreset(e.target.value)}>
             {PRESETS.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.label}
@@ -343,10 +364,10 @@ export function ProfileForm({
           </select>
           {presetId !== "generic" && <p className="mt-1 text-xs text-muted">{preset.notes}</p>}
         </Field>
-        <Field label="Name (for you)" hint="e.g. Office, Home line">
-          <input className="input" value={f.label} onChange={(e) => up("label", e.target.value)} placeholder={f.username || "Office"} />
+        <Field label={t("settings.profile.name")} hint={t("settings.profile.nameHint")}>
+          <input className="input" value={f.label} onChange={(e) => up("label", e.target.value)} placeholder={f.username || t("settings.profile.namePh")} />
         </Field>
-        <Field label="SIP server" hint="Your PBX or provider's hostname or IP">
+        <Field label={t("settings.profile.server")} hint={t("settings.profile.serverHint")}>
           <input
             className="input"
             required
@@ -358,7 +379,7 @@ export function ProfileForm({
             placeholder={preset.host_placeholder ?? "pbx.example.com"}
           />
         </Field>
-        <Field label="Username / extension" hint={presetId !== "generic" ? preset.auth_hint : undefined}>
+        <Field label={t("settings.profile.username")} hint={presetId !== "generic" ? preset.auth_hint : undefined}>
           <input
             className="input"
             required
@@ -371,19 +392,19 @@ export function ProfileForm({
           />
         </Field>
         <Field
-          label="Password"
+          label={t("settings.profile.password")}
           hint={
             profile?.needs_password && !hasPassword
-              ? "The saved password can't be read any more. Enter it again."
+              ? t("settings.profile.passwordLost")
               : hasPassword
-                ? "A password is saved. Leave blank to keep it."
+                ? t("settings.profile.passwordSaved")
                 : undefined
           }
         >
           <div className="relative">
             <input
               ref={pwRef}
-              className="input pr-12"
+              className="input pe-12"
               type={showPw ? "text" : "password"}
               autoComplete="new-password"
               required={!hasPassword}
@@ -393,15 +414,15 @@ export function ProfileForm({
             />
             <button
               type="button"
-              className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-muted"
-              aria-label={showPw ? "Hide password" : "Show password"}
+              className="absolute inset-y-0 end-0 flex w-11 items-center justify-center text-muted"
+              aria-label={showPw ? t("settings.profile.hidePw") : t("settings.profile.showPw")}
               onClick={() => setShowPw(!showPw)}
             >
               {showPw ? <EyeOff size={18} /> : <Eye size={18} />}
             </button>
           </div>
         </Field>
-        <Field label="Display name" hint="Shown to people you call, if your PBX allows it">
+        <Field label={t("settings.profile.display")} hint={t("settings.profile.displayHint")}>
           <input className="input" value={f.display_name} onChange={(e) => up("display_name", e.target.value)} placeholder="Alice Smith" />
         </Field>
       </section>
@@ -411,38 +432,38 @@ export function ProfileForm({
         aria-expanded={advanced}
         aria-controls="advanced-settings"
         onClick={() => setAdvanced(!advanced)}
-        className={`card flex w-full items-center gap-3 px-4 py-3 text-left transition active:bg-surface-2 ${advanced ? "rounded-b-none border-b-0" : ""}`}
+        className={`card flex w-full items-center gap-3 px-4 py-3 text-start transition active:bg-surface-2 ${advanced ? "rounded-b-none border-b-0" : ""}`}
       >
-        <SlidersHorizontal size={18} className="shrink-0 text-accent" />
+        <SlidersHorizontal size={18} className="shrink-0 text-accent" aria-hidden="true" />
         <span className="min-w-0 flex-1">
-          <span className="block font-medium">Advanced settings</span>
-          <span className="block truncate text-xs text-muted">Port, transport, auth username, domain, codecs, expiry</span>
+          <span className="block font-medium">{t("settings.profile.advanced")}</span>
+          <span className="block truncate text-xs text-muted">{t("settings.profile.advancedHint")}</span>
         </span>
-        <span className="shrink-0 text-xs font-medium text-accent">{advanced ? "Hide" : "Show"}</span>
+        <span className="shrink-0 text-xs font-medium text-accent">{advanced ? t("settings.profile.hide") : t("settings.profile.show")}</span>
         <ChevronDown size={20} className={`shrink-0 text-muted transition-transform ${advanced ? "rotate-180" : ""}`} />
       </button>
 
       {advanced && (
         <section id="advanced-settings" className="card -mt-4 space-y-4 rounded-t-none border-t border-t-border p-4">
           <div className="grid grid-cols-2 gap-3">
-            <Field label="Port" hint="Leave empty for 5060, or the port DNS SRV records give for a domain.">
-              <input className="input" type="number" inputMode="numeric" min={1} max={65535} value={f.server_port ?? ""} placeholder="Auto" onChange={(e) => up("server_port", e.target.value === "" ? null : Number(e.target.value))} />
+            <Field label={t("settings.profile.port")} hint={t("settings.profile.portHint")}>
+              <input className="input" type="number" inputMode="numeric" min={1} max={65535} value={f.server_port ?? ""} placeholder={t("settings.profile.portAuto")} onChange={(e) => up("server_port", e.target.value === "" ? null : Number(e.target.value))} />
             </Field>
-            <Field label="Transport">
+            <Field label={t("settings.profile.transport")} tip="onboarding.help.transport">
               <select className="input" value={f.transport} onChange={(e) => up("transport", e.target.value as "udp" | "tcp")}>
                 <option value="udp">UDP</option>
                 <option value="tcp">TCP</option>
               </select>
             </Field>
           </div>
-          <p className="-mt-2 text-xs text-muted">UDP and TCP aren't encrypted between DialDeck and your PBX. TLS is planned.</p>
-          <Field label="Auth username" hint="Only if different from the username">
+          <p className="-mt-2 text-xs text-muted">{t("settings.profile.noTls")}</p>
+          <Field label={t("settings.profile.authUser")} tip="onboarding.help.authUser" hint={t("settings.profile.authUserHint")}>
             <input className="input" autoCapitalize="none" value={f.auth_username} onChange={(e) => up("auth_username", e.target.value.trim())} />
           </Field>
-          <Field label="Domain / realm" hint="Defaults to the server">
+          <Field label={t("settings.profile.domain")} tip="onboarding.help.domain" hint={t("settings.profile.domainHint")}>
             <input className="input" autoCapitalize="none" value={f.domain} onChange={(e) => up("domain", e.target.value.trim())} />
           </Field>
-          <Field label="Codecs toward your PBX" hint="The browser side is handled for you">
+          <Field label={t("settings.profile.codecs")} tip="onboarding.help.codecs" hint={t("settings.profile.codecsHint")}>
             <div className="space-y-2 pt-1">
               {CODECS.map((c) => (
                 <label key={c.id} className="flex items-center gap-3 text-sm">
@@ -452,20 +473,20 @@ export function ProfileForm({
                     checked={f.codecs.includes(c.id)}
                     onChange={(e) => up("codecs", e.target.checked ? [...f.codecs, c.id] : f.codecs.filter((x) => x !== c.id))}
                   />
-                  {c.label}
+                  {t(c.label)}
                 </label>
               ))}
             </div>
           </Field>
-          <Field label="Registration expiry (seconds)">
+          <Field label={t("settings.profile.expiry")} tip="onboarding.help.expiry">
             <input className="input" type="number" inputMode="numeric" min={60} max={86400} value={f.expiry} onChange={(e) => up("expiry", Number(e.target.value))} />
           </Field>
         </section>
       )}
 
       <section className="card divide-y divide-border">
-        <Toggle label="Default account" checked={f.is_default} onChange={(v) => up("is_default", v)} />
-        <Toggle label="Enabled" checked={f.is_enabled} onChange={(v) => up("is_enabled", v)} />
+        <Toggle label={t("settings.profile.isDefault")} checked={f.is_default} onChange={(v) => up("is_default", v)} />
+        <Toggle label={t("settings.profile.enabled")} checked={f.is_enabled} onChange={(v) => up("is_enabled", v)} />
       </section>
 
       {profile && <VideoCallsToggle profileId={profile.id} userId={ownerId ? Number(ownerId) : undefined} />}
@@ -475,11 +496,11 @@ export function ProfileForm({
 
       <div className="flex gap-3">
         <button className="btn-primary flex-1" disabled={busy}>
-          {busy ? "Saving…" : "Save"}
+          {busy ? t("settings.profile.saving") : t("shell.common.save")}
         </button>
         {profile && (
           <button type="button" className="btn-ghost text-danger" onClick={remove}>
-            Delete
+            {t("settings.profile.delete")}
           </button>
         )}
       </div>
@@ -494,10 +515,14 @@ export function ProfileForm({
   );
 }
 
-function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+function Field({ label, hint, tip, children }: { label: string; hint?: string; tip?: MessageKey; children: React.ReactNode }) {
+  const t = useT();
   return (
     <div>
-      <span className="label">{label}</span>
+      <span className="label">
+        {label}
+        {tip && <HelpTip field={label}>{t(tip)}</HelpTip>}
+      </span>
       {children}
       {hint && <p className="mt-1 text-xs text-muted">{hint}</p>}
     </div>
@@ -506,6 +531,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
 
 /** Per-account "Video calls" opt-in. Saves on its own (it lives in the account's phone settings, not the SIP row). */
 function VideoCallsToggle({ profileId, userId }: { profileId: number; userId?: number }) {
+  const t = useT();
   const base = userId !== undefined ? `/api/users/${userId}/profiles/${profileId}/settings` : `/api/profiles/${profileId}/settings`;
   const [on, setOn] = useState(false);
   const [loaded, setLoaded] = useState(false); // until then a click would be overwritten by the late GET
@@ -524,7 +550,7 @@ function VideoCallsToggle({ profileId, userId }: { profileId: number; userId?: n
     try {
       const s = await api.put<{ video?: boolean; sync_error?: string }>(base, { video: v });
       setOn(!!s.video);
-      if (s.sync_error) setMsg(`Saved, but the phone server did not accept it: ${s.sync_error}`);
+      if (s.sync_error) setMsg(t("settings.profile.syncError", { error: s.sync_error }));
       if (userId === undefined) void phone.refreshCapabilities(profileId);
     } catch (e) {
       setOn(prev);
@@ -535,12 +561,12 @@ function VideoCallsToggle({ profileId, userId }: { profileId: number; userId?: n
     <section className="card">
       <label className="flex min-h-12 items-center justify-between gap-3 px-4 py-2">
         <span>
-          Video calls
+          {t("settings.profile.video")}
           <span className="block text-xs text-muted">
-            {canVideo() ? "Adds a video call button and lets callers ring you with video. Needs a PBX that supports video." : "This browser can't use the camera here (needs HTTPS)."}
+            {canVideo() ? t("settings.profile.videoHelp") : t("settings.profile.videoNoCam")}
           </span>
         </span>
-        <input aria-label="Video calls" type="checkbox" className="h-5 w-5 shrink-0 accent-[var(--accent)]" checked={on} disabled={!loaded} onChange={(e) => void change(e.target.checked)} />
+        <input aria-label={t("settings.profile.video")} type="checkbox" className="h-5 w-5 shrink-0 accent-[var(--accent)]" checked={on} disabled={!loaded} onChange={(e) => void change(e.target.checked)} />
       </label>
       {msg && <p className="px-4 pb-3 text-sm text-danger">{msg}</p>}
     </section>
@@ -576,7 +602,7 @@ function AlertPrivacySettings({ profileId, userId }: { profileId: number; userId
         setLineAlertMode(profileId, s.alert_info);
         setLinePrivacyMode(profileId, s.cid_privacy);
       }
-      if (s.sync_error) setMsg(`Saved, but the phone server did not accept it: ${s.sync_error}`);
+      if (s.sync_error) setMsg(t("settings.profile.syncError", { error: s.sync_error }));
     } catch (e) {
       setMsg(t("intercom.line.saveFailed", { error: String((e as Error).message ?? e) }));
     }

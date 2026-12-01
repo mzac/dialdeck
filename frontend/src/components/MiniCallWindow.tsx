@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { create } from "zustand";
 import { displayName } from "../lib/contacts";
+import { useT } from "../lib/i18n";
 import { phone, usePhone } from "../phone/engine";
 import { useTimer } from "./InCall";
 
@@ -47,14 +48,15 @@ export async function popOutCall() {
 
 /** "Pop out call" button; hidden when Document PiP is missing. */
 export function PopOutButton({ className = "" }: { className?: string }) {
+  const t = useT();
   const open = usePip((s) => !!s.win);
   if (!pipSupported()) return null;
   return (
     <button
       type="button"
-      aria-label="Pop out call"
+      aria-label={t("call.popOut")}
       aria-pressed={open}
-      title="Pop out call"
+      title={t("call.popOut")}
       onClick={() => void popOutCall()}
       className={`flex h-9 w-9 items-center justify-center rounded-full bg-surface-2 text-text ${className}`}
     >
@@ -76,21 +78,22 @@ export default function MiniCallWindow() {
 }
 
 function Mini() {
+  const t = useT();
   const call = usePhone((s) => s.call)!;
   const timer = useTimer(call.startedAt);
   const btn = "flex h-11 w-11 items-center justify-center rounded-full";
   return (
     <div className="flex h-screen flex-col items-center justify-center gap-3 p-3 text-center">
       <div className="max-w-full truncate text-base font-semibold">{displayName(call.remote, call.remoteName)}</div>
-      <div className="text-sm text-muted tabular-nums">{call.held ? "On hold" : call.state === "active" ? timer : "Calling…"}</div>
+      <div className="text-sm text-muted tabular-nums">{call.held ? t("call.onHold") : call.state === "active" ? timer : t("call.calling")}</div>
       <div className="flex gap-3">
-        <button type="button" aria-label={call.muted ? "Unmute" : "Mute"} onClick={() => phone.toggleMute()} className={`${btn} ${call.muted ? "bg-warn/20 text-warn" : "bg-surface-2"}`}>
+        <button type="button" aria-label={call.muted ? t("call.unmute") : t("call.mute")} onClick={() => phone.toggleMute()} className={`${btn} ${call.muted ? "bg-warn/20 text-warn" : "bg-surface-2"}`}>
           {call.muted ? <MicOff size={20} /> : <Mic size={20} />}
         </button>
-        <button type="button" aria-label={call.held ? "Resume" : "Hold"} onClick={() => void phone.toggleHold()} className={`${btn} bg-surface-2`}>
+        <button type="button" aria-label={call.held ? t("call.resume") : t("call.hold")} onClick={() => void phone.toggleHold()} className={`${btn} bg-surface-2`}>
           {call.held ? <Play size={20} /> : <Pause size={20} />}
         </button>
-        <button type="button" aria-label="Hang up" onClick={() => phone.hangup()} className={`${btn} bg-danger text-white`}>
+        <button type="button" aria-label={t("call.hangUp")} onClick={() => phone.hangup()} className={`${btn} bg-danger text-white`}>
           <PhoneOff size={20} />
         </button>
       </div>

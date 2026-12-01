@@ -100,6 +100,13 @@ async function closeCallNotifications() {
   for (const n of await self.registration.getNotifications({ tag: TAG })) n.close();
 }
 
+// Every user-visible string comes from the server in the recipient's language (backend/i18n.py: `d.title`, `d.body`
+// and the `d.s` table). The English literals below are only the fallback for a push from an older server.
+// Show a notification in the recipient's language (lang from the server, text direction from the text itself).
+const notify = (d, title, o) => self.registration.showNotification(title, { ...(d.lang ? { lang: d.lang } : {}), dir: "auto", ...o });
+const S = (d, k, en) => (d.s && d.s[k]) || en;
+const fill = (s, v) => s.split("{who}").join(v); // split/join: the caller name is not a replace() pattern ($&, $')
+
 self.addEventListener("push", (e) => {
   let d = {};
   try {
@@ -108,10 +115,10 @@ self.addEventListener("push", (e) => {
     /* ignore */
   }
   if (d.type === "call") {
-    const who = d.name || d.caller || "Unknown caller";
+    const who = d.name || d.caller || S(d, "call.unknown", "Unknown caller");
     e.waitUntil(
-      self.registration.showNotification(who, {
-        body: `Incoming call${d.name && d.caller ? ` · ${d.caller}` : ""} · ${d.label || "DialDeck"}. Tap to answer`,
+      notify(d, who, {
+        body: `${S(d, "call.incoming", "Incoming call")}${d.name && d.caller ? ` · ${d.caller}` : ""} · ${d.label || "DialDeck"}. ${S(d, "call.tap", "Tap to answer")}`,
         tag: TAG,
         renotify: true,
         requireInteraction: true,
@@ -119,19 +126,29 @@ self.addEventListener("push", (e) => {
         badge: rel("icon-192.png"),
         vibrate: [400, 200, 400, 200, 400],
         actions: [
-          { action: "answer", title: "Answer" },
-          { action: "decline", title: "Decline" },
+          { action: "answer", title: S(d, "call.answer", "Answer") },
+          { action: "decline", title: S(d, "call.decline", "Decline") },
         ],
         data: { url: rel(`?call=${d.profile}`), profile: d.profile, uid: d.uid || "", caller: d.caller || "" },
       }),
     );
+  } else if (d.type === "note") {
+    e.waitUntil(
+      notify(d, d.title || S(d, "note.fallback", "New note"), {
+        body: d.body || "",
+        tag: "dialdeck-note",
+        icon: rel("icon-192.png"),
+        badge: rel("icon-192.png"),
+        data: { url: rel("?messages=1") }, // the click opens the Messages inbox
+      }),
+    );
   } else if (d.type === "missed") {
-    const who = d.name || d.caller || "Unknown caller";
+    const who = d.name || d.caller || S(d, "call.unknown", "Unknown caller");
     // E2: app icon badge (a dot: the SW doesn't know the count; the app sets the exact number when it opens)
     if (self.navigator.setAppBadge) e.waitUntil(self.navigator.setAppBadge().catch(() => {}));
     // Same tag: replaces the ringing notification. Not sticky, no vibration loop.
     e.waitUntil(
-      self.registration.showNotification(d.summary || `Missed call from ${who}`, {
+      notify(d, d.title || d.summary || fill(S(d, "missed.from", "Missed call from {who}"), who), {
         body: d.label ? `${d.label}${d.name && d.caller ? ` · ${d.caller}` : ""}` : d.caller || "",
         tag: TAG,
         renotify: false,
@@ -144,8 +161,8 @@ self.addEventListener("push", (e) => {
   } else if (d.type === "signin") {
     // E1: another device signed in to this account. Own tag so it never replaces a ringing call.
     e.waitUntil(
-      self.registration.showNotification(d.title || "New sign-in", {
-        body: d.body || "A new device signed in to your DialDeck account.",
+      notify(d, d.title || "New sign-in", {
+        body: d.body || S(d, "signin.generic", "A new device signed in to your DialDeck account."),
         tag: "dialdeck-signin",
         renotify: true,
         requireInteraction: false,
@@ -157,7 +174,7 @@ self.addEventListener("push", (e) => {
   } else if (d.type === "reminder") {
     // I2 "Remind me": call this number back. Own tag so it never replaces a ringing call; the click opens ?dial=<n>.
     e.waitUntil(
-      self.registration.showNotification(d.title || "Call back", {
+      notify(d, d.title || S(d, "reminder.fallback", "Call back"), {
         body: d.body || "",
         tag: "dialdeck-reminder",
         renotify: true,
@@ -172,7 +189,7 @@ self.addEventListener("push", (e) => {
     // Browsers expect every push to show something, so this is not a silent push; it clears itself.
     e.waitUntil(
       (async () => {
-        await self.registration.showNotification("Answered on another device", {
+        await notify(d, S(d, "call.answeredElsewhere", "Answered on another device"), {
           tag: TAG,
           silent: true,
           requireInteraction: false,
@@ -184,7 +201,7 @@ self.addEventListener("push", (e) => {
       })(),
     );
   } else {
-    e.waitUntil(self.registration.showNotification("DialDeck", { body: "Notifications are working on this device.", icon: rel("icon-192.png"), tag: "dialdeck-test" }));
+    e.waitUntil(notify(d, S(d, "test.title", "DialDeck"), { body: S(d, "test.body", "Notifications are working on this device."), icon: rel("icon-192.png"), tag: "dialdeck-test" }));
   }
 });
 

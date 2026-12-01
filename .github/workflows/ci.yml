@@ -31,6 +31,9 @@ jobs:
       - run: pip install --require-hashes -r requirements-dev.txt
       - if: matrix.shard == 1
         run: black --check backend tests
+      - if: matrix.shard == 1
+        # Every shipped component must have a detectable, allowlisted licence (the image build runs the full check).
+        run: python tools/licenses.py check --requirements requirements.txt --lock frontend/package-lock.json
       - run: pytest -q --durations=15 $(python tools/pytest_shard.py ${{ matrix.shard }} 3)
 
   backend-basepath:

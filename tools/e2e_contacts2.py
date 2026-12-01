@@ -32,7 +32,7 @@ def checks(browser, alice, bob, h) -> None:
     if fixture.exists():
         assert fixture.read_bytes() == VCF.encode(), "tools/fixtures/contacts.vcf differs from the generated buffer"
 
-    bob.get_by_role("button", name="Contacts").click()
+    bob.get_by_role("button", name="Contacts", exact=True).click()
     bob.get_by_label("Import contacts").click()
     dlg = bob.get_by_role("dialog", name="Import contacts")
     expect(dlg).to_be_visible(timeout=15000)
@@ -88,7 +88,7 @@ def checks(browser, alice, bob, h) -> None:
     # cleanup: delete everything this module created. Bob's screen is still settling after the call (incoming dialog
     # closing, list re-rendering), which can re-mount the detail view under a click: wait, then retry each delete.
     expect(bob.get_by_role("dialog", name="Incoming call")).to_have_count(0, timeout=15000)
-    bob.get_by_role("button", name="Contacts").click()
+    bob.get_by_role("button", name="Contacts", exact=True).click()
     left = []
     for n in ["Ring Alice", *NAMES]:
         for attempt in range(3):
@@ -102,7 +102,7 @@ def checks(browser, alice, bob, h) -> None:
                 break
             except Exception:  # noqa: BLE001  (Playwright TimeoutError/AssertionError): go back to the list and retry
                 bob.keyboard.press("Escape")
-                bob.get_by_role("button", name="Contacts").click()
+                bob.get_by_role("button", name="Contacts", exact=True).click()
         else:
             left.append(n)
     check("contacts cleanup: everything this module created is deleted", not left, f"left={left}")

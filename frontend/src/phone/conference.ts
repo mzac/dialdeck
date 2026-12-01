@@ -1,6 +1,7 @@
 // Local 3-way merge: one AudioContext mixes both calls in the browser. Each call's outgoing audio is
 // (our microphone + the OTHER call's remote audio), so all three people hear each other. Nothing is
 // mixed on the server; both calls stay separate SIP dialogs.
+import { t } from "../lib/i18n";
 
 export type ConfLeg = {
   pc: RTCPeerConnection;
@@ -22,11 +23,11 @@ const audioSender = (pc: RTCPeerConnection) => pc.getSenders().find((s) => s.tra
 /** Mix two established calls. Resolves once both senders carry the mix. Throws when WebAudio is unavailable. */
 export async function startConference(a: ConfLeg, b: ConfLeg, muted: boolean): Promise<ConferenceHandle> {
   const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!AC) throw new Error("This browser can't mix audio");
+  if (!AC) throw new Error(t("call.err.mixUnsupported"));
   const ctx = new AC();
   await ctx.resume().catch(() => {});
   const micTrack = a.mic ?? b.mic;
-  if (!micTrack) throw new Error("No microphone to mix");
+  if (!micTrack) throw new Error(t("call.err.noMicMix"));
   micTrack.enabled = true; // a held call had it switched off
   const micGain = ctx.createGain();
   micGain.gain.value = muted ? 0 : 1;
@@ -44,7 +45,7 @@ export async function startConference(a: ConfLeg, b: ConfLeg, muted: boolean): P
   const sb = audioSender(b.pc);
   if (!sa || !sb) {
     void ctx.close();
-    throw new Error("No audio sender");
+    throw new Error(t("call.err.noSender"));
   }
   const mixA = toA.stream.getAudioTracks()[0]!;
   const mixB = toB.stream.getAudioTracks()[0]!;
@@ -75,7 +76,7 @@ export async function startConference(a: ConfLeg, b: ConfLeg, muted: boolean): P
       }
     }
     cleanup();
-    throw new Error("Couldn't merge calls");
+    throw new Error(t("call.err.mergeFailed"));
   }
   let stopped = false;
   return {

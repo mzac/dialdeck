@@ -2,6 +2,7 @@ import { Pause, Play, Trash2, Upload } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { deleteRingtone, MAX_CUSTOM, uploadRingtone, useRingtones } from "../lib/ringtones";
 import { onPreviewChange, previewingId, stopPreview, togglePreview } from "../phone/tones";
+import { useT } from "../lib/i18n";
 
 /**
  * Radio list of the built-in and custom ringtones with tap-to-preview. Reused by the account setting (Settings) and by
@@ -22,6 +23,7 @@ export default function RingtonePicker({
   defaultId?: string;
   manage?: boolean;
 }) {
+  const t = useT();
   const { builtins, customs } = useRingtones();
   const playing = useSyncExternalStore(onPreviewChange, previewingId);
   const [err, setErr] = useState("");
@@ -75,7 +77,7 @@ export default function RingtonePicker({
 
   return (
     <div className="space-y-2">
-      <div role="radiogroup" aria-label="Ringtone" className="divide-y divide-border rounded-lg border border-border">
+      <div role="radiogroup" aria-label={t("shell.ring.group")} className="divide-y divide-border rounded-lg border border-border">
         {rows.map((r) => (
           <div key={r.id || "none"} className="flex items-center gap-2 px-3 py-1">
             <label className="flex min-h-11 flex-1 cursor-pointer items-center gap-3">
@@ -110,7 +112,7 @@ export default function RingtonePicker({
               <button
                 type="button"
                 className="btn-ghost shrink-0 text-danger"
-                aria-label={`Delete ringtone ${r.label}`}
+                aria-label={t("shell.ring.delete", { name: r.label })}
                 onClick={() => void remove(r.custom!)}
               >
                 <Trash2 size={18} />
@@ -126,7 +128,7 @@ export default function RingtonePicker({
             type="file"
             accept="audio/*"
             hidden
-            aria-label="Upload ringtone"
+            aria-label={t("shell.ring.upload")}
             onChange={(e) => void upload(e.target.files?.[0])}
           />
           <button
@@ -135,10 +137,10 @@ export default function RingtonePicker({
             disabled={customs.length >= MAX_CUSTOM}
             onClick={() => file.current?.click()}
           >
-            <Upload size={18} /> Upload ringtone
+            <Upload size={18} /> {t("shell.ring.upload")}
           </button>
           <p className="text-xs text-muted">
-            MP3, M4A, WAV or OGG, up to 2 MB, {MAX_CUSTOM} at most ({customs.length} used).
+            {t("shell.ring.limits", { max: MAX_CUSTOM, used: customs.length })}
           </p>
         </>
       )}

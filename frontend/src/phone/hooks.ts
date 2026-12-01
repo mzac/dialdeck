@@ -64,7 +64,7 @@ export type OutgoingHeaders = (number: string, profileId: number, opts: DialOpts
 export type DtmfHook = (digit: string, callId: string | null) => boolean | void;
 export type MediaPrefs = {
   audio?: MediaTrackConstraints;
-  opus?: { maxAvgBitrate?: number; fec?: boolean; dtx?: boolean };
+  opus?: { maxAvgBitrate?: number; fec?: boolean; dtx?: boolean; stereo?: boolean };
 };
 
 /** An ordered list of callbacks; lower priority runs first, ties keep registration order. */

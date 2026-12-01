@@ -1,8 +1,9 @@
-import { ChevronLeft, Download, Pause, Play } from "lucide-react";
+import { Download, Pause, Play } from "lucide-react";
+import { SubPageHeader } from "../components/settings/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
-import { useApp } from "../store";
 import { apiUrl } from "../lib/base";
+import { t, useT } from "../lib/i18n";
 
 type Line = { id: number; ts: number; source: "asterisk" | "app"; level: string; text: string };
 type Verbose = { active: boolean; remaining_seconds: number; sip: boolean };
@@ -38,7 +39,7 @@ function Highlight({ text, q }: { text: string; q: string }) {
 
 /** Admin-only live view of Asterisk + DialDeck logs (scrubbed server-side). */
 export default function Logs() {
-  const { setPage } = useApp();
+  useT(); // re-render on language change (t() is also used inside the effects)
   const [lines, setLines] = useState<Line[]>([]);
   const [source, setSource] = useState("");
   const [level, setLevel] = useState("");
@@ -112,7 +113,7 @@ export default function Logs() {
         applyVerbose(r.verbose);
         return r;
       } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : "Could not load logs");
+        if (!cancelled) setError(e instanceof Error ? e.message : t("admin.logs.loadFailed"));
         return null;
       }
     };
@@ -149,7 +150,7 @@ export default function Logs() {
       es.addEventListener("end", () => {
         es?.close();
         setMode("ended");
-        setError("Signed out. Sign in again to keep watching.");
+        setError(t("admin.logs.signedOut"));
       });
       es.onerror = () => {
         // EventSource reconnects by itself; after repeated failures (proxy buffering, 403) fall back to polling.
@@ -197,7 +198,7 @@ export default function Logs() {
       applyVerbose(endsAt ? await api.del<Verbose>("/api/admin/logs/verbose") : await api.post<Verbose>("/api/admin/logs/verbose", { minutes: 10, sip }));
       setNow(Date.now());
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not change verbosity");
+      setError(e instanceof Error ? e.message : t("admin.logs.verboseFailed"));
     } finally {
       setBusy(false);
     }
@@ -205,62 +206,61 @@ export default function Logs() {
 
   return (
     <div className="mx-auto flex h-full max-w-5xl flex-col gap-3 p-4 pb-6">
-      <div className="flex items-center gap-2">
-        <button onClick={() => setPage("settings")} className="-ml-2 p-2 text-muted" aria-label="Back">
-          <ChevronLeft />
-        </button>
-        <h1 className="text-xl font-semibold">Logs</h1>
-        <span className="ml-auto text-xs text-muted" role="status" aria-label="Log connection">
-          {paused ? "paused" : mode === "live" ? "live" : mode === "polling" ? "polling" : mode === "ended" ? "ended" : "connecting…"}
-        </span>
-      </div>
+      <SubPageHeader
+        title={t("settings.row.logs")}
+        action={
+          <span className="text-xs text-muted" role="status" aria-label={t("admin.logs.connection")}>
+            {paused ? t("admin.logs.paused") : mode === "live" ? t("admin.logs.live") : mode === "polling" ? t("admin.logs.polling") : mode === "ended" ? t("admin.logs.ended") : t("admin.logs.connecting")}
+          </span>
+        }
+      />
 
       <p className="rounded-xl border border-border bg-surface-2 px-3 py-2 text-sm text-muted">
-        Logs can contain phone numbers and caller names of all users. Visible to admins only. Secrets are removed.
+        {t("admin.logs.privacy")}
       </p>
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <select className="input" aria-label="Source" value={source} onChange={(e) => setSource(e.target.value)}>
-          <option value="">Both sources</option>
+        <select className="input" aria-label={t("admin.logs.source")} value={source} onChange={(e) => setSource(e.target.value)}>
+          <option value="">{t("admin.logs.both")}</option>
           <option value="asterisk">Asterisk</option>
           <option value="app">DialDeck</option>
         </select>
-        <select className="input" aria-label="Level" value={level} onChange={(e) => setLevel(e.target.value)}>
+        <select className="input" aria-label={t("admin.logs.level")} value={level} onChange={(e) => setLevel(e.target.value)}>
           {LEVELS.map((l) => (
             <option key={l} value={l}>
-              {l ? `${l.charAt(0)}${l.slice(1).toLowerCase()} and up` : "All levels"}
+              {l ? t("admin.logs.andUp", { level: `${l.charAt(0)}${l.slice(1).toLowerCase()}` }) : t("admin.logs.allLevels")}
             </option>
           ))}
         </select>
-        <input className="input col-span-2" type="search" aria-label="Search logs" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="input col-span-2" type="search" aria-label={t("admin.logs.searchAria")} placeholder={t("call.search.button")} value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-        <button className="btn-ghost px-3" onClick={() => setPaused(!paused)} aria-label={paused ? "Resume" : "Pause"}>
-          {paused ? <Play size={16} /> : <Pause size={16} />} {paused ? "Resume" : "Pause"}
+        <button className="btn-ghost px-3" onClick={() => setPaused(!paused)} aria-label={paused ? t("admin.logs.resume") : t("admin.logs.pause")}>
+          {paused ? <Play size={16} aria-hidden="true" /> : <Pause size={16} aria-hidden="true" />} {paused ? t("admin.logs.resume") : t("admin.logs.pause")}
         </button>
         <label className="flex items-center gap-2">
-          <input type="checkbox" checked={autoScroll} onChange={(e) => setAutoScroll(e.target.checked)} /> Auto-scroll
+          <input type="checkbox" checked={autoScroll} onChange={(e) => setAutoScroll(e.target.checked)} /> {t("admin.logs.autoscroll")}
         </label>
         <label className="flex items-center gap-2">
-          <input type="checkbox" checked={wrap} onChange={(e) => setWrap(e.target.checked)} /> Wrap lines
+          <input type="checkbox" checked={wrap} onChange={(e) => setWrap(e.target.checked)} /> {t("admin.logs.wrap")}
         </label>
-        <a className="btn-ghost ml-auto px-3" href={apiUrl("/api/admin/logs/download")} download>
-          <Download size={16} /> Download
+        <a className="btn-ghost ms-auto px-3" href={apiUrl("/api/admin/logs/download")} download>
+          <Download size={16} aria-hidden="true" /> {t("admin.logs.download")}
         </a>
       </div>
 
       <div className="card space-y-2 p-3 text-sm">
         <div className="flex flex-wrap items-center gap-3">
           <button className={endsAt ? "btn-ghost" : "btn-primary"} disabled={busy} onClick={() => void toggleVerbose()}>
-            {endsAt ? `Stop verbose (${mmss} left)` : "Verbose for 10 min"}
+            {endsAt ? t("admin.logs.stopVerbose", { time: mmss }) : t("admin.logs.verbose")}
           </button>
           <label className="flex items-center gap-2">
-            <input type="checkbox" checked={sip} disabled={!!endsAt} onChange={(e) => setSip(e.target.checked)} /> Include SIP messages
+            <input type="checkbox" checked={sip} disabled={!!endsAt} onChange={(e) => setSip(e.target.checked)} /> {t("admin.logs.sip")}
           </label>
         </div>
         <p className="text-xs text-muted">
-          Raises Asterisk's log detail for 10 minutes, then restores it (also on restart). SIP messages are noisy and include caller numbers.
+          {t("admin.logs.verboseHelp")}
         </p>
       </div>
 
@@ -269,11 +269,12 @@ export default function Logs() {
       <div
         ref={box}
         role="log"
-        aria-label="Log lines"
+        dir="ltr"
+        aria-label={t("admin.logs.lines")}
         className={`min-h-[40vh] flex-1 overflow-auto rounded-xl border border-border bg-surface-2 p-2 font-mono text-xs leading-5 ${wrap ? "" : "whitespace-pre"}`}
         style={{ maxHeight: "60vh" }}
       >
-        {lines.length === 0 && <p className="p-2 text-muted">No lines match yet.</p>}
+        {lines.length === 0 && <p className="p-2 text-muted">{t("admin.logs.none")}</p>}
         {lines.map((l) => (
           <div key={l.id} data-source={l.source} data-level={l.level} className={`${tone(l.level)} ${wrap ? "break-all" : ""}`}>
             <span className="text-muted">
@@ -283,7 +284,7 @@ export default function Logs() {
           </div>
         ))}
       </div>
-      <p className="text-xs text-muted">Showing the last {MAX_DOM} matching lines at most.</p>
+      <p className="text-xs text-muted">{t("admin.logs.max", { n: MAX_DOM })}</p>
     </div>
   );
 }

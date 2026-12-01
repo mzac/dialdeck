@@ -1,6 +1,7 @@
 import { apiUrl } from "./base";
 // Notifications: web push (wakes a phone when DialDeck is closed) and local ones (tab in background).
 import { api } from "../api";
+import { t } from "./i18n";
 
 export type PushSupport = "ok" | "ios-install" | "insecure" | "unsupported";
 
@@ -51,8 +52,7 @@ export async function registerServiceWorker(): Promise<ServiceWorkerRegistration
   }
 }
 
-const SW_BLOCKED =
-  "Notifications are on while DialDeck is open in a tab. To also get calls when it's closed, the browser needs a trusted HTTPS certificate (a self-signed one blocks background notifications).";
+const swBlocked = () => t("shell.push.swBlocked");
 
 function withTimeout<T>(p: Promise<T>, ms: number, msg: string): Promise<T> {
   return Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);
@@ -74,10 +74,10 @@ function keyBytes(b64: string) {
 
 export async function enablePush() {
   const perm = await Notification.requestPermission();
-  if (perm !== "granted") throw new Error(perm === "denied" ? "Notifications are blocked for this site in your browser settings." : "Permission not granted.");
+  if (perm !== "granted") throw new Error(perm === "denied" ? t("shell.push.denied") : t("shell.push.notGranted"));
   const registered = await registerServiceWorker();
-  if (!registered) throw new Error(SW_BLOCKED);
-  const reg = await withTimeout(navigator.serviceWorker.ready, 10000, SW_BLOCKED);
+  if (!registered) throw new Error(swBlocked());
+  const reg = await withTimeout(navigator.serviceWorker.ready, 10000, swBlocked());
   const { public_key } = await api.get<{ public_key: string }>("/api/push/key");
   let sub = await reg.pushManager.getSubscription();
   if (!sub) {
@@ -85,11 +85,11 @@ export async function enablePush() {
       sub = await withTimeout(
         reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(public_key) }),
         15000,
-        "The browser's push service didn't respond. Check your connection and try again.",
+        t("shell.push.noResponse"),
       );
     } catch (e) {
       const m = (e as Error).message;
-      throw new Error(/push service|AbortError|registration failed/i.test(m) ? `Couldn't reach the browser's push service (${m}).` : m);
+      throw new Error(/push service|AbortError|registration failed/i.test(m) ? t("shell.push.unreachable", { detail: m }) : m);
     }
   }
   await api.post("/api/push/subscribe", sub.toJSON());

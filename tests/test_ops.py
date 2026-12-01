@@ -11,6 +11,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from httpx import ASGITransport, AsyncClient
 
+from backend.auth import COOKIE_NAME
 from backend import backup, config, database, sso, totp
 from backend.models import User
 from sqlalchemy import select
@@ -843,3 +844,27 @@ async def test_deleted_user_totp_and_sso_not_inherited(app, admin):
     async with database.SessionLocal() as db:
         assert (await db.scalars(select(UserTotp).where(UserTotp.user_id == new_id))).first() is None
         assert (await db.scalars(select(OidcLink).where(OidcLink.user_id == new_id))).first() is None
+
+
+async def test_oidc_connect_refused_for_kiosk_and_guest(app, admin, make_user, oidc):
+    from backend.models_modes import UserMode
+    from backend.modes import blocked
+
+    assert blocked("kiosk", "GET", "/api/auth/oidc/connect") and blocked("guest", "GET", "/api/auth/oidc/reauth")
+    bob = await make_user("bob")
+    bid = (await bob.get("/api/auth/me")).json()["id"]
+    async with database.SessionLocal() as db:
+        db.add(UserMode(user_id=bid, mode="kiosk"))
+        await db.commit()
+    assert (await bob.get("/api/auth/oidc/connect")).status_code == 403
+    # the callback of a flow started before the mode was set must not link either
+    oidc.update(sub="s-bob", preferred_username="bob")
+    state_cookie = sso.pack_state("st", "n0nce", "verifier", bid)
+    session = bob.cookies.get(COOKIE_NAME)
+    r = await bob.get(
+        "/api/auth/oidc/callback",
+        params={"code": "c", "state": "st"},
+        headers={"Cookie": f"dialdeck_oidc={state_cookie}; {COOKIE_NAME}={session}"},
+    )
+    assert "sso_error=not_allowed" in r.headers["location"]
+    assert await _links() == []

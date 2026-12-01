@@ -12,6 +12,8 @@ import time
 
 from playwright.sync_api import expect
 
+from settings_nav import ACCOUNT, ADMIN, APPEARANCE, CALLS, CONTACTS, HELP, RINGING, open_settings  # noqa: F401
+
 
 def checks(browser, alice, bob, h) -> None:
     check = h.check
@@ -37,7 +39,7 @@ def checks(browser, alice, bob, h) -> None:
         check("dismissing the banner hides it", banner.count() == 0)
 
         # Devices list: This device + the new one
-        alice.get_by_role("button", name="Settings", exact=True).click()
+        open_settings(alice, ACCOUNT)
         devices = alice.get_by_label("Devices", exact=True)
         expect(devices).to_be_visible(timeout=15000)
         # Compare with what the API says now rather than a count taken earlier: the number of sessions left behind by
@@ -50,7 +52,7 @@ def checks(browser, alice, bob, h) -> None:
         except AssertionError:  # the list may have been fetched before the second sign-in: reload it once
             alice.reload()
             h.wait_ready(alice)
-            alice.get_by_role("button", name="Settings", exact=True).click()
+            open_settings(alice, ACCOUNT)
             devices = alice.get_by_label("Devices", exact=True)
             expect(devices.locator("li")).to_have_count(n1, timeout=30000)
         new_ids = {d.get("id") for d in now} - ids0
@@ -68,7 +70,7 @@ def checks(browser, alice, bob, h) -> None:
         status, _ = h.api(second, "GET", "/api/devices")
         check("revoked device gets 401 from the API", status == 401, f"status={status}")
         second.reload()
-        expect(second.get_by_role("button", name="Sign in")).to_be_visible(timeout=15000)
+        expect(second.get_by_role("button", name="Sign in", exact=True)).to_be_visible(timeout=15000)
         check("revoked device is back on the login page", True)
         status, _ = h.api(alice, "GET", "/api/devices")
         check("alice's first device stays signed in", status == 200, f"status={status}")

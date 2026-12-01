@@ -6,6 +6,7 @@ import { formatDate, formatDuration, formatTime } from "../lib/format";
 import { callsWithNumber, type HistoryCall, patchCall } from "../lib/historyApi";
 import { type MessageKey, useT } from "../lib/i18n";
 import { toast } from "../lib/toast";
+import Ltr from "../components/Ltr";
 import { phone, usePhone } from "../phone/engine";
 
 const DISPOSITIONS: Record<string, MessageKey> = {
@@ -59,7 +60,7 @@ export default function CallDetail({ number, name, onBack }: { number: string; n
       <div className="mb-4 flex items-center gap-3">
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-xl font-semibold">{title}</h1>
-          {name && <div className="truncate text-sm text-muted">{number}</div>}
+          {name && <Ltr as="div" className="truncate text-sm text-muted">{number}</Ltr>}
           {calls && calls.length > 0 && (
             <div className="text-xs text-muted">
               {t("history.detail.calls", { n: calls.length })} · {t("history.detail.totalTime", { time: formatDuration(talk) })}
@@ -97,6 +98,7 @@ function CallItem({ call: c, onPatch }: { call: HistoryCall; onPatch: (p: { note
   const [draft, setDraft] = useState(c.note);
   const missed = c.disposition === "missed";
   const Icon = missed ? PhoneMissed : c.direction === "in" ? PhoneIncoming : PhoneOutgoing;
+  const when = `${formatDate(c.started_at)} ${formatTime(c.started_at)}`;
   const status = c.disposition ? t(DISPOSITIONS[c.disposition] ?? "history.disposition.failed") : t("history.disposition.open");
   return (
     <li className="card space-y-2 p-3">
@@ -112,7 +114,7 @@ function CallItem({ call: c, onPatch }: { call: HistoryCall; onPatch: (p: { note
         </div>
         <button
           aria-pressed={c.follow_up}
-          aria-label={t("history.detail.followUp")}
+          aria-label={t("recents.detail.followUpFor", { when })}
           title={c.follow_up ? t("history.detail.followUpOn") : t("history.detail.followUp")}
           onClick={() => void onPatch({ follow_up: !c.follow_up })}
           className={`p-2 ${c.follow_up ? "text-accent" : "text-muted"}`}
@@ -164,6 +166,7 @@ function CallItem({ call: c, onPatch }: { call: HistoryCall; onPatch: (p: { note
         <div className="flex items-start gap-2">
           <p className="min-w-0 flex-1 text-sm whitespace-pre-wrap">{c.note}</p>
           <button
+            aria-label={t("recents.detail.noteFor", { action: c.note ? t("history.detail.editNote") : t("history.detail.addNote"), when })}
             className="flex shrink-0 items-center gap-1 text-xs text-muted"
             onClick={() => {
               setDraft(c.note);

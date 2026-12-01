@@ -1,10 +1,11 @@
 import { Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { LABELS, type ContactInput, type NumberLabel, closeContactSheet, useContacts } from "../lib/contactsStore";
 import { useApp } from "../store";
 import { effectiveChoice } from "../lib/ringtones";
+import { numberLabel } from "./contactLabel";
 import RingtonePicker from "./RingtonePicker";
+import Sheet from "./Sheet";
 import { type ContactAnswer } from "../lib/alertInfo";
 import { useT } from "../lib/i18n";
 import { contactAutoAnswer, saveContactAutoAnswer } from "../lib/intercom";
@@ -75,79 +76,68 @@ export default function ContactSheet({ id, initial, onClose }: { id: number | nu
     }
   };
 
-  return createPortal(
-    <div
-      className="fixed inset-0 z-40 flex items-end justify-center bg-black/50 md:items-center"
-      onClick={(e) => e.target === e.currentTarget && onClose()}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") {
-          e.stopPropagation();
-          onClose();
-        }
+  return (
+    <Sheet
+      label={id === null ? t("contacts.sheet.add") : t("contacts.sheet.edit")}
+      onClose={onClose}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (name.trim()) void submit();
       }}
     >
-      <form
-        role="dialog"
-        aria-modal="true"
-        aria-label={id === null ? "Add contact" : "Edit contact"}
-        className="pb-safe max-h-[92dvh] w-full max-w-md space-y-3 overflow-y-auto rounded-t-2xl bg-surface p-4 shadow-xl md:rounded-2xl"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (name.trim()) void submit();
-        }}
-      >
-        <div className="font-semibold">{id === null ? "New contact" : "Edit contact"}</div>
+        <div className="font-semibold">{id === null ? t("contacts.sheet.new") : t("contacts.sheet.edit")}</div>
         <div>
           <label className="label" htmlFor="ct-name">
-            Name
+            {t("contacts.sheet.name")}
           </label>
           <input id="ct-name" ref={ref} className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required />
         </div>
         <div>
           <label className="label" htmlFor="ct-company">
-            Company
+            {t("contacts.sheet.company")}
           </label>
           <input id="ct-company" className="input" value={company} onChange={(e) => setCompany(e.target.value)} maxLength={80} />
         </div>
         <div className="space-y-2">
-          <div className="label">Numbers</div>
+          <div className="label">{t("contacts.sheet.numbers")}</div>
           {rows.map((r, i) => (
             <div key={i} className="flex items-center gap-2">
-              <select aria-label={`Label for number ${i + 1}`} className="input w-24 shrink-0" value={r.label} onChange={(e) => setRow(i, { label: e.target.value as NumberLabel })}>
+              <select aria-label={t("contacts.sheet.labelFor", { n: i + 1 })} className="input w-24 shrink-0" value={r.label} onChange={(e) => setRow(i, { label: e.target.value as NumberLabel })}>
                 {LABELS.map((l) => (
                   <option key={l} value={l}>
-                    {l}
+                    {numberLabel(l)}
                   </option>
                 ))}
               </select>
               <input
-                aria-label={`Number ${i + 1}`}
+                aria-label={t("contacts.sheet.numberN", { n: i + 1 })}
                 className="input min-w-0 flex-1"
                 type="tel"
+                dir="ltr"
                 inputMode="tel"
                 value={r.number}
                 maxLength={64}
                 onChange={(e) => setRow(i, { number: e.target.value })}
               />
-              <button type="button" aria-label={`Remove number ${i + 1}`} className="p-2 text-muted" onClick={() => setRows((x) => x.filter((_, j) => j !== i))}>
+              <button type="button" aria-label={t("contacts.sheet.removeN", { n: i + 1 })} className="p-2 text-muted" onClick={() => setRows((x) => x.filter((_, j) => j !== i))}>
                 <X size={18} />
               </button>
             </div>
           ))}
           {rows.length < 10 && (
             <button type="button" className="btn-ghost text-sm" onClick={() => setRows((x) => [...x, { label: "mobile", number: "" }])}>
-              <Plus size={16} className="mr-1 inline" />
-              Add number
+              <Plus size={16} className="me-1 inline" />
+              {t("contacts.sheet.addNumber")}
             </button>
           )}
         </div>
         {profiles.length > 1 && (
           <div>
             <label className="label" htmlFor="ct-line">
-              Call with
+              {t("contacts.sheet.callWith")}
             </label>
             <select id="ct-line" className="input" value={pref ?? ""} onChange={(e) => setPref(e.target.value ? Number(e.target.value) : null)}>
-              <option value="">Current account</option>
+              <option value="">{t("contacts.sheet.currentAccount")}</option>
               {profiles.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.label}
@@ -157,9 +147,9 @@ export default function ContactSheet({ id, initial, onClose }: { id: number | nu
           </div>
         )}
         <details className="rounded-lg border border-border px-3 py-2" open={!!ringtone}>
-          <summary className="cursor-pointer text-sm">Ringtone{ringtone ? " (custom)" : ""}</summary>
-          <div className="mt-2" role="group" aria-label="Contact ringtone">
-            <RingtonePicker value={ringtone} onChange={setRingtone} noneLabel="Default" defaultId={effectiveChoice()} manage={false} />
+          <summary className="cursor-pointer text-sm">{ringtone ? t("contacts.sheet.ringtoneCustom") : t("contacts.sheet.ringtone")}</summary>
+          <div className="mt-2" role="group" aria-label={t("contacts.sheet.ringtoneGroup")}>
+            <RingtonePicker value={ringtone} onChange={setRingtone} noneLabel={t("contacts.sheet.default")} defaultId={effectiveChoice()} manage={false} />
           </div>
         </details>
         {id !== null && (
@@ -177,21 +167,19 @@ export default function ContactSheet({ id, initial, onClose }: { id: number | nu
         )}
         <div>
           <label className="label" htmlFor="ct-notes">
-            Notes
+            {t("contacts.sheet.notes")}
           </label>
           <textarea id="ct-notes" className="input" rows={3} value={notes} maxLength={1000} onChange={(e) => setNotes(e.target.value)} />
         </div>
         {error && <p className="text-sm whitespace-pre-line text-danger">{error}</p>}
         <div className="flex gap-2">
-          <button type="button" className="btn-ghost ml-auto" onClick={onClose}>
-            Cancel
+          <button type="button" className="btn-ghost ms-auto" onClick={onClose}>
+            {t("contacts.sheet.cancel")}
           </button>
           <button type="submit" className="btn-primary" disabled={busy || !name.trim()}>
-            Save
+            {t("contacts.sheet.save")}
           </button>
         </div>
-      </form>
-    </div>,
-    document.body,
+    </Sheet>
   );
 }

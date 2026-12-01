@@ -11,6 +11,7 @@ import { toast } from "../lib/toast";
 import { phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
 import CallWaitingBanner from "./CallWaitingBanner";
+import Ltr from "./Ltr";
 import IncomingToast, { useToastMode } from "./IncomingToast";
 import RingFlash from "./RingFlash";
 import SlideToAnswer from "./SlideToAnswer";
@@ -137,7 +138,7 @@ function FullScreenIncoming() {
         <div className="text-center">
           <div className="text-sm tracking-wide text-white/60 uppercase">{t("incoming.title")}</div>
           <div className="mt-3 truncate text-4xl font-light">{name || call.remote || t("incoming.unknown")}</div>
-          {name && name !== call.remote && <div className="mt-1 text-white/60">{call.remote}</div>}
+          {name && name !== call.remote && <Ltr as="div" className="mt-1 text-white/60">{call.remote}</Ltr>}
           {last && <div className="mt-2 text-sm text-white/60" data-testid="last-call">{last}</div>}
           {call.videoOffered && (
             <div className="mt-3 inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-sm">

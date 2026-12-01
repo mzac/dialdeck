@@ -10,6 +10,7 @@ from ..deps import current_user
 from ..config import ASTERISK_ENABLED
 from ..models import PushSubscription, SipProfile, User
 from ..models_sessions import PushHealth, UserSession
+from ..profiles import accessible_profile
 
 router = APIRouter(prefix="/api/push", tags=["push"])
 
@@ -106,7 +107,8 @@ class DeclineIn(BaseModel):
 @router.post("/decline")
 async def decline(body: DeclineIn, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     """The "Decline" button on the call notification: hang up the caller still waiting for this profile's phone."""
-    profile = await db.get(SipProfile, body.profile)
-    if not profile or profile.owner_id != user.id:
-        raise HTTPException(404, "Account not found")
+    try:
+        profile = await accessible_profile(db, user, body.profile)  # owner or shared member
+    except HTTPException:
+        raise HTTPException(404, "Account not found") from None
     return {"declined": await push.decline(profile.id, body.uid) if ASTERISK_ENABLED else False}

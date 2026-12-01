@@ -1,4 +1,5 @@
 import { LineChip } from "../components/LineChip";
+import Tips from "../components/Tips";
 import VoicemailButton from "../components/VoicemailButton";
 import AudioSheet from "../components/AudioSheet";
 import { Check, ClipboardPaste, Delete, Headphones, Keyboard, Phone, Video, X } from "lucide-react";
@@ -28,17 +29,30 @@ import { SLOT_DIGITS, useSpeedDial } from "../lib/speedDial";
 import { SpeedDialSheet } from "../components/settings/SpeedDialSection";
 import { toast } from "../lib/toast";
 import { getRegion } from "../phone/tones";
+import { useMode, useModeStore } from "../lib/modes";
+import KioskHome from "./KioskHome";
+import SimpleHome from "./SimpleHome";
 
 export { DIAG_CODE };
 
+/** The Phone page, or the reduced home for the user's mode (M3): kiosk grid, or simple home (also the guest's). */
 export default function PhonePage() {
+  const mode = useMode();
+  const loaded = useModeStore((s) => s.loaded);
+  if (!loaded) return null; // the mode decides the whole page: wait for it instead of flashing the full phone
+  if (mode === "kiosk") return <KioskHome />;
+  if (mode === "simple" || mode === "guest") return <SimpleHome />;
+  return <FullPhonePage />;
+}
+
+function FullPhonePage() {
   const call = usePhone((s) => s.call);
   // A page (walkie-talkie) call keeps the dialer on screen: the held button must not unmount, or its release would hang up.
   const paging = usePageSession((s) => s.s !== null);
   if (call && call.state !== "incoming" && !paging) return <InCall key={call.id} call={call} />;
   // Desktop: dialer on the left, favorites + recent calls on the right. Phones just get the dialer.
   return (
-    <div className="mx-auto h-full md:flex md:max-w-4xl md:gap-8 md:px-4">
+    <div className="mx-auto h-full md:flex md:max-w-4xl md:gap-8 md:px-4 min-[900px]:max-w-7xl">
       <div className="h-full min-w-0 md:w-96 md:shrink-0">
         <Dialer />
       </div>
@@ -54,19 +68,20 @@ function Banner({ tone = "danger", children }: { tone?: "danger" | "warn"; child
 
 /** #30: "Call with…": choose the line for this call only; the active line is not changed. */
 function CallLineSheet({ lines, activeId, onClose, onPick }: { lines: { id: number; label: string; username: string; color?: string }[]; activeId: number | null; onClose: () => void; onPick: (id: number) => void }) {
+  const t = useT();
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/50 md:items-center" onClick={onClose}>
-      <div role="dialog" aria-label="Choose line for this call" className="pb-safe w-full max-w-md rounded-t-2xl bg-surface p-4 md:rounded-2xl" onClick={(e) => e.stopPropagation()}>
+    <div role="presentation" className="fixed inset-0 z-40 flex items-end justify-center bg-black/50 md:items-center" onClick={(e) => e.target === e.currentTarget && onClose()} onKeyDown={(e) => e.key === "Escape" && onClose()}>
+      <div role="dialog" aria-modal="true" aria-label={t("call.lineSheet.label")} className="pb-safe w-full max-w-md rounded-t-2xl bg-surface p-4 md:rounded-2xl">
         <div className="mb-2 flex items-center justify-between">
-          <h2 className="font-semibold">Call with…</h2>
-          <button aria-label="Close" className="p-2 text-muted" onClick={onClose}>
+          <h2 className="font-semibold">{t("call.lineSheet.title")}</h2>
+          <button aria-label={t("common.close")} className="p-2 text-muted" onClick={onClose}>
             <X size={18} />
           </button>
         </div>
         <ul className="divide-y divide-border">
           {lines.map((p) => (
             <li key={p.id}>
-              <button className="flex min-h-12 w-full items-center gap-3 py-2 text-left" aria-label={`Call with ${p.label}`} onClick={() => onPick(p.id)}>
+              <button className="flex min-h-12 w-full items-center gap-3 py-2 text-start" aria-label={t("call.lineSheet.pick", { label: p.label })} onClick={() => onPick(p.id)}>
                 <span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 rounded-full" style={{ backgroundColor: p.color }} />
                 <span className="min-w-0 flex-1 truncate">
                   {p.label} · {p.username}
@@ -257,7 +272,7 @@ function Dialer() {
             setPage("profiles");
           }}
         >
-          Add account
+          {t("call.addAccount")}
         </button>
       </div>
     );
@@ -362,6 +377,7 @@ function Dialer() {
       {reg === "registered" && upstream === "down" && <Banner tone="warn">{t("dialer.pbxDown")}</Banner>}
 
       <FirstRunChecklist />
+      <Tips />
       {/* The quick-action strips may not push the keypad and Call button off a phone screen: cap their height and let them
           scroll, and let the number area shrink when they are present. */}
       <div className="max-h-[28vh] shrink-0 overflow-y-auto overscroll-contain">
@@ -387,6 +403,7 @@ function Dialer() {
           </button>
           <input
             ref={inputRef}
+            data-dialer
             aria-label={t("dialer.number")}
             role="combobox"
             aria-expanded={suggestions.length > 0}

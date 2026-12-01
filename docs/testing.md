@@ -70,17 +70,19 @@ failure is a real regression: see section 4 for what the tests cover. The last c
 screening, contacts and policy tests with the app mounted under `/dd`, to prove hosting under a URL prefix works.
 No Asterisk is needed: tests set `ASTERISK_ENABLED=false`.
 
+Backend shard 1 also runs the licence gate: `python tools/licenses.py check --requirements requirements.txt --lock frontend/package-lock.json`. It fails on a Python or web-app dependency with an unknown licence or one that isn't on the allowlist; the image build runs the same script (`build` mode) over the installed Alpine packages too, where problems are only warnings so a security rebuild can't break. To fix a failure, set the licence in `OVERRIDES` in `tools/licenses.py`, or extend the allowlist in the same change. `tools/license-texts/` holds the bundled SPDX licence texts used for OS packages (Alpine ships none).
+
 ### frontend
 
 ```
 npm ci
-npm run lint        # oxlint --max-warnings 54
+npm run lint        # oxlint --max-warnings 38
 npm test            # vitest run
 npm run i18n:check  # node scripts/check-i18n.mjs
 npm run build       # tsc --noEmit && vite build
 ```
 
-Node 26. Lint fails on any error and also when warnings exceed the cap of 54 (a ratchet: new code must not add
+Node 26. Lint fails on any error and also when warnings exceed the cap of 38 (a ratchet: new code must not add
 warnings; lower the number when you remove some). The build step includes the TypeScript typecheck.
 
 ### chart
@@ -221,6 +223,7 @@ the CI runners have two vCPUs. The in-app stats (`window.dialdeck.stats()`) incl
 counters that the video module prints when a stream stalls. Note that Asterisk forwards a receiver's PLI to the sender as
 an RTCP FIR, so on the sending side look at `firReceived`, not `pliReceived`.
 
+`tools/e2e_video_repeat.sh [N]` runs `E2E_ONLY=e2e_video` N times (default 10) against a running stack and tallies pass/fail with the "video diag" lines of failures (for the intermittent video stall, #83). The engine's stall recovery always sends keyframe requests, but its ICE-restart step is off by default; to A/B it, set `localStorage["dialdeck.videoRestart"] = "1"` in the browsers (e.g. via a Playwright init script) and compare repeat-script tallies.
 `E2E_ONLY=e2e_video,e2e_lateoffer tools/e2e.sh` runs the setup plus just those sections (handy for a quick local
 check); `E2E_CAMERA_FPS` sets the fake camera's frame rate (default 30).
 
@@ -243,17 +246,17 @@ call history; tabs in the URL (reload and back); remaining screens.
 | Area | Module | What it proves |
 |---|---|---|
 | Calls and audio | `e2e_calls` | Call waiting banner, Hold and answer, End and answer, Swap; a third phone, carol (1003). Media must be growing after each action. |
-| | `e2e_audio` | Mic level meter, "you are muted" reminder, push-to-talk (Space), analyser cleanup. |
+| | `e2e_audio` | Mic level meter, "you are muted" reminder, push-to-talk (Space), analyser cleanup. `checks_k2`: Low bandwidth puts `useinbandfec=1`, `usedtx=1` and `maxaveragebitrate=16000` in the SDP alice sends (`window.dialdeck.localSdp()`) and caps the sender's `maxBitrate` at 16000; Call volume 200 % in the in-call Audio sheet gives a running WebAudio graph with output level > 0 (`window.dialdeck.remoteAudioLevel()`); the echo-cancellation constraint survives a mic switch. |
 | | `e2e_dialing` | Pause and wait digits (`602,4242#`, `;`), sent-tones display, long-press tones, long-press 1 dials voicemail, line chosen for one call. |
-| | `e2e_ring` | The "Why didn't it ring?" checklist (registration, Do Not Disturb and its fix action) and the network test. |
+| | `e2e_ring` | The "Why didn't it ring?" checklist (registration, Do Not Disturb and its fix action) and the network test ("Paths found:"). |
 | | `e2e_network` | Going offline mid-call: "Reconnecting" overlay, ICE restart on the same call with no extra Asterisk channels (or an accepted "Call back" fallback); tab freeze and resume re-registers. |
 | Transfer and conference | `e2e_calls2` | Attended transfer (alice and carol connected with audio, bob freed), cancelling a consult call, local 3-way merge (including switching the microphone while merged, which keeps the conference), and the `/ws-sip` Replaces guard. |
-| Video | `e2e_video` | Per-account video toggle, Asterisk allows video on all legs, video call with pictures both ways, a forced receiver stall (frames dropped for 3 s) recovers through a PLI → FIR → keyframe round trip across both Asterisks and the PBX, no Asterisk `rtp_timeout` on video browser legs, codec recorded, camera off/on, answer audio-only then upgrade mid-call, video call to an audio-only target stays audio. |
+| Video | `e2e_video` | Per-account video toggle, Asterisk allows video on all legs, video call with pictures both ways, a forced receiver stall (frames dropped for 3 s) recovers through a PLI → FIR → keyframe round trip across both Asterisks and the PBX, no Asterisk `rtp_timeout` on video browser legs, codec recorded, camera off/on, `window.dialdeck.videoRecoveries()` exists (engine self-recovery from a dead video stream, #83; policy unit-tested in `frontend/src/phone/videoWatch.test.ts`), answer audio-only then upgrade mid-call, video call to an audio-only target stays audio. |
 | Late offer | `e2e_lateoffer` | `tools/sip_lateoffer.py` (run in the PBX container's network namespace) calls bob with an INVITE without SDP and answers in the ACK: audio-only answer, answer with video, answer with video under an iPhone Safari user agent (camera turned on after the answer), and a camera that fails on answer (answered audio only); the call must stay up in every case. |
 | Contacts and directories | `e2e_contacts` | Contacts CRUD, search by name and number, call button, incoming call shows the contact name. |
 | | `e2e_contacts2` | vCard import (folded and quoted-printable cards), duplicate detection, export, per-contact ringtone. |
 | | `e2e_search` | Dialer T9 suggestions, global search, "Call back" chip after a missed call. |
-| | `e2e_directory` | Household directory (admin writes, read-only for users), opt-in user directory, quick-call, duplicate merge. |
+| | `e2e_directory` | Household directory (admin writes, read-only for users; the admin page's Back returns to the Admin group of Settings), opt-in user directory, quick-call, duplicate merge. |
 | | `e2e_carddav` | CardDAV sync from the fixtures container; password never returned by the API; synced contact shown on the incoming call. **Needs fixtures.** |
 | | `e2e_ldap` | LDAP settings, test connection, search for a name, wildcard cannot dump the directory, non-admin gets 403. **Needs fixtures.** |
 | Call policy | `e2e_screening` | Call screening enforced in the callee's own dialplan context (browser never rings). |
@@ -263,10 +266,31 @@ call history; tabs in the URL (reload and back); remaining screens.
 | | `e2e_provision` | Sign-in link (QR), single use, invites for new users, revoked links, non-admins do not see invites. |
 | | `e2e_logs` | Admin Asterisk log viewer with live stream; non-admin gets 403/404; no digest nonces in the viewer. |
 | | `e2e_ux` | Recents: date headers, filters, delete with Undo, no horizontal overflow. |
+| | `e2e_appearance` | AMOLED makes the body background `rgb(0, 0, 0)`, accent Violet persists across reload, at 844×390 landscape all 12 dial pad keys are on screen with no document scroll, and in high contrast the Phone page text reaches 7:1 (computed colours). |
+| | `e2e_motion` | Transfer sheet: Esc closes it and focus returns to the trigger; first tab = Recents opens at `/` with no hash (then restored to Phone); an empty Contacts list shows the Import action. |
+| | `e2e_onboarding` | A fresh user with no account taps Try demo: the Demo mode banner shows, "Demo caller" rings within 8 s, answering starts the timer, Exit demo removes the banner and leaves no Recents row; `?` opens Keyboard shortcuts (Esc closes it); the Help: Transport tip opens and closes. Creates and deletes its own user "dana". |
+| | `e2e_diag2` | Diagnostics network test (ICE gathering plus a 10 s `*7979` echo call): the result status shows and the Direct UDP row reads OK; the 5 s test recording lasts more than 4 s and gives a playable recording. WebHID pairing needs hardware and has no e2e. |
+| | (all Settings modules) | Settings is a menu of groups (Account and security, Calls and audio, Ringing and notifications, Contacts and directory, Appearance and layout, Help and about, Admin); each group is one sub-page at `#settings/<group>`. Modules open a group with `open_settings(page, GROUP)` from `tools/settings_nav.py` (the constants hold the English group titles; language-switching tests use the hash). |
+| | `e2e_account` | Settings sync: a theme set in one browser reaches bob's second browser; bob's export has no secret fields; importing it into carol shows the counts first and adds bob's contacts only after carol confirms. |
+| | `e2e_shares` | Shared lines: admin shares alice's line with carol; bob calls 1001 and both alice and carol ring; carol answers and alice stops ringing; unshare drops carol's line and its registration; sharing and unsharing without re-authentication are refused. |
+| | `e2e_admin2` | Admin live board shows "On a call" during a call to 600 and hides it when the user hides their activity; an announcement banner shows as plain text and can be dismissed; an account created from a template registers (and is removed afterwards). |
+| | `e2e_passkeys` | Chromium's virtual authenticator (CDP `WebAuthn`, user verification on): bob adds a passkey on the Account page, signs out and signs back in with it. |
+| | `e2e_modes` | Kiosk home with no tab bar; a kiosk account's favorites and profiles POST get 403; the app lock screen, a wrong PIN, answering a call while locked, then unlocking. |
+| | `e2e_recents2` | Recents power features: a pinned call stays first after reload, tag a call and filter by the tag, select two rows then Delete then Undo restores them. (The windowing itself is covered by the `VirtualList` Vitest tests; there is no way to seed hundreds of rows in e2e.) |
+| | `e2e_about` | Settings > About shows the running version (Copy button), the admin-only server panel (403 for bob), Help opens, the admin support contact and its dial button; Sign out from the top row at 390 px returns to login, and during a call it asks first ("Signing out ends your call.", Stay signed in keeps the call). Runs last because it signs bob out. |
+| | `e2e_remember` | Login "Keep me signed in for N days": checkbox shown (unticked on desktop) and hidden when the admin turns `REMEMBER_ME_ENABLED` off; the session cookie's expiry (`context.cookies()`) is about 7 days unticked and about 30 days ticked; a forged `remember` is ignored when off. Runs just before `e2e_about` (which signs bob out). |
+| | `e2e_acctmenu` | Desktop (>= md) header account menu: `role="menu"` with Your account / Settings / Sign out, Esc closes and returns focus; Account page "Two-factor sign-in and password" link opens Settings at the 2FA section (focused). Not wired into `e2e.py` yet. |
+| | `e2e_alertinfo` | Alert-Info: an intercom call (1998) from a listed number is answered by itself, starts muted with the Intercom banner, Talk unmutes and End hangs up; a number not on the allow list or a busy phone rings normally; line set to "off" rings normally; the distinctive-ring call (1999) still rings; "Hide my number" sends a Privacy header for one call only. |
+| | `e2e_dialer` | Number entry: formatting while typing with raw digits dialed, keypad and backspace at the caret, the "+11" doubled-country-code warning and its Fix, text keyboard, Paste chip, speed dial (long-press a digit calls it or offers Assign; bob does not see alice's slots). |
+| | `e2e_incoming` | Incoming calls: "Vibrate only" ring style, "Send to voicemail" (the caller hears busy, 486), "Remind me" lists a reminder, slide-to-answer works from the keyboard. |
+| | `e2e_intercom` | The Page button (to extension 7000): hold to talk shows the talking and closing states, the PBX has the paging call up, pressing again within the delay resumes the same call, release ends it after the delay. |
+| | `e2e_rotation` | Credential rotation: saving a line on one device rotates its `pN-web` password; a second open device re-fetches it without a reload (REGISTER refresh, a call out with INVITE retried, and an incoming call) and keeps audio. |
 | PWA and OS integration | `e2e_pwa` | Manifest shortcuts and share target, `?share=` prefill, tab title during ringing and calls, return bar Mute and Hang up. |
 | In-call and history | `e2e_incall` | Note and rating through the post-call sheet land on the newest history row (note, rating, MOS), the hang-up guard asks for confirmation. |
 | | `e2e_features` | Feature buttons: a dial button from the phone strip, a dtmf button during a call (digits seen in the PBX log). |
-| i18n | `e2e_i18n` | Pseudo-RTL locale: `dir="rtl"`, mirrored tab bar, keypad stays left-to-right, language persists, date formats change. Uses roles, ids and geometry, not labels. |
+| i18n | `e2e_i18n` | Pseudo-RTL locale (hidden from the picker in a production build: the module sets the `dialdeck.pseudo` session flag first, as `?pseudo` does): `dir="rtl"`, mirrored tab bar, keypad stays left-to-right, language persists, date formats change. Uses roles, ids and geometry, not labels. |
+| i18n (Arabic) | `e2e_i18n` (`ar` block) | A real RTL locale: `dir=rtl` and `lang=ar`, mirrored tab bar, keypad left-to-right with Latin digits (`.dialpad-key`), a call to the echo test (600) connects (Enter in the number field) and Esc hangs up. Structure only (roles, ids, geometry), so it does not depend on the wording; the `ar` catalog is complete. |
+| Keyboard only | `e2e_keyboard` | #183: a fresh admin session driven with Tab/Shift+Tab/Enter/Space/Esc: sign in, dial 600, Space on Mute/Unmute/Hold/Resume, Enter on Hang up, Recents row fills the dialer and Enter on Call calls back, an incoming call from bob is answered with Enter and a second one declined with Esc. Every step is its own check (a failure never aborts the shard). |
 | WebKit | `e2e_webkit` | Standalone Safari-engine smoke: see below. Not part of `e2e.py`. |
 
 ### Fixtures, WebKit and sub-path
@@ -292,24 +316,33 @@ Tests run without Asterisk, with a temporary database per test. They exercise th
 | Hardened network clients | `test_netguard.py`, `test_carddav.py`, `test_ldapmin.py`, `test_ldapdir.py` | See section 5. |
 | Settings, ops and migrations | `test_settings.py`, `test_ops.py`, `test_migrations.py`, `test_asterisk_log_soften.py`, `test_dnssrv.py`, `test_sipsrv.py` | Runtime settings and env locking; backup, OIDC and operations; a fresh database is stamped without running migrations, an old one is upgraded, backed up once and idempotently; `add_column` is safe when a column or table is missing; DNS SRV (crafted responses: compression, loops, truncation, NXDOMAIN), RFC 2782 target choice, `outbound_proxy` rendered only when SRV is used. |
 | Sub-path hosting | `test_base_path.py`, `test_base_path_cookies.py` | HTTP and WebSocket under `BASE_PATH`, default `/` unchanged, stale cookie cleanup, OIDC redirect default. Run twice in CI. |
-| WebSocket and push | `test_ws_guard.py`, `test_push.py` | A browser may only name SIP dialogs it has seen (Replaces guard); Web Push encryption (RFC 8291) decrypts with the receiver's keys; subscriptions are per user. |
+| Pool safety | `test_pool_deadlock.py` | A burst of 20 parallel requests on a brand-new session with a 2-connection pool all succeed (session validation uses the request's own DB session, never a second pooled one), and concurrent lookups of one session id share a single read (#88). |
+| WebSocket and push | `test_ws_guard.py`, `test_push.py`, `test_push_i18n.py` | A browser may only name SIP dialogs it has seen (Replaces guard); Web Push encryption (RFC 8291) decrypts with the receiver's keys; subscriptions are per user. `test_push_i18n.py`: push text is localized by the recipient's `user_prefs.language` (`backend/i18n.py`): language resolution, English fallback for empty stub catalogs, literal `{param}` substitution, plural categories (Arabic's six) for the missed-call digest, and the worker string table. |
 | Other backend rounds | `test_round2_backend.py` | Push clearing, per-profile settings, voicemail, setup checks. |
+| About, Help and licences | `test_about.py`, `test_licenses_tool.py` | `/api/about/*`: build info for any signed-in user, 403 on `/server` for non-admins, support contact (env wins), component list 404 then served (login required, never under `static/`); support settings validation. The licence tool: SPDX expressions (AND/OR/WITH), the allowlist gate (server/web fail, OS warns), the requirements parser, licence-text lookup, and that the repo's own requirements and lockfile pass. |
+| Account, sync, export | `test_account_io.py` | Account page and avatar (magic-byte check, no SVG, 256 KB cap while reading, removed with the user); UI-prefs sync stamped by the server with a `base` check (409 on a stale write), the server deny list (device, audio, app-lock, intercom keys); export has no secret columns (grep of every encrypted column name); import preview then apply, merge without overwrite, per-section atomicity, 5 MB cap before parsing, ids/roles in the file ignored, cross-user isolation. |
+| Shared lines | `test_shares.py`, `test_shares_fixes.py` | Sharing and unsharing need an admin and re-authentication; a non-member gets 404 on profiles, `/webrtc`, settings, history, push decline, page buttons and the WebSocket proxy; a member sees label, colour and registration only and can't edit, delete, or read the owner's SIP username (directory listing needs an explicit extension); unshare rotates the `pN-web` password, closes the member's sockets and clears their references; history and push fan out per person and skip disabled users; sharing with a stricter outbound policy needs an explicit override; the proxy refuses wildcard REGISTER and more than 2 Contact URIs per socket; a member's page buttons don't use the owner's quota; deleting a line or its owner clears every user's references; rendered Asterisk config is identical before and after sharing; a grep test fails on a raw profile `owner_id` check anywhere in `backend/` without an `# owner-only: reason` marker on the same line. |
+| Passkeys | `test_passkeys.py`, `test_cbor.py` | WebAuthn registration, sign-in and admin re-auth with a software authenticator (ES256, Ed25519, RS256); replayed challenge, wrong origin/RP ID, missing user verification, counter regression, forged signature refused; another user's credential 404; the fresh-passkey mark is bound to the session; adding a passkey on a 2FA account needs the code; admin two-step reset removes passkeys; challenge-table flood can't evict signed-in challenges; IP-literal hosts refused; strict CBOR decoder corpus. |
+| Admin board, announcements, templates, notes | `test_admin_board.py`, `test_templates.py`, `test_notes.py` | The board carries no numbers or secrets and honours hide-activity server-side; shared-line devices and call copies are not attributed to the owner; history metadata is 404 without the user's consent; templates validated like profiles (400), non-admin 403; notes only to directory-listed users, rate-limited. |
+| Leftovers | `test_default_line.py`, `test_answered_elsewhere.py`, `test_updatecheck.py` | One server-side default line per owner (404 for others and shared lines); the `X-DialDeck-Uid` dialplan header, answer detection in the proxy (2xx then ACK, Asterisk-originated only, retract on early BYE) and "answered elsewhere" rows for shared-line members; `UPDATE_CHECK` off by default makes no request, admin only, 24 h cache, fixed `api.github.com` allowlist, no identifying headers, junk answers ignored. |
+| Modes and app lock | `test_modes.py`, `test_modes_review.py`, `test_applock.py` | Kiosk and guest write limits and refused reads; guest expiry (also when a WebSocket or the proxy-header path notices first, clean-up survives cancellation, the sweeper finishes it); expiry time zone round-trip; forced password change allowed for a guest; admins never restricted; no self-escalation; kiosk and app-lock keys never sync; PIN hashing, back-off and session revocation, parallel guesses counted per session. Vitest `lib/modes.test.ts`, `lib/appLock.test.ts`. |
+| Recents | `test_history_k1.py` | `pinned` and tag filters, bulk tag then delete, other users' ids are ignored. |
 
 ### Frontend (Vitest, `frontend/src/**/*.test.ts`)
 
 Run in a plain Node environment (`vitest.config.ts`), with no browser. They cover the logic that does not need a
 DOM: DTMF and tone generation (`phone/dtmf`, `phone/tones`), the call hook logic (`phone/hooks`), dial strings and
 rules (`dialParam`, `dialRules`), T9 matching, contact helpers, SIP error mapping, number formatting, push helpers,
-QR encoding, the sub-path helper (`base`) and the i18n runtime. UI behavior is covered by the e2e suite instead.
+QR encoding, the sub-path helper (`base`), the i18n runtime (`lib/i18n.test.ts`: ICU-lite plurals incl. Arabic, language resolution and the `AUTO_LOCALES` gate, `dir`/`lang`, Latin digits in `ar`, the beta picker names; `lib/i18nParity.test.ts`: every locale has the same catalog files as `en`, no keys that `en` lacks, identical placeholders; `lib/platform.test.ts`: translated list proxies),  audio processing prefs (per-mic constraints, Opus fmtp incl. stereo, Low bandwidth suggestion, Bluetooth hint: `audioPrefs`), the Recents windowing maths (`VirtualList`), the WebHID telephony report parser on Jabra- and Poly-style fixture bytes (`hidTelephony`), the network verdict (`netVerdict`), WCAG contrast of every accent and the high-contrast tokens (`theme`, which parses `index.css`), tab-bar preferences (`tabs`), the tip rotation and `whatsnew.json` lookup (`Tips`), Settings sync of per-user keys (`settingsSync`), the WebAuthn base64url helpers and cancel detection (`webauthn`), the lock screen's passkey wiring (`unlock`), the app-lock timing (`appLock`), simple/kiosk/guest page rules (`modes`), Alert-Info and ring style helpers (`alertInfo`, `ringStyle`), the incall and dial preference helpers (`incallPrefs`, `featurePresets`), per-user storage keys (`storage`), and the About page's component search, CycloneDX export and diagnostics redaction (`components/help/sbom`, `errors`). UI behavior is covered by the e2e suite instead.
 
 ### Static checks
 
 | Check | Command | Notes |
 |---|---|---|
 | black | `black --check backend tests` | Line length 120. |
-| oxlint | `npm run lint` (`oxlint --max-warnings 54`) | Warnings are capped, not tolerated forever. |
+| oxlint | `npm run lint` (`oxlint --max-warnings 38`) | Warnings are capped, not tolerated forever. |
 | TypeScript | `npm run build` (`tsc --noEmit && vite build`) | Typecheck is part of the build. |
-| i18n keys | `npm run i18n:check` | `scripts/check-i18n.mjs` collects every key used in `src/` (the first argument of `t()`/`tRich()` and namespaced string literals) and compares with `src/i18n/en/*.json`. Undefined keys and placeholder mismatches fail; unused keys are warnings (`--strict` makes them fail, CI does not use it). |
+| i18n keys | `npm run i18n:check` | `scripts/check-i18n.mjs` collects every key used in `src/` (the first argument of `t()`/`tRich()` and namespaced string literals) and compares with `src/i18n/en/*.json`. Undefined keys fail (keys in `whatsnew.json` and run-time built prefixes such as `err.sip.` are included; `sipErrors.test.ts` checks the run-time built ones resolve). For the other languages, keys that `en` lacks and placeholder mismatches fail, while missing keys are only counted as a warning (they fall back to English); unused keys are warnings (`--strict` makes them fail, CI does not use it). |
 
 ## 5. Security-related checks
 

@@ -5,10 +5,12 @@ import { displayName } from "../lib/contacts";
 import { openAddContact, useContacts } from "../lib/contactsStore";
 import { canCallNow, DIAG_CODE, useDialer } from "../lib/dialer";
 import { ago, callbackCandidate, type HistoryCall, suggest, type Suggestion } from "../lib/search";
+import { useT } from "../lib/i18n";
 import { phone, usePhone } from "../phone/engine";
 import { stripPostDial } from "../phone/dtmf";
 import { useApp } from "../store";
 import Avatar from "./Avatar";
+import Ltr from "./Ltr";
 
 export const SUGGESTION_LIST_ID = "dial-suggestions";
 
@@ -36,46 +38,48 @@ export const optionId = (i: number) => `${SUGGESTION_LIST_ID}-${i}`;
  * and `aria-activedescendant={optionId(active)}`; ArrowUp/Down/Enter are handled by the Dialer's onKeyDown using `active`.
  */
 export default function DialSuggestions({ items, active, onActive }: { items: Suggestion[]; active: number; onActive: (i: number) => void }) {
+  const t = useT();
   useEffect(() => {
     if (active >= 0) document.getElementById(optionId(active))?.scrollIntoView({ block: "nearest" });
   }, [active]);
   if (items.length === 0) return null;
   return (
-    <ul id={SUGGESTION_LIST_ID} role="listbox" aria-label="Suggestions" className="w-full space-y-1 overflow-y-auto">
+    <div id={SUGGESTION_LIST_ID} role="listbox" aria-label={t("call.suggest.list")} className="w-full space-y-1 overflow-y-auto">
       {items.map((s, i) => (
-        <li key={s.key} role="presentation" className="flex items-center gap-1">
+        <div key={s.key} role="presentation" className="flex items-center gap-1">
           <button
             type="button"
             id={optionId(i)}
             role="option"
             aria-selected={i === active}
-            aria-label={`Suggestion ${s.name || "Unknown"} ${s.number}`}
+            aria-label={t("call.suggest.option", { name: s.name || t("incoming.unknown"), number: s.number })}
             tabIndex={-1}
             onMouseEnter={() => onActive(i)}
             onClick={() => pickSuggestion(s)}
-            className={`flex min-h-10 min-w-0 flex-1 items-center gap-2 rounded-xl px-2 py-1 text-left active:bg-surface-3 ${i === active ? "bg-surface-3" : "bg-surface-2"}`}
+            className={`flex min-h-10 min-w-0 flex-1 items-center gap-2 rounded-xl px-2 py-1 text-start active:bg-surface-3 ${i === active ? "bg-surface-3" : "bg-surface-2"}`}
           >
             <Avatar name={s.name || s.number} size={28} />
             <span className="min-w-0 flex-1 truncate text-sm font-medium">{s.name || s.number}</span>
-            {s.name && <span className="shrink-0 text-sm text-muted">{s.number}</span>}
+            {s.name && <Ltr className="shrink-0 text-sm text-muted">{s.number}</Ltr>}
           </button>
           <button
             type="button"
-            aria-label={`Fill ${s.name || "Unknown"} ${s.number}`}
-            title="Put in the field"
+            aria-label={t("call.suggest.fill", { name: s.name || t("incoming.unknown"), number: s.number })}
+            title={t("call.suggest.fillTitle")}
             onClick={() => useDialer.getState().setNumber(s.number)}
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-muted active:text-text"
           >
-            <ArrowUpLeft size={18} />
+            <ArrowUpLeft size={18} className="rtl:-scale-x-100" />
           </button>
-        </li>
+        </div>
       ))}
-    </ul>
+    </div>
   );
 }
 
 /** One line under the number: the recognised contact name, or an "Add to contacts" link for unknown numbers of 3+ digits. */
 export function DialerHint({ number }: { number: string }) {
+  const t = useT();
   useContacts((s) => s.contacts); // re-render when the address book changes
   useApp((s) => s.favorites);
   const digits = number.replace(/\D/g, "");
@@ -83,12 +87,12 @@ export function DialerHint({ number }: { number: string }) {
   return (
     <div className="flex h-6 items-center justify-center text-sm" aria-live="polite">
       {name ? (
-        <span aria-label={`Contact ${name}`} className="truncate font-medium text-accent">
+        <span aria-label={t("call.suggest.contact", { name })} className="truncate font-medium text-accent">
           {name}
         </span>
       ) : digits.length >= 3 && number !== DIAG_CODE ? (
-        <button type="button" aria-label="Save as contact" onClick={() => openAddContact({ number })} className="flex items-center gap-1 text-muted underline-offset-2 hover:underline">
-          <UserPlus size={14} /> Save as contact
+        <button type="button" aria-label={t("call.suggest.save")} onClick={() => openAddContact({ number })} className="flex items-center gap-1 text-muted underline-offset-2 hover:underline">
+          <UserPlus size={14} /> {t("call.suggest.save")}
         </button>
       ) : null}
     </div>
@@ -97,6 +101,7 @@ export function DialerHint({ number }: { number: string }) {
 
 /** Empty dialer: "Call back Bob · missed 5 min ago" for the newest unseen missed call under 24 h. */
 export function CallBackChip() {
+  const t = useT();
   const [calls, setCalls] = useState<HistoryCall[]>([]);
   const [now, setNow] = useState(Date.now());
   const seenAt = useApp((s) => s.recentsSeenAt);
@@ -143,14 +148,14 @@ export function CallBackChip() {
   return (
     <button
       type="button"
-      aria-label={`Call back ${name}`}
+      aria-label={t("call.suggest.callBack", { name })}
       disabled={reg !== "registered"}
       onClick={() => void phone.dial(stripPostDial(m.remote_number))}
       className="mx-auto flex max-w-full items-center gap-2 rounded-full bg-danger/10 px-4 py-2 text-sm font-medium text-danger active:scale-95 disabled:opacity-50"
     >
       <PhoneOutgoing size={16} className="shrink-0" />
       <span className="truncate">
-        Call back {name} · missed {ago(m.started_at, now)}
+        {t("call.suggest.callBackMissed", { name, ago: ago(m.started_at, now) })}
       </span>
     </button>
   );

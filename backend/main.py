@@ -21,6 +21,10 @@ from . import (
     models_paging,
     models_reminders,
     models_speeddial,
+    models_uiprefs,
+    models_passkeys,
+    models_admin,
+    models_modes,
     models_screening,
     models_ops,
     models_provision,
@@ -58,10 +62,17 @@ from .api import (
     users,
     voicemail,
 )
-from . import carddav, historyjobs, ldapdir
+from . import carddav, historyjobs, ldapdir, support, updatecheck
 from . import settings as app_settings
 from . import logbuffer
 from .api import logs as logs_api
+from .api import about as about_api
+from .api import account as account_api
+from .api import shares as shares_api
+from .api import passkeys as passkeys_api
+from .api import adminboard, announcements, notes as notes_api, templates as templates_api
+from .api import applock as applock_api, policy_user
+from . import modes as modes_mod
 from .asterisk import ami
 from .asterisk.manager import asterisk
 from . import sipsrv
@@ -74,6 +85,8 @@ from .profiles import active_confs, sipsrv_refresh_loop
 if "OUTBOUND_ALLOWED_HOSTS" not in app_settings.SPECS:  # once per process (tests import main repeatedly)
     app_settings.register(carddav.GROUP, carddav.settings_specs())
     app_settings.register(ldapdir.GROUP, ldapdir.SETTINGS)
+    app_settings.register(support.GROUP, support.SETTINGS)
+    app_settings.register(updatecheck.GROUP, updatecheck.SETTINGS)
 
 logging.basicConfig(level=config.LOG_LEVEL, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logbuffer.install()
@@ -134,6 +147,17 @@ async def _push_event(fn, ev) -> None:
         log.exception("push event handler failed")
 
 
+async def _guest_sweep_loop() -> None:
+    """M3: disable expired guests (and finish their clean-up) even when they make no requests."""
+    while True:
+        await asyncio.sleep(60)
+        try:
+            async with database.SessionLocal() as db:
+                await modes_mod.sweep_expired_guests(db)
+        except Exception:  # noqa: BLE001  (keep the loop alive; the next minute retries)
+            log.exception("guest sweep failed")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     config.secret_key()  # fail/generate early
@@ -162,8 +186,9 @@ async def lifespan(app: FastAPI):
     sync_task = asyncio.create_task(carddav.sync_loop())
     reminder_task = asyncio.create_task(reminders.reminder_loop())
     srv_task = asyncio.create_task(sipsrv_refresh_loop()) if config.ASTERISK_ENABLED else None
+    guest_task = asyncio.create_task(_guest_sweep_loop())
     yield
-    for t in (sync_task, reminder_task, srv_task):
+    for t in (sync_task, reminder_task, srv_task, guest_task):
         if t:
             t.cancel()
             try:
@@ -180,6 +205,7 @@ sso.install_peer_capture()
 app = FastAPI(title="DialDeck", version=config.VERSION, lifespan=lifespan, docs_url=None, redoc_url=None)
 app.add_middleware(CsrfMiddleware)
 app.include_router(auth.router)
+app.include_router(passkeys_api.router)
 app.include_router(admin.router)
 app.include_router(admin.users_router)
 app.include_router(users.router)
@@ -213,12 +239,21 @@ app.include_router(speeddial.router)
 app.include_router(reminders.router)
 app.include_router(contactflags.router)
 app.include_router(paging.router)
+app.include_router(about_api.router)
+app.include_router(account_api.router)
+app.include_router(shares_api.router)
+app.include_router(adminboard.router)
+app.include_router(announcements.router)
+app.include_router(templates_api.router)
+app.include_router(notes_api.router)
+app.include_router(policy_user.router)
+app.include_router(applock_api.router)
 
 
 # Only the microphone and camera are used (plus PiP, fullscreen, wake lock and autoplay, which stay at their defaults).
 PERMISSIONS_POLICY = ", ".join(
-    ["microphone=(self)", "camera=(self)"]
-    + [f"{f}=()" for f in ("geolocation", "display-capture", "usb", "payment", "serial", "hid", "bluetooth", "midi")]
+    ["microphone=(self)", "camera=(self)", "hid=(self)"]  # hid: WebHID headset buttons (K3)
+    + [f"{f}=()" for f in ("geolocation", "display-capture", "usb", "payment", "serial", "bluetooth", "midi")]
     + [f"{f}=()" for f in ("accelerometer", "gyroscope", "magnetometer", "idle-detection", "browsing-topics")]
 )
 

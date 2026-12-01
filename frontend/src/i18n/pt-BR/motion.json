@@ -1,0 +1,23 @@
+{
+  "motion.loading": "Carregando",
+  "motion.refreshing": "Atualizando",
+  "motion.sheet.drag": "Arraste para baixo para fechar",
+  "motion.empty.recents": "Nenhuma chamada ainda",
+  "motion.empty.recentsHint": "As chamadas que você faz e recebe aparecem aqui.",
+  "motion.empty.recentsAction": "Fazer uma chamada",
+  "motion.empty.contacts": "Nenhum contato ainda",
+  "motion.empty.contactsHint": "Importe um arquivo vCard ou CSV, ou toque em + para adicionar um.",
+  "motion.empty.contactsAction": "Importar",
+  "motion.empty.favorites": "Nenhum favorito ainda",
+  "motion.empty.favoritesHint": "Adicione um ou toque na estrela de uma chamada recente ou de um número digitado.",
+  "motion.empty.favoritesAction": "Adicionar um favorito",
+  "motion.tabs.title": "Abas",
+  "motion.tabs.first": "Abrir esta aba primeiro",
+  "motion.tabs.firstHint": "O que abre quando você inicia o DialDeck sem um link para uma página.",
+  "motion.tabs.visible": "Mostrar {name} na barra de abas",
+  "motion.tabs.up": "Mover {name} para cima",
+  "motion.tabs.down": "Mover {name} para baixo",
+  "motion.tabs.reset": "Redefinir abas",
+  "motion.keytones": "Tons das teclas",
+  "motion.keytonesHint": "Tocar um tom ao pressionar uma tecla do teclado de discagem."
+}

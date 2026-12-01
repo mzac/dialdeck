@@ -1,9 +1,10 @@
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Megaphone, Pencil, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useT } from "../../lib/i18n";
 import { DEFAULT_DELAY_MS, getDelayMs, MAX_PER_LINE, setDelayMs, usePaging, type PageButton } from "../../lib/paging";
 import { toast } from "../../lib/toast";
 import { useApp } from "../../store";
+import { AdminBadge, SaveStatus, SettingsCard } from "./ui";
 
 type Draft = { id: number | null; label: string; target: string };
 
@@ -54,7 +55,7 @@ function Editor({ draft, onSave, onCancel }: { draft: Draft; onSave: (d: Draft) 
           {t("settings.paging.targetHint")}
         </p>
       </div>
-      {error && <p className="text-sm text-danger">{error}</p>}
+      <SaveStatus msg={error ? { ok: false, text: error } : null} />
       <div className="flex justify-end gap-2">
         <button type="button" className="btn-ghost" onClick={onCancel}>
           {t("settings.paging.cancel")}
@@ -115,14 +116,8 @@ export default function PagingSection() {
       .catch(fail);
 
   return (
-    <section className="card space-y-4 p-4" aria-labelledby="paging-title">
-      <div>
-        <h2 id="paging-title" className="font-medium">
-          {t("settings.paging.title")}
-        </h2>
-        <p className="mt-1 text-sm text-muted">{t("settings.paging.intro")}</p>
-      </div>
-      {err && <p className="text-sm text-danger">{err}</p>}
+    <SettingsCard title={t("settings.paging.title")} icon={Megaphone} help={t("settings.paging.intro")}>
+      <SaveStatus msg={err ? { ok: false, text: err } : null} />
 
       {profiles.length > 1 && (
         <div>
@@ -195,7 +190,10 @@ export default function PagingSection() {
 
       {(shared.length > 0 || user?.role === "admin") && (
         <div className="space-y-2 border-t border-border pt-3">
-          <h3 className="font-medium">{user?.role === "admin" ? t("settings.paging.household") : t("settings.paging.shared")}</h3>
+          <h4 className="flex items-center gap-2 font-medium">
+            {user?.role === "admin" ? t("settings.paging.household") : t("settings.paging.shared")}
+            {user?.role === "admin" && <AdminBadge />}
+          </h4>
           {user?.role === "admin" && <p className="text-sm text-muted">{t("settings.paging.householdIntro")}</p>}
           <ul className="divide-y divide-border">
             {shared.map((b) =>
@@ -223,7 +221,7 @@ export default function PagingSection() {
             ))}
         </div>
       )}
-    </section>
+    </SettingsCard>
   );
 }
 

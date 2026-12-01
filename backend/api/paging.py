@@ -13,7 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..asterisk.render import DEFAULT_EMERGENCY
 from ..database import get_db
 from ..deps import current_user, require_admin
-from ..models import SipProfile, User
+from ..models import User
+from ..profiles import accessible_profile
 from ..models_paging import PageButton
 from ..models_policy import OutboundPolicy as PolicyRow
 
@@ -123,11 +124,11 @@ async def list_buttons(user: User = Depends(current_user), db: AsyncSession = De
 
 @router.post("", response_model=PageOut, status_code=201)
 async def create_button(body: PageCreate, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
-    p = await db.get(SipProfile, body.profile_id)
-    if not p or p.owner_id != user.id:
-        raise HTTPException(404, "Profile not found")
+    p = await accessible_profile(db, user, body.profile_id)  # your own line or one shared with you
     await _refuse_emergency(db, user, body.target)
-    n = await db.scalar(select(func.count(PageButton.id)).where(PageButton.profile_id == p.id))
+    n = await db.scalar(
+        select(func.count(PageButton.id)).where(PageButton.profile_id == p.id, PageButton.owner_id == user.id)
+    )
     if (n or 0) >= MAX_PER_LINE:
         raise HTTPException(409, f"At most {MAX_PER_LINE} page buttons per line")
     b = PageButton(owner_id=user.id, profile_id=p.id, label=body.label, target=body.target)

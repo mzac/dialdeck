@@ -14,11 +14,29 @@ proxy must send `X-Forwarded-Proto: https` and its IP must be in `FORWARDED_ALLO
 The session cookie is `HttpOnly`, `SameSite=Lax`, and `Secure` automatically on HTTPS requests. `COOKIE_SECURE=true`
 forces `Secure` even when DialDeck can't tell the request was HTTPS; `false` (the default) means "automatic".
 
+**Keep me signed in** (#91): the sign-in page offers a checkbox (`REMEMBER_ME_ENABLED`, default on; `REMEMBER_ME_DAYS`,
+default 30, 1 to 365; both in Settings > Server > Sign-in, env wins and locks). Unticked, nothing changes: the session
+lasts `SESSION_HOURS` (SSO: `OIDC_SESSION_HOURS`) with the usual persistent cookie, so the box only ever lengthens a
+session (a remembered session is never shorter than the ordinary one). The client sends a boolean, never a duration: the
+server decides the lifetime, applies it to the JWT `exp` and the cookie `max_age` alike, and ignores the flag while the
+admin has the feature off. It applies to password, passkey (`remember` in the finish body) and SSO (`/oidc/start?remember=1`,
+carried in the signed state cookie) sign-ins. The device session records `remembered` (shown in Devices); a re-issued
+cookie for the same session (password change, sign out other devices) keeps it. Revoking a device, sign out other
+devices, a password change or a disabled account end a remembered session exactly as before. The lifetime is also
+enforced on the server, not just by the cookie: tokens carry `iat`, and a session older than the lifetime the settings
+allow now is refused, so turning the option off or lowering `REMEMBER_ME_DAYS` cuts existing HTTP sessions at once (an open phone WebSocket is checked with `verify_exp=False`, so it only ends when it reconnects)
+(an ordinary session is measured against the longer of `SESSION_HOURS` and `OIDC_SESSION_HOURS`, since the cookie does
+not say whether it came from SSO; tokens from before this feature have no `iat` and just run to their `exp`). Re-issuing
+a cookie for a live session (password change, sign out other devices, SSO reconfirmation) keeps its original expiry.
+Session pruning and the push cut-off use the same horizon (the longest lifetime the settings can produce). Trade-off: a stolen cookie
+of a remembered session stays useful up to `REMEMBER_ME_DAYS`; the box starts ticked only on phones and the installed
+app, where a short session silently stops incoming calls and push. Untick it on shared computers.
+
 Passwords have no minimum length (by design). **Sign out other devices** (`POST /api/auth/logout-others`) invalidates
 every other session and keeps the current one.
 
-`Permissions-Policy` allows only the microphone and camera (own origin) and denies geolocation, display capture, USB,
-serial, HID, Bluetooth, MIDI, payment, motion sensors and idle detection.
+`Permissions-Policy` allows only the microphone, camera and WebHID (own origin; WebHID is for headset call buttons) and denies geolocation, display capture, USB,
+serial, Bluetooth, MIDI, payment, motion sensors and idle detection.
 
 **Shared devices.** The browser keeps three kinds of things (classified in `frontend/src/lib/storage.ts`).
 *Per-user settings* (intercom and Alert-Info ringing choices, Do not disturb, favourite order, the ringtone cache, the
@@ -55,7 +73,7 @@ CSP (scripts only from DialDeck itself) is what keeps that script out; do not lo
   (`GET /api/auth/oidc/reauth`, which asks the provider for a fresh login and returns to the page; the session's own
   cookie is re-issued with the new sign-in time). For header sign-in the trusted proxy is the authority: while it
   vouches for the admin (the header is present on a request from `AUTH_PROXY_TRUSTED_IPS`) no password is asked. Local
-  password sessions always need password and, when enabled, the two-step code.
+  password sessions always need the password (or a fresh passkey assertion) and, when enabled, the two-step code.
 - **One-time links die with the credential.** Unused sign-in QR codes are revoked on password change, "sign out other
   devices", enabling/disabling two-step and admin resets (invites too on an admin reset).
 - **Login throttling** is per IP+username (10 / 5 min) and per username (30 / 5 min). A browser that already holds a
@@ -71,7 +89,7 @@ CSP (scripts only from DialDeck itself) is what keeps that script out; do not lo
   browser whose password was rotated (another device, a password change, "sign out other devices", two-step on/off)
   gets 401/403 on its next REGISTER refresh or INVITE, fetches the new one and swaps it into the live registration
   (retrying that one call and re-registering), without a reload and without dropping a call. The proxy refuses any SIP
-  frame naming a `pN-web/up/out/in` endpoint of a profile the socket's user doesn't own. The socket re-checks its login
+  frame naming a `pN-web/up/out/in` endpoint of a profile the socket's user doesn't own or isn't a member of. The socket re-checks its login
   session every 10 s and closes with 4401 when it is revoked, logged out, disabled or its password changed (the session
   cookie's absolute expiry is checked when the socket opens, not during a call: a call in progress is not cut at that
   moment, but the browser must sign in again before the next socket opens; a role change does not close it either);
@@ -293,3 +311,44 @@ BuildKit provenance. The workflow builds and pushes the image by digest only (no
 (a fixable CRITICAL finding fails the run; HIGH/CRITICAL results go to code scanning), and only then a final job
 applies `:latest`, `:edge`, `:X.Y.Z` and `:sha-...` to the scanned digest. Every third-party action is pinned to a full
 commit SHA (version in a trailing comment) and the jobs have only the permissions they need.
+
+## Account export, import and settings sync
+
+`/api/account/export` contains only the caller's own non-secret data. SIP, CardDAV, LDAP and other secrets and password hashes are never included; they are listed as "re-enter". `/api/account/import` caps the body at 5 MB before parsing, validates each section with the schema of its native endpoint, writes only under the caller's id, ignores any ids or roles in the file, creates no admin-only data, and only adds, never overwrites.
+
+Settings sync stores one small per-user JSON document of `dialdeck.*` browser keys (at most 16 KB), stamped by the server. The server refuses device ids, audio device choices, app-lock, permission-primer and intercom (auto-answer) keys, so they can't be synced even by a modified client. When a different person signs in on the same browser, the shared device-wide keys are replaced from that person's server copy, never pushed into their account.
+
+Avatars are magic-byte checked (no SVG), capped at 256 KB, stored under `DATA_DIR/avatars/<user id>/`, served only to their owner with `nosniff` and a sandbox CSP, and deleted with the user.
+
+## Shared lines
+
+An admin (with re-authentication) can share a line with other users; the owner stays the owner. A member gets the line's name, colour and registration state, and the same browser-leg credentials as the owner for `pN-web` (their devices are extra contacts on that endpoint). They never see the server, SIP username or password and cannot edit or delete the line. There is still one dialplan context pair per profile and no cross-profile reach: the WebSocket proxy lets a user speak only as the endpoints of lines they own or that are shared with them, refuses wildcard REGISTER, and allows at most 2 Contact URIs per socket so a member can't evict the owner's devices. A shared line dials under the owner's outbound policy, so sharing with a user who has a stricter policy needs an explicit admin confirmation. Unsharing (or disabling the member) rotates the line's browser-leg password, closes the member's sockets and clears their references; deleting a line or its owner clears every user's references to it. Anyone who is neither owner nor member gets 404. History, push notifications and missed-call digests are per person and skip disabled users.
+
+## Passkeys
+
+Verified server-side with DialDeck's own minimal CBOR decoder and `cryptography` (ES256, Ed25519, RS256; no new dependency). User verification is required, so a passkey sign-in counts as multi-factor and skips TOTP. Attestation follows the "none" model. Challenges are random, single use and expire after 5 minutes; anonymous sign-in challenges are kept apart (capped, oldest evicted) so they can't push out signed-in ones. The sign counter must increase when the authenticator uses one. A fresh passkey assertion can stand in for the admin password, once, within 2 minutes, and only in the session that made it.
+
+Changing your password does not remove your passkeys, and neither does signing out other devices. A passkey is a separate way in that also satisfies two-step sign-in, so after a suspected compromise open Account > Passkeys and delete any passkey you do not recognise (deleting one needs your password or a fresh passkey). An administrator's "Reset two-step" also deletes all of that user's passkeys; the admin user list shows how many each user has. Adding a passkey needs a sign-in from the last ten minutes, or a full re-authentication (password plus the two-step code when it is on).
+
+Passkeys are bound to a host name and an origin. With `PUBLIC_URL` set, its origin is used; otherwise the host the browser connected to (`X-Forwarded-Host` only from a peer in `FORWARDED_ALLOW_IPS`). A forged Host can't help an attacker, because the browser checks the RP ID against the real page origin and the signed origin must equal the one we derive. Passkeys are refused, and the UI says why, on plain http (except `localhost`), on IP-address hosts (browsers don't allow them), or when `PASSKEYS_ENABLED` is off.
+
+## Admin visibility, announcements, templates and notes
+
+The live board shows registration state and, unless the user hid it, on-call state, browser count and last seen. It never carries numbers, other-party names, secrets or history, and never counts a member's devices or calls on a shared line against the owner. Call history metadata (time, direction, length, line; no numbers) is readable by admins only for users who turned on "Let admins see my call history metadata" (off by default), only for calls on that user's own lines, and every read is logged; otherwise it is 404. Announcements (200 characters) and notes (280) are plain text and rendered as text. Only admins create announcements and templates; templates hold no credentials and go through the same validators as accounts. Notes go only to directory-listed users, 20 per sender per day.
+
+## Who answered a shared line
+
+The dialplan stamps each browser-leg INVITE with `X-DialDeck-Uid` (the call's channel id). The WebSocket proxy reads it only from Asterisk-originated INVITEs, never from a browser frame, and records which user's socket answered once Asterisk acknowledges it. This lives in memory for the call and is used only to mark other members' history rows "answered elsewhere"; no API exposes it.
+
+## Optional update check
+
+Off by default (`UPDATE_CHECK`, admin setting). While off, DialDeck makes no request of this kind. When an admin turns it on, the server asks `https://api.github.com/repos/mzac/dialdeck/releases/latest` at most once per 24 hours, only when an admin opens About, and shows the result to admins only. The request goes through `netguard.fetch` with a fixed allowlist of exactly `api.github.com` (private ranges stay refused), without redirects, with an 8 s timeout and a 256 KB cap, and sends no cookies, no instance or user identifier, only `Accept` and the generic `User-Agent: DialDeck`. The answer is validated (a semver tag; the link must point at github.com/mzac/dialdeck).
+
+## Modes and app lock
+
+Kiosk and guest accounts are enforced on the server. Every non-GET request except logout, push registration, the app-lock check, the passkey re-auth used to unlock it and (only while a password change is forced) change-password returns 403, and a few cross-user and bulk-export reads are refused. A guest is disabled at its expiry (401, sessions revoked, shared lines dropped, web passwords rotated), including when a WebSocket or the proxy-header path notices first; a background sweep handles guests who make no requests. The restrictions never apply to admin accounts. Users can switch between normal and simple only when an admin did not set the mode.
+
+Guests dial over SIP under the line owner's dialplan and outbound policy, including PBX feature codes. The mode does not narrow what a shared line may dial, so set an allow-list policy on a guest's line.
+
+The app lock is a client-side privacy screen for shared devices, not a security boundary: the session cookie stays valid, and someone with devtools or the cookie can still read the data. It hides the UI, sheets and search and blocks shortcuts, but ringing calls (including a call-waiting one) can be answered or declined and a live call controlled. The PIN is bcrypt-hashed; tries are counted per session before the check, 5 wrong tries lock it for 60 s (doubling) and the 10th revokes that session (a proxy-header sign-in has no session, so its tries are counted per user and decay after an hour). The lock setting and the kiosk device flag never sync between devices.
+

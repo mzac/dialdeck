@@ -25,6 +25,8 @@ from sqlalchemy import delete, select, update
 
 from . import config, database, netguard, settings
 from .models import PushSubscription, SipProfile
+from .i18n import localize
+from .models_prefs import UserPrefs
 from .models_sessions import PushHealth, UserSession, ua_summary
 
 log = logging.getLogger("dialdeck.push")
@@ -183,7 +185,9 @@ async def _deliver(db, sub: PushSubscription, body: bytes, ttl: int) -> tuple[bo
 
 def _session_cutoff() -> datetime:
     """Sessions idle longer than this are expired (same horizon auth._prune_sessions uses)."""
-    return datetime.now(timezone.utc) - timedelta(hours=max(config.SESSION_HOURS, config.OIDC_SESSION_HOURS) + 24)
+    from .auth import session_horizon
+
+    return datetime.now(timezone.utc) - timedelta(hours=session_horizon() + 24)
 
 
 async def send_to_user(user_id: int, message: dict, ttl: int = 30, exclude_session: str | None = None) -> int:
@@ -199,7 +203,8 @@ async def send_to_user(user_id: int, message: dict, ttl: int = 30, exclude_sessi
         bound = select(PushHealth.subscription_id).where(PushHealth.session_id.is_not(None))
         q = q.where(PushSubscription.id.not_in(bound) | PushSubscription.id.in_(live))
         subs = (await db.scalars(q)).all()
-        body = json.dumps(message).encode()
+        prefs = await db.get(UserPrefs, user_id)
+        body = json.dumps(localize(message, prefs.language if prefs else ""), ensure_ascii=False).encode()
         delivered = 0
         for sub in subs:
             ok, _ = await _deliver(db, sub, body, ttl)
@@ -218,7 +223,9 @@ async def send_to_session(user_id: int, sid: str, message: dict, ttl: int = 60) 
         )
         if sub is None:
             return None
-        result = await _deliver(db, sub, json.dumps(message).encode(), ttl)
+        prefs = await db.get(UserPrefs, user_id)
+        body = json.dumps(localize(message, prefs.language if prefs else ""), ensure_ascii=False).encode()
+        result = await _deliver(db, sub, body, ttl)
         await db.commit()
         return result
 
@@ -233,6 +240,9 @@ async def notify_signin(user_id: int, new_sid: str, user_agent: str) -> None:
                 "device": ua_summary(user_agent),
                 "title": "New sign-in",
                 "body": f"New sign-in: {ua_summary(user_agent)}",
+                "tk": "push.signin.title",
+                "bk": "push.signin.body",
+                "bp": {"device": ua_summary(user_agent)},
                 "ts": int(time.time() * 1000),
             },
             ttl=3600,
@@ -260,6 +270,15 @@ async def _after_ringing(uid: str, pop: bool = False) -> None:
             pass
 
 
+async def send_to_line(profile: SipProfile, message: dict, ttl: int = 30) -> int:
+    """Push to everyone who has this line: its owner and, for a shared line, every member."""
+    from .profiles import audience
+
+    async with database.SessionLocal() as db:
+        users = await audience(db, profile)
+    return sum([await send_to_user(uid, message, ttl=ttl) for uid in users])
+
+
 async def notify_incoming(profile_id: int, caller_num: str, caller_name: str, uid: str = "") -> None:
     """Called (via AMI UserEvent) when a call arrives and no browser is online for the profile."""
     try:
@@ -274,8 +293,8 @@ async def _notify_incoming(profile_id: int, caller_num: str, caller_name: str, u
         profile = await db.get(SipProfile, profile_id)
     if not profile:
         return
-    n = await send_to_user(
-        profile.owner_id,
+    n = await send_to_line(
+        profile,
         {
             "type": "call",
             "uid": uid,
@@ -345,7 +364,7 @@ async def handle_event(ev: dict[str, str]) -> None:
             async with database.SessionLocal() as db:
                 profile = await db.get(SipProfile, w.profile_id)
             if profile:
-                await send_to_user(profile.owner_id, {"type": "call-ended", "profile": w.profile_id}, ttl=60)
+                await send_to_line(profile, {"type": "call-ended", "profile": w.profile_id}, ttl=60)
         return
     if kind == "DialDeckIncomingOffline":
         try:
@@ -386,23 +405,30 @@ async def handle_event(ev: dict[str, str]) -> None:
     if disposition == "missed" and not wait.declined:
         from . import historyjobs
 
-        if await historyjobs.wants_digest(profile.owner_id):  # J3: batched into one push after 15 min quiet
-            historyjobs.add_missed(profile.owner_id, wait.profile_id, profile.label, wait.caller, wait.name)
+        from .profiles import audience
+
+        async with database.SessionLocal() as db:
+            users = await audience(db, profile)
+        rest = []
+        for uid in users:
+            if await historyjobs.wants_digest(uid):  # J3: batched into one push after 15 min quiet
+                historyjobs.add_missed(uid, wait.profile_id, profile.label, wait.caller, wait.name)
+            else:
+                rest.append(uid)
+        if not rest:
             return
-        await send_to_user(
-            profile.owner_id,
-            {
-                "type": "missed",
-                "profile": wait.profile_id,
-                "label": profile.label,
-                "caller": wait.caller,
-                "name": wait.name if wait.name and wait.name != wait.caller else "",
-                "ts": int(time.time() * 1000),
-            },
-            ttl=300,
-        )
+        message = {
+            "type": "missed",
+            "profile": wait.profile_id,
+            "label": profile.label,
+            "caller": wait.caller,
+            "name": wait.name if wait.name and wait.name != wait.caller else "",
+            "ts": int(time.time() * 1000),
+        }
+        for uid in rest:
+            await send_to_user(uid, message, ttl=300)
     else:  # answered here/elsewhere or declined: just take the ringing notification away
-        await send_to_user(profile.owner_id, {"type": "call-ended", "profile": wait.profile_id}, ttl=60)
+        await send_to_line(profile, {"type": "call-ended", "profile": wait.profile_id}, ttl=60)
 
 
 async def decline(profile_id: int, uid: str) -> bool:

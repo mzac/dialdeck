@@ -12,7 +12,7 @@ docker run --rm -v $PWD:/src dialdeck-dev pytest -q                    # backend
 docker run --rm -v $PWD:/src -u $(id -u) dialdeck-dev black backend tests   # format (line length 120)
 cd frontend && npm ci && npm run build                                 # typecheck + build → ../static
 cd frontend && npm test -- --run                                     # Vitest unit tests (src/**/*.test.ts)
-cd frontend && npm run lint                                            # oxlint, --max-warnings baseline (57); don't add warnings
+cd frontend && npm run lint                                            # oxlint, --max-warnings baseline (38); don't add warnings
 cd frontend && npm run i18n:check                                      # every t() key defined in src/i18n/en/*.json
 E2E_WEBKIT=1 tools/e2e.sh                                              # optional Safari-engine smoke (tools/e2e_webkit.py)
 docker compose -f docker-compose.demo.yml up -d --build --wait         # full stack + demo PBX on :8080
@@ -31,7 +31,7 @@ docker exec dialdeck-demo-dialdeck-1 ast -rx "pjsip show registrations"
 - Server-side outbound connections (CardDAV, LDAP, anything that dials a user- or admin-supplied host) go only through `backend/netguard.py` (`fetch` / `check_host`). No `httpx`/`socket` to such hosts elsewhere.
 - Asterisk listens on 127.0.0.1 only (HTTP/WS, AMI). The app is the only way in.
 - Generated config with secrets lives in `ASTERISK_RUN_DIR` (/tmp), never in /data.
-- Users only ever see their own profiles. Return 404 (not 403) for other users' IDs.
+- Users only ever see their own or admin-shared profiles (`accessible_profile()`, never a raw `owner_id` check); non-members get 404 (not 403).
 - Not a PBX: no voicemail server, queues, ring groups or recording without a deliberate decision. Video is a per-profile opt-in: Asterisk passes VP8/H.264 through and never transcodes it.
 - Migrations: append a function to `MIGRATIONS` in `backend/migrations/` (use the `add_column` helper, keep it idempotent). Never edit or reorder old ones.
 - Settings: runtime-configurable values live in `backend/settings.py` `SPECS`; env wins and locks the field.

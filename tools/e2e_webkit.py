@@ -61,7 +61,7 @@ def main() -> int:
         page.goto(BASE)
         page.get_by_label("Username").fill(USER)
         page.get_by_label("Password").fill(PASS)
-        page.get_by_role("button", name="Sign in").click()
+        page.get_by_role("button", name="Sign in", exact=True).click()
         try:
             expect(page.get_by_text("Ready", exact=True)).to_be_visible(timeout=30000)
             report("PASS", f"{ENGINE}: signed in and phone is Ready")

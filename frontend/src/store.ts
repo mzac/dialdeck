@@ -1,16 +1,18 @@
 import { currentPushEndpoint, unsubscribeThisDevice } from "./lib/push";
+import { syncOnSignIn } from "./lib/settingsSync";
+import { applyAppearance } from "./lib/theme";
 import { create } from "zustand";
 import { useContacts } from "./lib/contactsStore";
 import { onAuthLost } from "./lib/events";
 import { adoptLegacyKeys, clearLegacyKeys, clearUserData, setStorageUser, uget, uset } from "./lib/storage";
 import { api, type Favorite, type Profile, type Status, type User } from "./api";
 
-export type Page = "phone" | "recents" | "contacts" | "profiles" | "settings" | "users" | "status" | "diag" | "adminsettings" | "logs" | "directory" | "features" | "calldetail";
-const PAGES: Page[] = ["phone", "recents", "contacts", "profiles", "settings", "users", "status", "diag", "adminsettings", "logs", "directory", "features", "calldetail"];
+export type Page = "phone" | "recents" | "contacts" | "profiles" | "settings" | "users" | "status" | "diag" | "adminsettings" | "logs" | "directory" | "features" | "calldetail" | "account" | "adminboard";
+const PAGES: Page[] = ["phone", "recents", "contacts", "profiles", "settings", "users", "status", "diag", "adminsettings", "logs", "directory", "features", "calldetail", "account", "adminboard"];
 
 /** The page in the URL hash (#recents …), so reloads and the back button keep your place. */
 export function pageFromHash(): Page {
-  const raw = location.hash.replace(/^#\/?/, "");
+  const raw = location.hash.replace(/^#\/?/, "").split("/")[0] ?? "";
   if (raw === "more") {
     // The Settings tab used to be called More: keep old bookmarks and shortcuts working.
     history.replaceState(null, "", "#settings");
@@ -18,6 +20,12 @@ export function pageFromHash(): Page {
   }
   const h = raw as Page;
   return PAGES.includes(h) ? h : "phone";
+}
+
+/** The Settings sub-page in the URL hash (#settings/appearance), or null for the Settings menu. */
+export function subFromHash(): string | null {
+  const m = /^#\/?settings\/([a-z0-9-]+)$/.exec(location.hash);
+  return m ? m[1]! : null;
 }
 
 const safeGet = (k: string) => {
@@ -48,16 +56,21 @@ function applyLocalOrder(list: Favorite[]): Favorite[] {
   }
 }
 
-type Theme = "system" | "light" | "dark";
+export type Theme = "system" | "light" | "dark" | "amoled";
 
-export function applyTheme(theme: Theme) {
-  const dark = theme === "dark" || (theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
-  document.documentElement.classList.toggle("dark", dark);
+/** N1: lib/theme.ts owns appearance (mode, accent, contrast, density); it re-reads storage. */
+export function applyTheme(_theme?: Theme) {
+  applyAppearance();
 }
 
 type AppState = {
   user: User | null | undefined; // undefined = still loading
   page: Page;
+  settingsSub: string | null; // open Settings sub-page (hash #settings/<id>); null = the menu
+  openSub: (id: string) => void;
+  fromSub: string | null; // the Settings group a full page was opened from (its Back returns there)
+  backToSettings: () => void;
+  prevPage: Page | null; // the page we came from (Diagnostics: Back returns there)
   openNewProfile: boolean; // jump straight into the "add account" form
   profiles: Profile[];
   favorites: Favorite[];
@@ -98,6 +111,9 @@ function wipeUser(set: (p: Partial<AppState>) => void, explicit: boolean) {
 export const useApp = create<AppState>((set, get) => ({
   user: undefined,
   page: pageFromHash(),
+  prevPage: null,
+  settingsSub: subFromHash(),
+  fromSub: null,
   openNewProfile: false,
   profiles: [],
   favorites: [],
@@ -147,8 +163,17 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   setPage: (page) => {
-    set({ page });
+    set({ prevPage: get().page, page, settingsSub: null, fromSub: get().page === "settings" ? get().settingsSub : null });
     if (location.hash !== `#${page}`) location.hash = page; // adds a history entry → back button works
+  },
+  backToSettings: () => {
+    const sub = get().fromSub;
+    if (sub) get().openSub(sub);
+    else get().setPage("settings");
+  },
+  openSub: (id) => {
+    set({ prevPage: get().page, page: "settings", settingsSub: id });
+    location.hash = `settings/${id}`;
   },
   callDetail: null,
   openCallDetail: (number, name) => {
@@ -218,6 +243,7 @@ useApp.subscribe((s, prev) => {
   setStorageUser(id);
   if (id === null) return;
   adoptLegacyKeys(id);
+  void syncOnSignIn(); // P1: settings sync (after the per-user storage is bound)
   useApp.setState({ activeProfileId: Number(uget("profile")) || null, recentsSeenAt: Number(uget("recentsSeen")) || Date.now() });
 });
 
@@ -230,5 +256,7 @@ onAuthLost(() => {
 // Back/forward buttons and manual hash edits move between pages.
 window.addEventListener("hashchange", () => {
   const p = pageFromHash();
-  if (p !== useApp.getState().page) useApp.setState({ page: p });
+  const sub = p === "settings" ? subFromHash() : null;
+  const cur = useApp.getState();
+  if (p !== cur.page || sub !== cur.settingsSub) useApp.setState({ prevPage: cur.page, page: p, settingsSub: sub });
 });

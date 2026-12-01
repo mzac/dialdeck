@@ -1,0 +1,18 @@
+{
+  "shares.badge": "Mit Ihnen geteilt",
+  "shares.hint": "Ein Admin teilt diese Leitung mit Ihnen. Sie können darauf anrufen und Anrufe annehmen; nur der Eigentümer kann sie ändern.",
+  "shares.title": "Leitungsfreigabe",
+  "shares.intro": "Lassen Sie einen anderen Benutzer auf einer Leitung telefonieren, die ihm nicht gehört. Er sieht Name, Farbe und Status, nie den Server oder das Passwort. Der Eigentümer behält die Leitung.",
+  "shares.none": "Keine Leitungen geteilt.",
+  "shares.line": "Leitung",
+  "shares.with": "Teilen mit",
+  "shares.pickLine": "Leitung wählen",
+  "shares.pickUser": "Benutzer wählen",
+  "shares.add": "Teilen",
+  "shares.remove": "Freigabe beenden",
+  "shares.owner": "gehört {name}",
+  "shares.policyWarn": "{user} hat eine eigene Richtlinie für ausgehende Anrufe. Eine geteilte Leitung folgt der Richtlinie des Eigentümers, daher könnte die Person Nummern wählen, die ihre eigene Richtlinie sperrt.",
+  "shares.shareAnyway": "Trotzdem teilen",
+  "shares.confirmAdd": "{line} mit {user} teilen",
+  "shares.confirmRemove": "Freigabe von {line} für {user} beenden. Die Geräte der Person werden von der Leitung abgemeldet, und die anderen Geräte der Leitung verbinden sich neu."
+}

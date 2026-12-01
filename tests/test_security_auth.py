@@ -535,3 +535,21 @@ async def test_ready_does_not_echo_exceptions(app, monkeypatch):
     monkeypatch.setattr(database, "SessionLocal", lambda: Boom())
     r = await main.ready()
     assert r.status_code == 503 and b"secret" not in r.body and b"/data" not in r.body
+
+
+async def test_delete_user_closes_sockets_and_rotates_web_passwords(admin, make_user, monkeypatch):
+    from backend.api import users as users_api
+
+    calls = []
+    real_rotate = users_api.rotate_web_passwords
+
+    async def rotate(db, uid, include_shared=False):
+        calls.append(("rotate", uid, include_shared))
+        return await real_rotate(db, uid, include_shared=include_shared)
+
+    monkeypatch.setattr(users_api, "close_user_sockets", lambda uid, *a, **k: calls.append(("close", uid)))
+    monkeypatch.setattr(users_api, "rotate_web_passwords", rotate)
+    bob = await make_user("bob")
+    bid = (await bob.get("/api/auth/me")).json()["id"]
+    assert (await admin.delete(f"/api/users/{bid}")).status_code == 204
+    assert calls == [("close", bid), ("rotate", bid, True)]

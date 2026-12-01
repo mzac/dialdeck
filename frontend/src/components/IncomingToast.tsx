@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { displayName } from "../lib/contacts";
 import { haptic } from "../lib/haptics";
 import { useT } from "../lib/i18n";
+import Ltr from "./Ltr";
 import { phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
 
@@ -50,7 +51,7 @@ export default function IncomingToast() {
     >
       <div className="text-xs tracking-wide text-white/60 uppercase">{t("incoming.title")}</div>
       <div className="truncate text-lg">{name || call.remote || t("incoming.unknown")}</div>
-      {name && name !== call.remote && <div className="truncate text-sm text-white/60">{call.remote}</div>}
+      {name && name !== call.remote && <Ltr as="div" className="truncate text-sm text-white/60">{call.remote}</Ltr>}
       <div className="mt-3 grid grid-cols-2 gap-2 text-sm font-medium">
         <button
           aria-label={t("incoming.toastDecline")}

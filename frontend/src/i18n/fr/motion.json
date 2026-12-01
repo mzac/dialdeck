@@ -1,0 +1,23 @@
+{
+  "motion.loading": "Chargement",
+  "motion.refreshing": "Actualisation",
+  "motion.sheet.drag": "Faites glisser vers le bas pour fermer",
+  "motion.empty.recents": "Aucun appel pour l'instant",
+  "motion.empty.recentsHint": "Les appels que vous passez et recevez apparaissent ici.",
+  "motion.empty.recentsAction": "Passer un appel",
+  "motion.empty.contacts": "Aucun contact pour l'instant",
+  "motion.empty.contactsHint": "Importez un fichier vCard ou CSV, ou touchez + pour en ajouter un.",
+  "motion.empty.contactsAction": "Importer",
+  "motion.empty.favorites": "Aucun favori pour l'instant",
+  "motion.empty.favoritesHint": "Ajoutez-en un, ou touchez l'étoile sur un appel récent ou un numéro saisi.",
+  "motion.empty.favoritesAction": "Ajouter un favori",
+  "motion.tabs.title": "Onglets",
+  "motion.tabs.first": "Ouvrir cet onglet en premier",
+  "motion.tabs.firstHint": "Ce qui s'ouvre quand vous lancez DialDeck sans lien vers une page.",
+  "motion.tabs.visible": "Afficher {name} dans la barre d'onglets",
+  "motion.tabs.up": "Monter {name}",
+  "motion.tabs.down": "Descendre {name}",
+  "motion.tabs.reset": "Réinitialiser les onglets",
+  "motion.keytones": "Tonalités des touches",
+  "motion.keytonesHint": "Joue une tonalité quand vous appuyez sur une touche du clavier."
+}

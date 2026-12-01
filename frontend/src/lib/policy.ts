@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { setPolicyRestricted } from "./sipErrors";
+import { t } from "./i18n";
 
 /** Outbound call policy (batch F2). The server enforces it in the dialplan; this is for UI hints only. */
 export type OutboundPolicy = {
@@ -17,7 +18,7 @@ export const DEFAULT_EMERGENCY = ["911", "112", "999", "000"];
 export const POLICY_ENTRY = /^[0-9+*#xX]{1,20}$/;
 
 /** Shown in the dialer when a call is refused by the owner's policy. */
-export const POLICY_BLOCKED_MESSAGE = "Not allowed on this account";
+export const policyBlockedMessage = () => t("shell.policy.blockedMessage");
 
 export const getMyPolicy = () => api.get<OutboundPolicy>("/api/policy");
 
@@ -42,8 +43,8 @@ export function isEmergency(number: string, list: string[] = DEFAULT_EMERGENCY):
 
 /** One-line plain-language summary for the read-only notice ("What this account can call"). */
 export function describePolicy(p: OutboundPolicy): string {
-  if (p.mode === "allowlist") return p.allow_numbers.length ? `You can only call: ${p.allow_numbers.join(", ")} (and emergency numbers).` : "Outgoing calls are turned off (emergency numbers still work).";
-  if (p.mode === "blocklist") return `Calls starting with ${p.blocked_prefixes.join(", ")} are blocked.`;
+  if (p.mode === "allowlist") return p.allow_numbers.length ? t("shell.policy.allowOnly", { numbers: p.allow_numbers.join(", ") }) : t("shell.policy.off");
+  if (p.mode === "blocklist") return t("shell.policy.blocked", { prefixes: p.blocked_prefixes.join(", ") });
   return "";
 }
 

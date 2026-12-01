@@ -10,13 +10,15 @@ The fixture serves /dav/bob/ (user bob, password demo-pass) with a card "Dora Ca
 
 from playwright.sync_api import expect
 
+from settings_nav import ACCOUNT, ADMIN, APPEARANCE, CALLS, CONTACTS, HELP, RINGING, open_settings  # noqa: F401
+
 BOOK = "Fixtures"
 
 
 def checks(browser, alice, bob, mod) -> None:
     check = mod.check
     try:
-        bob.get_by_role("button", name="Settings", exact=True).click()
+        open_settings(bob, CONTACTS)
         bob.get_by_role("button", name="Add address book").click()
         bob.get_by_label("Address book name").fill(BOOK)
         bob.get_by_label("Address book URL").fill("https://fixtures:8443/dav/bob/")

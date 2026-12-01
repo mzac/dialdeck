@@ -5,7 +5,8 @@
 
 Bob switches to the pseudo-RTL locale (en-XA): <html dir="rtl">, mirrored tab bar, keypad still left-to-right, the
 saved language survives a reload, and date/time formats change. Then he is put back on English (automatic).
-Selectors are roles, ids and DOM geometry only, so the checks do not depend on translated labels.
+Then the same structural smoke in Arabic (ar: dir=rtl, tab bar mirrored, keypad LTR with Latin digits, a call to the
+echo test connects). Selectors are roles, ids, CSS classes and DOM geometry only, so the checks do not depend on translated labels.
 """
 
 import re
@@ -27,6 +28,7 @@ def _x(page, selector: str) -> float:
 
 def _open_settings(page) -> None:
     page.locator(TABS).nth(4).click()
+    page.evaluate("location.hash = '#settings/appearance'")  # language-independent: the row names are translated
     expect(page.locator("#lang-select")).to_be_visible(timeout=15000)
 
 
@@ -36,6 +38,9 @@ def _preview(page) -> str:
 
 def checks(browser, alice, bob, h) -> None:
     check = h.check
+    h.wait_ready(bob, 20)
+    bob.evaluate("sessionStorage.setItem('dialdeck.pseudo', '1')")  # the pseudo locale is hidden from the picker otherwise
+    bob.reload()
     h.wait_ready(bob, 20)
     try:
         # ---- English baseline ----
@@ -101,6 +106,41 @@ def checks(browser, alice, bob, h) -> None:
         bob.locator(TABS).nth(0).click()
         check("i18n: English labels are back", bob.get_by_role("button", name="Phone", exact=True).first.is_visible())
         check("i18n: tab bar mirrors back", abs(_x(bob, f"{TABS}:nth-child(1)") - phone_x_ltr) < 2)
+
+        # ---- Arabic (a real RTL locale; the catalog may still be English while it is in beta: structure only) ----
+        _open_settings(bob)
+        bob.locator("#lang-select").select_option("ar")
+        bob.wait_for_function("() => document.documentElement.dir === 'rtl'", timeout=15000)
+        info = _html(bob)
+        check("i18n: ar sets html dir=rtl and lang=ar", info["dir"] == "rtl" and info["lang"] == "ar", str(info))
+        bob.locator(TABS).nth(0).click()
+        expect(bob.locator(".dialpad")).to_be_visible(timeout=15000)
+        time.sleep(0.5)
+        check(
+            "i18n: ar tab bar is mirrored",
+            _x(bob, f"{TABS}:nth-child(1)") > _x(bob, f"{TABS}:nth-child(5)"),
+            f"{_x(bob, f'{TABS}:nth-child(1)')} vs {_x(bob, f'{TABS}:nth-child(5)')}",
+        )
+        keys = bob.locator(".dialpad .dialpad-key")
+        k1, k3 = keys.nth(0).bounding_box()["x"], keys.nth(2).bounding_box()["x"]
+        check("i18n: ar keypad stays left-to-right", 0 <= k1 < k3, f"1 at {k1}, 3 at {k3}")
+        digits = [bob.locator(".dialpad .dialpad-digit").nth(i).inner_text() for i in range(3)]
+        check("i18n: ar keypad digits are Latin", digits == ["1", "2", "3"], str(digits))
+        check("i18n: ar number field is dir=ltr", bob.locator('input[type="tel"][dir="ltr"]').count() > 0)
+        h.shot(bob, "i18n-ar-phone")
+        # a call screen still works in RTL: dial the echo test (Enter in the number field), see audio, Escape hangs up
+        num = bob.locator('input[type="tel"]').first
+        num.fill("600")
+        num.press("Enter")
+        try:
+            s = h.wait_media(bob, 3)
+            check("i18n: ar call connects and audio flows", s.get("bytesReceived", 0) > 0, f"recv={s.get('bytesReceived')}B")
+            check("i18n: ar call screen is rtl", _html(bob)["dir"] == "rtl")
+            h.shot(bob, "i18n-ar-call")
+        finally:
+            bob.keyboard.press("Escape")
+            time.sleep(1.5)
+        expect(bob.locator('input[type="tel"]').first).to_be_visible(timeout=15000)
     finally:
         try:  # leave bob on automatic language / 24h-auto for later modules
             h.api(bob, "PUT", "/api/me/prefs", {"language": "", "hour_cycle": "", "week_start": -1})

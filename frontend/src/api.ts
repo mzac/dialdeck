@@ -2,7 +2,7 @@ import { apiUrl } from "./lib/base";
 import { emitAuthLost } from "./lib/events";
 
 /** 401s on these are normal (wrong password, not signed in yet). */
-const AUTH_PATHS = ["/api/auth/login", "/api/auth/me", "/api/auth/hint"];
+const AUTH_PATHS = ["/api/auth/login", "/api/auth/me", "/api/auth/hint", "/api/passkeys/login", "/api/passkeys/reauth"];
 /** 401 details that ask the signed-in admin to re-enter their password / code: not a lost session. */
 const REAUTH_DETAILS = ["password_required", "totp_required", "Wrong code"];
 
@@ -64,6 +64,8 @@ export type Profile = {
   owner_id: number;
   label: string;
   is_default: boolean;
+  /** true: a line an admin shared with you (reduced view; it can't be your server default). */
+  shared?: boolean;
   is_enabled: boolean;
   server_host: string;
   server_port: number;

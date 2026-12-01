@@ -58,20 +58,24 @@
     <td><img src="docs/images/16-status.png" alt="Connection status" width="200"></td>
     <td><img src="docs/images/06-dialer-light.png" alt="Dial pad in the light theme" width="200"></td>
   </tr>
+  <tr>
+    <td><img src="docs/images/17-settings.png" alt="The grouped Settings menu" width="200"></td>
+    <td><img src="docs/images/24-settings-group.png" alt="A Settings group page: appearance, accent colours and density" width="200"></td>
+  </tr>
 </table>
 
 <p align="center"><img src="docs/images/18-desktop.png" alt="DialDeck on a desktop browser: dial pad, favorites and recent calls" width="720"></p>
 
 </details>
 
-> **Status: stable (v1.0).** Calls work end to end and every change is tested in CI with real calls (see [What's tested](#whats-tested) and [Testing & CI](docs/testing.md)). Four independent security reviews were done before 1.0; see [SECURITY.md](SECURITY.md). Planned next: [1.1.0](https://github.com/mzac/dialdeck/milestone/2) (features), then [1.2.0](https://github.com/mzac/dialdeck/milestone/4) (contact-center); see all [milestones](https://github.com/mzac/dialdeck/milestones).
+> **Status: stable (v1.1).** Calls work end to end and every change is tested in CI with real calls (see [What's tested](#whats-tested) and [Testing & CI](docs/testing.md)). Four independent security reviews were done before 1.0, and every release since is reviewed again; see [SECURITY.md](SECURITY.md). Planned next: [1.2.0](https://github.com/mzac/dialdeck/milestone/4) (contact-center); see all [milestones](https://github.com/mzac/dialdeck/milestones).
 
 ## Why
 
 **Self-hosted and private by design**
 
 - **Runs on your hardware:** a Raspberry Pi, a NAS, a homelab box or a Kubernetes cluster. One container, or `helm install`.
-- **Nothing phones home:** no cloud service, account, analytics, telemetry or update check, and we collect nothing. See [PRIVACY.md](PRIVACY.md). Push notifications go through your browser's standard Web Push service, encrypted end to end with your server's own keys.
+- **Nothing phones home:** no cloud service, account, analytics or telemetry, and we collect nothing. The only optional outbound check is an admin-enabled "is there a newer release" lookup, off by default. See [PRIVACY.md](PRIVACY.md). Push notifications go through your browser's standard Web Push service, encrypted end to end with your server's own keys.
 - **Your data stays with you:** users, contacts, call history and ringtones live in a SQLite file on your volume. SIP passwords are encrypted at rest and never sent to browsers.
 - **Connects to what you already run:** FreePBX, Asterisk, 3CX, FRITZ!Box, Grandstream/Yeastar, or a SIP provider like voip.ms. Any account you'd put in a desk phone works.
 
@@ -96,8 +100,24 @@ sits in the middle instead:
 - **Intercom and paging.** Distinctive rings from `Alert-Info`, opt-in intercom auto-answer (muted, chime first, never during a call), hide-my-number per call, and press-and-hold page buttons for a PBX paging group. Read the [risks](docs/security.md#intercom-and-auto-answer) before enabling auto-answer.
 - **In-call tools.** Soft reminder beep while a call is on hold, a contact card, per-call notes, minute chimes, hang-up confirmation for long calls, a Speaker picker, a call-quality (MOS) score and an optional post-call sheet to rate and annotate the call.
 - **Feature-code buttons.** One-tap park, pickup, do-not-disturb or "send my PIN" buttons for your PBX's feature codes, plus a call-forwarding guide with FreePBX, Asterisk and 3CX presets.
+- **Settings that are easy to find.** Settings are grouped (Account and security, Calls and audio, Ringing and notifications, Contacts and directory, Appearance and layout, Help and about) with an account page and header menu, an avatar, and a one-file export and import of your settings and contacts. Optional **settings sync** keeps your preferences the same on every device you sign in on.
+- **Passkeys and "Keep me signed in".** Add a passkey and sign in (or unlock the app) with a fingerprint or security key, or tick Keep me signed in on a device you trust. Authenticator-app 2FA, device and session lists and a new-sign-in banner are built in.
+- **Looks the way you like.** Accent colours, AMOLED black, a high-contrast theme and a compact, regular or roomy density, on top of dark and light.
+- **Simple, kiosk and guest modes, and an app lock.** A big-button simple mode for relatives, a kiosk home for a wall tablet, time-limited guest accounts, and a PIN, password or passkey lock when the app is idle or hidden.
+- **Shared lines and templates.** An admin can share one account with other users (everyone rings, the first to answer wins) and create account templates so adding a standard line takes a click.
+- **Admin live board and announcements.** See who is registered or on a call (users can hide their activity), and show a plain-text banner to everyone.
+- **Call-me-back Messages.** Leave a short note for a DialDeck user you could not reach; it lands in their Messages inbox and as a push.
+- **Headsets.** WebHID support for Jabra, Poly and similar headsets: answer, hang up and mute from the device.
+- **Audio you can tune.** A built-in network test, echo cancellation, noise suppression and gain per microphone, a Music mode (stereo, no processing) and a Low bandwidth mode.
+- **Recents that work for you.** Pin calls, add tags and follow-up flags, and select several calls to delete or tag at once.
+- **Easy to try and learn.** A demo mode (no account needed), keyboard shortcuts (press `?`), and About and Help pages with component licences and an SBOM export.
 - **Call history that is useful.** Per-number detail pages, notes, tags and follow-up flags, weekly stats, CSV export, automatic retention and a single missed-call digest push. See [docs/calls.md](docs/calls.md).
+- **Speaks your language.** See [Languages](#languages).
 - **One container** for Docker or Kubernetes. Runs as non-root and stores its data in SQLite.
+
+## Languages
+
+English, plus Français, Español, Deutsch, Português (Brasil) and العربية (Arabic) in **beta**: the translations were machine-drafted and are waiting for native-speaker review, so wording may be off. Arabic is fully right-to-left and bundles Noto Sans Arabic, so it renders the same on every device. Pick a language under Settings > Appearance and layout; DialDeck does not choose one from your browser yet (that comes once the translations are reviewed). Push notifications follow your language too. Spotted a bad translation? Open an issue or a pull request, see [Development](CLAUDE.md).
 
 ## Quick start
 
@@ -197,8 +217,8 @@ published images).
 
 ## What's tested
 
-`tools/e2e.sh` runs two headless Chromium "phones" (fake microphone, iPhone-sized) against DialDeck and the demo
-PBX. It runs in CI on every pull request and every push to `main` (233/233 on GitHub at the last run); see [Testing & CI](docs/testing.md) for every check. An older local run:
+The backend has about 1,037 pytest tests (no Asterisk needed) and the frontend 268 Vitest tests. `tools/e2e.sh` runs two headless Chromium "phones" (fake microphone, iPhone-sized) against DialDeck and the demo
+PBX. It runs in CI on every pull request and every push to `main` (434 checks pass at the last run); see [Testing & CI](docs/testing.md) for every check. A sample of its output:
 
 ```
 PASS  first-run login + forced password change
