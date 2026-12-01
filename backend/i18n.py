@@ -10,6 +10,9 @@ back to English. Messages use `{name}` placeholders only (no ICU), replaced lite
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 SUPPORTED = ("en", "fr", "es", "de", "pt-BR", "ar")
 DEFAULT = "en"
 
@@ -34,8 +37,24 @@ EN: dict[str, str] = {
     "push.test.body": "Notifications are working on this device.",
 }
 
+
 # TODO(translation batch): fill these in; until then every key falls back to English.
-CATALOGS: dict[str, dict[str, str]] = {"en": EN, "fr": {}, "es": {}, "de": {}, "pt-BR": {}, "ar": {}}
+def _load_locale(lang: str) -> dict[str, str]:
+    """Translations live in backend/locales/<lang>.json (one file per language, so translators never collide)."""
+    path = Path(__file__).with_name("locales") / f"{lang}.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str) and _known_key(k)}
+
+
+def _known_key(key: str) -> bool:
+    """A translated key is kept only if English has it, or it is a plural form of one English has."""
+    return key in EN or key.rsplit(".", 1)[0] + ".other" in EN
+
+
+CATALOGS: dict[str, dict[str, str]] = {"en": EN, **{lang: _load_locale(lang) for lang in SUPPORTED if lang != "en"}}
 
 # Strings the service worker needs for every push type, sent as `s` (without the "push." prefix).
 _WORKER_KEYS = (
