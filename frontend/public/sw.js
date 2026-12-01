@@ -139,7 +139,7 @@ self.addEventListener("push", (e) => {
         tag: "dialdeck-note",
         icon: rel("icon-192.png"),
         badge: rel("icon-192.png"),
-        data: { url: rel("") },
+        data: { url: rel("?messages=1") }, // the click opens the Messages inbox
       }),
     );
   } else if (d.type === "missed") {

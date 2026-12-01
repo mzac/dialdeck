@@ -166,6 +166,7 @@ async def test_register_and_sign_in_without_a_password(app, admin, make_user, al
     assert (await c.get("/api/auth/me")).json()["username"] == "bob"  # a real session, set by the cookie
     stored = (await bob.get("/api/passkeys")).json()["items"][0]
     assert stored["last_used_at"] is not None
+    assert stored["created_at"].endswith("+00:00") and stored["last_used_at"].endswith("+00:00")
     await c.aclose()
 
 

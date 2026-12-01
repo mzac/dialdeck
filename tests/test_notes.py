@@ -29,6 +29,7 @@ async def test_note_flow(make_user):
     assert (
         inbox["unread"] == 1 and inbox["notes"][0]["text"] == "Call me <back>" and inbox["notes"][0]["from"] == "alice"
     )
+    assert inbox["notes"][0]["created_at"].endswith("+00:00")  # an offset, so the browser shows local time
     assert (await alice.get("/api/notes")).json()["notes"] == []
     nid = inbox["notes"][0]["id"]
     assert (await alice.post(f"/api/notes/{nid}/read")).status_code == 404  # not yours

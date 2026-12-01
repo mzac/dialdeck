@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { type MessageKey, useT } from "../lib/i18n";
 import { uget, uset } from "../lib/storage";
 import notes from "../whatsnew.json";
@@ -27,9 +27,14 @@ export default function WhatsNew({ version = typeof __APP_VERSION__ === "string"
     if (!rel) return false;
     const seen = uget(SEEN);
     if (seen === rel.version) return false;
-    uset(SEEN, rel.version);
-    return seen !== null; // null = new to DialDeck: nothing "new" to them
+    // null = no record yet. Someone upgrading from 1.0.1 has older per-user keys, so they are not new to DialDeck.
+    return seen !== null || uget("recentsSeen") !== null || uget("profile") !== null;
   });
+  useEffect(() => {
+    // recorded in an effect, not the initializer: StrictMode runs initializers twice
+    const rel = notesFor(version);
+    if (rel && uget(SEEN) !== rel.version) uset(SEEN, rel.version);
+  }, [version]);
   const rel = notesFor(version);
   if (!open || !rel) return null;
   const title = t("onboarding.whatsNew.title", { version: rel.version });

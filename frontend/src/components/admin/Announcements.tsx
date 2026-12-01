@@ -1,7 +1,7 @@
 import { Megaphone, Trash2 } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { api } from "../../api";
-import { useT } from "../../lib/i18n";
+import { formatLocale, useT } from "../../lib/i18n";
 
 type Ann = { id: number; text: string; level: "info" | "warn"; starts_at: string | null; ends_at: string | null };
 
@@ -57,7 +57,7 @@ export default function Announcements() {
                 <div className="text-xs text-muted">
                   {t(a.level === "warn" ? "ann.level.warn" : "ann.level.info")} ·{" "}
                   {a.starts_at || a.ends_at
-                    ? t("ann.window", { from: a.starts_at ? new Date(a.starts_at).toLocaleString() : "…", to: a.ends_at ? new Date(a.ends_at).toLocaleString() : "…" })
+                    ? t("ann.window", { from: a.starts_at ? new Date(a.starts_at).toLocaleString(formatLocale()) : "…", to: a.ends_at ? new Date(a.ends_at).toLocaleString(formatLocale()) : "…" })
                     : t("ann.always")}
                 </div>
               </div>

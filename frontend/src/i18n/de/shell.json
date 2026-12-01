@@ -170,5 +170,13 @@
   "shell.pe.emergencyInvalid": "Notrufnummern haben 2 bis 6 Ziffern; behalten Sie mindestens eine.",
   "shell.reauth.enterPassword": "Geben Sie Ihr Passwort ein.",
   "shell.file.over2mb": "Die Datei ist größer als 2 MB.",
-  "shell.file.larger2mb": "Datei ist größer als 2 MB"
+  "shell.file.larger2mb": "Datei ist größer als 2 MB",
+  "shell.loading": "Wird geladen…",
+  "shell.tab.otherTitle": "DialDeck ist in einem anderen Tab aktiv",
+  "shell.tab.otherInCall": "Dort läuft gerade ein Anruf. Beenden Sie zuerst diesen Anruf.",
+  "shell.tab.otherIdle": "Nur ein Tab kann gleichzeitig das Telefon nutzen.",
+  "shell.tab.useHere": "Hier verwenden",
+  "shell.signedOutCall": "Abgemeldet, beenden Sie Ihr Gespräch",
+  "shell.update.available": "Eine neue Version von DialDeck ist verfügbar.",
+  "shell.update.reload": "Neu laden"
 }

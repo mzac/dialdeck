@@ -122,7 +122,7 @@ export function NavRow({ icon: Icon, label, summary, badge, onClick, expanded }:
         </span>
         {summary && <span className="block text-xs text-muted">{summary}</span>}
       </span>
-      <Chevron size={18} className={`text-muted ${expanded === undefined ? "rtl:-scale-x-100" : ""}`} aria-hidden="true" />
+      <Chevron size={18} className={`text-muted ${expanded !== true ? "rtl:-scale-x-100" : ""}`} aria-hidden="true" />
     </button>
   );
 }

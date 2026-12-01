@@ -60,7 +60,6 @@ export type MessageKey =
   | keyof typeof motion
   | keyof typeof onboarding
   | keyof typeof account
-  | keyof typeof onboarding
   | keyof typeof shares
   | keyof typeof adminboard
   | keyof typeof modes
@@ -103,8 +102,19 @@ const lazyModules = import.meta.glob<Dict>(["../i18n/*/*.json", "!../i18n/en/*.j
  * locale. `name` is a getter so the "(beta)" marker is translated at render time; `beta` is there for custom pickers.
  */
 export type LanguageOption = { code: string; name: string; beta: boolean };
+/** The pseudo locale is a developer tool: offered in dev builds, or when the page was opened with `?pseudo` (the flag
+ *  then lasts for the tab session, which is how tools/e2e_i18n.py reaches it). */
+function pseudoOffered(): boolean {
+  if (import.meta.env.DEV) return true;
+  try {
+    if (new URLSearchParams(location.search).has("pseudo")) sessionStorage.setItem("dialdeck.pseudo", "1");
+    return sessionStorage.getItem("dialdeck.pseudo") === "1";
+  } catch {
+    return false;
+  }
+}
 export const LANGUAGES: LanguageOption[] = (() => {
-  const dirs = new Set<string>(["en", PSEUDO]);
+  const dirs = new Set<string>(pseudoOffered() ? ["en", PSEUDO] : ["en"]);
   for (const path of Object.keys(lazyModules)) dirs.add(path.split("/")[2]!);
   const order = Object.keys(NAMES);
   const codes = [...dirs].sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99));

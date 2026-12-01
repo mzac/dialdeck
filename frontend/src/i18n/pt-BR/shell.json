@@ -170,5 +170,13 @@
   "shell.pe.emergencyInvalid": "Os números de emergência têm de 2 a 6 dígitos; mantenha pelo menos um.",
   "shell.reauth.enterPassword": "Digite sua senha.",
   "shell.file.over2mb": "Esse arquivo tem mais de 2 MB.",
-  "shell.file.larger2mb": "O arquivo é maior que 2 MB"
+  "shell.file.larger2mb": "O arquivo é maior que 2 MB",
+  "shell.loading": "Carregando…",
+  "shell.tab.otherTitle": "O DialDeck está ativo em outra aba",
+  "shell.tab.otherInCall": "Há uma chamada em andamento lá. Termine ou encerre essa chamada primeiro.",
+  "shell.tab.otherIdle": "Só uma aba por vez pode usar o telefone.",
+  "shell.tab.useHere": "Usar aqui",
+  "shell.signedOutCall": "Sessão encerrada, termine sua chamada",
+  "shell.update.available": "Há uma nova versão do DialDeck disponível.",
+  "shell.update.reload": "Recarregar"
 }

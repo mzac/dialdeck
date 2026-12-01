@@ -141,8 +141,8 @@ def _out(row: PasskeyCredential) -> dict:
     return {
         "id": row.id,
         "label": row.label,
-        "created_at": row.created_at,
-        "last_used_at": row.last_used_at,
+        "created_at": aware(row.created_at).isoformat(),
+        "last_used_at": aware(row.last_used_at).isoformat() if row.last_used_at else None,
         "backup_eligible": row.backup_eligible,
         "transports": [t for t in row.transports.split(",") if t],
     }

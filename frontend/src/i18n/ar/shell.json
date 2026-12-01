@@ -170,5 +170,13 @@
   "shell.pe.emergencyInvalid": "أرقام الطوارئ من 2 إلى 6 أرقام؛ أبقِ رقمًا واحدًا على الأقل.",
   "shell.reauth.enterPassword": "أدخل كلمة المرور.",
   "shell.file.over2mb": "هذا الملف أكبر من 2 MB.",
-  "shell.file.larger2mb": "الملف أكبر من 2 MB"
+  "shell.file.larger2mb": "الملف أكبر من 2 MB",
+  "shell.loading": "جارٍ التحميل…",
+  "shell.tab.otherTitle": "DialDeck نشط في علامة تبويب أخرى",
+  "shell.tab.otherInCall": "هناك مكالمة جارية الآن. أنهِ تلك المكالمة أولاً.",
+  "shell.tab.otherIdle": "يمكن لعلامة تبويب واحدة فقط استخدام الهاتف في كل مرة.",
+  "shell.tab.useHere": "استخدم هنا",
+  "shell.signedOutCall": "تم تسجيل الخروج، أنهِ مكالمتك",
+  "shell.update.available": "يتوفر إصدار جديد من DialDeck.",
+  "shell.update.reload": "إعادة التحميل"
 }

@@ -115,6 +115,7 @@ async def test_history_meta_needs_consent(admin, make_user):
     r = await admin.get(f"/api/admin/users/{uid}/history-meta")
     assert r.status_code == 200
     assert "5551234567" not in r.text and "Secret Name" not in r.text and "private" not in r.text
+    assert r.json()[0]["started_at"].endswith("+00:00")
     assert r.json()[0]["line"] == "Office" and r.json()[0]["direction"] == "out"
     await alice.put("/api/me/privacy", json={"admin_history_meta": False})
     assert (await admin.get(f"/api/admin/users/{uid}/history-meta")).status_code == 404

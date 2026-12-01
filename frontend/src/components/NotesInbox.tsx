@@ -1,12 +1,21 @@
 import { StickyNote, Trash2 } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { api } from "../api";
-import { useT } from "../lib/i18n";
+import { formatLocale, useT } from "../lib/i18n";
 import { toast } from "../lib/toast";
 import Sheet from "./Sheet";
 
 type Note = { id: number; from: string; text: string; created_at: string; read: boolean };
 type Inbox = { notes: Note[]; unread: number };
+
+const OPEN_EVENT = "dialdeck:open-messages";
+let openRequested = false; // a "note" push click can arrive before this component has mounted
+
+/** Open the Messages inbox (a "note" push notification was clicked). */
+export function openMessages() {
+  openRequested = true;
+  window.dispatchEvent(new Event(OPEN_EVENT));
+}
 
 /** Call-me-back notes (#103): a button with an unread badge that opens the inbox. Notes render as plain text. */
 export default function NotesInbox() {
@@ -18,6 +27,17 @@ export default function NotesInbox() {
     void load();
     const id = window.setInterval(load, 60_000);
     return () => window.clearInterval(id);
+  }, [load]);
+  useEffect(() => {
+    const show = () => {
+      if (!openRequested) return;
+      openRequested = false;
+      setOpen(true);
+      void load();
+    };
+    show();
+    window.addEventListener(OPEN_EVENT, show);
+    return () => window.removeEventListener(OPEN_EVENT, show);
   }, [load]);
 
   async function readAll() {
@@ -66,7 +86,7 @@ export default function NotesInbox() {
                   <li key={n.id} className="flex items-start gap-2 py-2">
                     <div className="min-w-0 flex-1">
                       <div className={`text-xs ${n.read ? "text-muted" : "font-semibold"}`}>
-                        {t("notes.from", { name: n.from })} · {new Date(n.created_at).toLocaleString()}
+                        {t("notes.from", { name: n.from })} · {new Date(n.created_at).toLocaleString(formatLocale())}
                       </div>
                       <p className="break-words">{n.text}</p>
                     </div>

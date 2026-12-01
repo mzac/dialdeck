@@ -13,12 +13,24 @@
  * when one is registered, and falls back to the PIN / password whenever it returns false or throws.
  */
 import { apiUrl } from "./base";
+import { api } from "../api";
 import { emitAuthLost } from "./events";
+import { passkeyReauth, type PasskeyList } from "./webauthn";
 
 let passkeyImpl: (() => Promise<boolean>) | null = null;
 
 export function setPasskeyUnlock(fn: (() => Promise<boolean>) | null): void {
   passkeyImpl = fn;
+}
+/** (Re)check whether this user has a passkey and wire the lock screen's passkey button accordingly. Call at sign-in and
+ *  after a passkey is registered or deleted. */
+export async function refreshPasskeyUnlock(): Promise<void> {
+  try {
+    const l = await api.get<PasskeyList>("/api/passkeys");
+    setPasskeyUnlock(l.available && l.items.length ? () => passkeyReauth().then(() => true, () => false) : null);
+  } catch {
+    setPasskeyUnlock(null);
+  }
 }
 export const canPasskeyUnlock = (): boolean => passkeyImpl !== null;
 

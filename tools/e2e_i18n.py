@@ -39,6 +39,9 @@ def _preview(page) -> str:
 def checks(browser, alice, bob, h) -> None:
     check = h.check
     h.wait_ready(bob, 20)
+    bob.evaluate("sessionStorage.setItem('dialdeck.pseudo', '1')")  # the pseudo locale is hidden from the picker otherwise
+    bob.reload()
+    h.wait_ready(bob, 20)
     try:
         # ---- English baseline ----
         bob.locator(TABS).nth(0).click()

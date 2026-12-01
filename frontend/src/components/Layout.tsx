@@ -12,6 +12,7 @@ import MiniCallWindow, { PopOutButton } from "./MiniCallWindow";
 import Logo from "./Logo";
 import AnnouncementBanner from "./AnnouncementBanner";
 import NotesInbox from "./NotesInbox";
+import DemoBanner from "./DemoBanner";
 import RegBadge from "./RegBadge";
 import AccountMenu from "./AccountMenu";
 import { useTabs, visibleTabs } from "../lib/tabs";
@@ -40,6 +41,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   // M3: simple mode / kiosk / guest reduce the chrome; the app lock covers everything (components/AppLock.tsx).
   const mode = useMode();
   const settingsUnlocked = useModeStore((s) => s.settingsUnlocked);
+  const modeLoaded = useModeStore((s) => s.loaded);
   const locked = useAppLock((s) => s.cfg.on && s.cfg.locked);
   useModeSync(user?.id);
   useAppLockWatch(user?.id, () => !!usePhone.getState().call);
@@ -52,9 +54,10 @@ export default function Layout({ children }: { children: ReactNode }) {
     .filter((p) => !allowed || allowed.includes(p))
     .map((p) => TABS.find((x) => x.page === p)!);
   useEffect(() => {
+    if (!modeLoaded) return; // until /api/me/mode answers, don't bounce a normal user's deep link
     // kiosk, guest and simple mode only reach their own pages: a hash typed by hand or an old bookmark lands on Phone
     if (allowed && !allowed.includes(page) && !(page === "calldetail" && allowed.includes("recents"))) rawSetPage("phone");
-  }, [mode, settingsUnlocked, page]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [mode, settingsUnlocked, page, modeLoaded]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     // #156: opening DialDeck at `/` (no page in the URL) goes to the user's chosen first tab. Phone is the default.
     if (firstTabApplied) return;
@@ -214,10 +217,13 @@ export default function Layout({ children }: { children: ReactNode }) {
         </div>
       )}
 
+      {/* outside the h-full page, so the Call button is never pushed off-screen */}
+      <DemoBanner />
+
       <main className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain">
         <style>{MOTION_CSS}</style>
         <div ref={pageRef} className="mx-auto h-full max-w-5xl">
-          {children}
+          {modeLoaded ? children : <div role="status" className="p-6 text-center text-sm text-muted">{t("shell.loading")}</div>}
         </div>
       </main>
 

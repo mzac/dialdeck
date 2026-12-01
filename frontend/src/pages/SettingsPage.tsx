@@ -34,7 +34,7 @@ import IntercomSection from "../components/settings/IntercomSection";
 import PagingSection from "../components/settings/PagingSection";
 import DirectorySection from "../components/settings/DirectorySection";
 import { type MessageKey, useT } from "../lib/i18n";
-import { consumeSettingsAnchor } from "../lib/settingsAnchor";
+import { consumeSettingsAnchor, SETTINGS_ANCHOR_EVENT } from "../lib/settingsAnchor";
 import { signOutNow } from "../lib/signOut";
 import { prefersReducedMotion } from "../components/Sheet";
 import UserAvatar from "../components/UserAvatar";
@@ -75,21 +75,29 @@ export default function SettingsPage() {
 
   // Deep link from the Account page / new-sign-in banner (2FA, Devices): scroll to the card and focus it once it exists.
   useEffect(() => {
-    const id = consumeSettingsAnchor();
-    if (!id) return;
-    // The Devices card renders a skeleton until its data loads: retry for up to ~2 s.
-    let tries = 0;
     let timer = 0;
-    const seek = () => {
-      const el = document.getElementById(id);
-      if (el) {
-        el.scrollIntoView({ block: "start", behavior: prefersReducedMotion() ? "auto" : "smooth" });
-        el.focus({ preventScroll: true });
-      } else if (++tries < 20) timer = window.setTimeout(seek, 100);
+    const go = () => {
+      clearTimeout(timer);
+      const id = consumeSettingsAnchor();
+      if (!id) return;
+      // The Devices card renders a skeleton until its data loads: retry for up to ~2 s.
+      let tries = 0;
+      const seek = () => {
+        const el = document.getElementById(id);
+        if (el) {
+          el.scrollIntoView({ block: "start", behavior: prefersReducedMotion() ? "auto" : "smooth" });
+          el.focus({ preventScroll: true });
+        } else if (++tries < 20) timer = window.setTimeout(seek, 100);
+      };
+      timer = window.setTimeout(seek, 60);
     };
-    timer = window.setTimeout(seek, 60);
-    return () => clearTimeout(timer);
-  }, []);
+    go();
+    window.addEventListener(SETTINGS_ANCHOR_EVENT, go); // "Review" while this group is already open
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener(SETTINGS_ANCHOR_EVENT, go);
+    };
+  }, [settingsSub]);
 
   const toMenu = () => setPage("settings");
   const toGroup = (g: Group) => () => openSub(g);

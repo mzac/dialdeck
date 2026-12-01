@@ -9,8 +9,13 @@ let pending: string | null = null;
 
 export function openSettingsAt(id: string) {
   pending = id;
-  useApp.getState().openSub("account"); // the Account and security group holds both sections
+  const app = useApp.getState();
+  const already = app.page === "settings" && app.settingsSub === "account";
+  app.openSub("account"); // the Account and security group holds both sections
+  if (already) window.dispatchEvent(new Event(SETTINGS_ANCHOR_EVENT)); // no sub change, so no effect re-run: nudge the page
 }
+
+export const SETTINGS_ANCHOR_EVENT = "dialdeck:settings-anchor";
 
 /** The section id to jump to (once), or null. */
 export function consumeSettingsAnchor(): string | null {
