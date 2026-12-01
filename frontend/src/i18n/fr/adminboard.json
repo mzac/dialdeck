@@ -75,5 +75,6 @@
   "notes.leave.send": "Envoyer la note",
   "notes.leave.sent": "Note envoyée",
   "notes.leave.limit": "Vous avez envoyé trop de notes aujourd'hui.",
-  "notes.leave.gone": "Cette personne n'est plus dans l'annuaire."
+  "notes.leave.gone": "Cette personne n'est plus dans l'annuaire.",
+  "board.devices": "{n, plural, =0 {Aucun navigateur en ligne} one {# navigateur en ligne} other {# navigateurs en ligne}}"
 }

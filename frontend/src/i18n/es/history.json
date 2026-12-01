@@ -85,5 +85,6 @@
   "history.recents.tagTitle": "Etiquetas",
   "history.recents.actions": "Acciones para {who}",
   "history.recents.close": "Cerrar",
-  "history.recents.failed": "No se pudo guardar el cambio."
+  "history.recents.failed": "No se pudo guardar el cambio.",
+  "history.recents.deleted": "{n, plural, one {# llamada eliminada} other {# llamadas eliminadas}}"
 }

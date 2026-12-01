@@ -75,5 +75,6 @@
   "notes.leave.send": "Enviar nota",
   "notes.leave.sent": "Nota enviada",
   "notes.leave.limit": "Has enviado demasiadas notas hoy.",
-  "notes.leave.gone": "Esa persona ya no está en el directorio."
+  "notes.leave.gone": "Esa persona ya no está en el directorio.",
+  "board.devices": "{n, plural, =0 {Ningún navegador conectado} one {# navegador conectado} other {# navegadores conectados}}"
 }

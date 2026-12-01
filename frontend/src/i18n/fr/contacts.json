@@ -75,5 +75,6 @@
   "contacts.noMatches": "Aucun résultat.",
   "contacts.showMore": "Afficher plus ({n} de plus)",
   "contacts.fav.addFor": "Ajouter {who} aux favoris",
-  "contacts.fav.removeFor": "Retirer {who} des favoris"
+  "contacts.fav.removeFor": "Retirer {who} des favoris",
+  "contacts.import.done": "{n, plural, one {# contact importé.} other {# contacts importés.}}"
 }

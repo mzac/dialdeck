@@ -85,5 +85,6 @@
   "history.recents.tagTitle": "Étiquettes",
   "history.recents.actions": "Actions pour {who}",
   "history.recents.close": "Fermer",
-  "history.recents.failed": "Impossible d'enregistrer la modification."
+  "history.recents.failed": "Impossible d'enregistrer la modification.",
+  "history.recents.deleted": "{n, plural, one {# appel supprimé} other {# appels supprimés}}"
 }

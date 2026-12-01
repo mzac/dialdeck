@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import arCore from "../i18n/ar/core.json";
 import { AUTO_LOCALES, formatLocale, formatMessage, intlLocale, isRtl, LANGUAGES, resolveLanguage, setLanguage, t, tRich } from "./i18n";
 
 describe("formatMessage (ICU-lite)", () => {
@@ -100,7 +101,8 @@ describe("languages", () => {
     await setLanguage("ar");
     expect(document.documentElement.dir).toBe("rtl");
     expect(document.documentElement.lang).toBe("ar");
-    expect(t("nav.phone")).toBe("Phone"); // stub catalog: English fallback
+    expect(t("nav.phone")).toBe(arCore["nav.phone"]); // the Arabic catalog is loaded
+    expect(t("nav.phone")).not.toBe("Phone");
     await setLanguage("de");
     expect(document.documentElement.dir).toBe("ltr");
     await setLanguage("en");
