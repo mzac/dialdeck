@@ -48,6 +48,18 @@ def _hang_up(alice):
     time.sleep(1)
 
 
+def _applied(h, bob, needle: str, present: bool = True, timeout: float = 20) -> None:
+    """Wait until Asterisk has loaded bob's screening change (debounced re-render + reload; slower in the full run)."""
+    _, profs = h.api(bob, "GET", "/api/profiles")
+    pid = next((p["id"] for p in profs or [] if not p.get("shared")), None)
+    deadline = time.time() + timeout
+    while pid and time.time() < deadline:
+        if (needle in h.ast(f"dialplan show p{pid}-in")) == present:
+            return
+        time.sleep(0.5)
+    time.sleep(3)  # fall back to the old fixed wait
+
+
 def checks(browser, alice, bob, h) -> None:
     check, api = h.check, h.api
     h.wait_ready(alice, 20)
@@ -56,7 +68,7 @@ def checks(browser, alice, bob, h) -> None:
         # ---- block list ----
         st, _ = api(bob, "POST", "/api/screening/blocked", {"number": "1001", "label": "Alice"})
         check("screening: bob blocks 1001", st == 201, str(st))
-        time.sleep(3)  # debounced re-render + dialplan reload
+        _applied(h, bob, "scblk")
         _alice_calls_bob(alice)
         check("screening: blocked call never rings bob", not _ringing(bob, 4))
         check("screening: blocked caller's call ends within 5 s", _ends_by_itself(alice, 5))
@@ -73,7 +85,7 @@ def checks(browser, alice, bob, h) -> None:
         st, scr = api(bob, "GET", "/api/screening")
         bid = scr["blocked"][0]["id"]
         st, _ = api(bob, "DELETE", f"/api/screening/blocked/{bid}")
-        time.sleep(3)
+        _applied(h, bob, "scblk", present=False)
         _alice_calls_bob(alice)
         check("screening: after unblock bob rings", _ringing(bob, 15))
         _hang_up(alice)
@@ -83,7 +95,7 @@ def checks(browser, alice, bob, h) -> None:
         prefs = {"quiet_enabled": True, "timezone": "UTC", "quiet": [ALL_DAY], "bypass_favorites": False}
         st, _ = api(bob, "PUT", "/api/screening/prefs", prefs)
         check("screening: quiet hours saved", st == 200, str(st))
-        time.sleep(3)
+        _applied(h, bob, "scquiet")
         _alice_calls_bob(alice)
         check("screening: quiet hours: bob doesn't ring", not _ringing(bob, 4))
         check("screening: quiet hours: caller gets busy and the call ends", _ends_by_itself(alice, 5))
@@ -93,7 +105,7 @@ def checks(browser, alice, bob, h) -> None:
         st, c = api(bob, "POST", "/api/contacts", {"name": "Alice Bypass", "numbers": [{"label": "work", "number": "1001"}]})
         st2, _ = api(bob, "PUT", "/api/screening/prefs", {**prefs, "bypass_contacts": [c["id"]]})
         check("screening: bypass contact saved", st == 201 and st2 == 200, f"{st} {st2}")
-        time.sleep(3)
+        _applied(h, bob, "1001")
         _alice_calls_bob(alice)
         check("screening: bypass contact rings through quiet hours", _ringing(bob, 15))
         _hang_up(alice)
