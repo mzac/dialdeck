@@ -157,3 +157,100 @@ async def test_oidc_start_carries_remember(app, oidc):  # noqa: F811
 
     assert state(await c.get("/api/auth/oidc/start", params={"remember": 1})).get("m") == 1
     assert "m" not in state(await c.get("/api/auth/oidc/start"))
+
+
+# ---- server-side lifetime, re-issue, push horizon, pre-#91 databases --------------------------------------------------
+
+
+def aged(sid, user_id, token_version, age_days, left_days):
+    """A genuine token for `sid` signed `age_days` ago that still has `left_days` before its own exp."""
+    from backend.auth import make_token
+
+    now = int(time.time())
+    keep = (now - int(age_days * DAY_S), now + int(left_days * DAY_S))
+    return make_token(user_id, token_version, sid=sid, keep=keep)
+
+
+async def remembered_login(app):
+    c, r = await login(app, remember=True)
+    assert r.status_code == 200
+    row = (await sessions())[-1]
+    return c, row.id, r.json()["id"]
+
+
+async def test_old_remembered_token_is_refused_when_the_feature_goes_off(app, monkeypatch):
+    from backend.auth import _session_cache
+
+    c, sid, uid = await remembered_login(app)
+    c.cookies.set("dialdeck_session", aged(sid, uid, 0, age_days=10, left_days=20))
+    assert (await c.get("/api/auth/me")).status_code == 200  # 10 d < 30 d
+    monkeypatch.setattr(config, "REMEMBER_ME_ENABLED", False)
+    _session_cache.clear()
+    assert (await c.get("/api/auth/me")).status_code == 401  # 10 d > SESSION_HOURS (7 d)
+    c.cookies.set("dialdeck_session", aged(sid, uid, 0, age_days=3, left_days=27))
+    assert (await c.get("/api/auth/me")).status_code == 200
+
+
+async def test_lowering_remember_days_cuts_existing_remembered_tokens(app, monkeypatch):
+    c, sid, uid = await remembered_login(app)
+    monkeypatch.setattr(config, "SESSION_HOURS", 24)
+    c.cookies.set("dialdeck_session", aged(sid, uid, 0, age_days=10, left_days=20))
+    assert (await c.get("/api/auth/me")).status_code == 200
+    monkeypatch.setattr(config, "REMEMBER_ME_DAYS", 5)
+    assert (await c.get("/api/auth/me")).status_code == 401
+
+
+async def test_token_without_iat_keeps_working_until_exp(app):
+    from backend.crypto import derive
+
+    c, sid, uid = await remembered_login(app)
+    old = jwt.encode(
+        {"sub": str(uid), "ver": 0, "sid": sid, "exp": int(time.time()) + 3600}, derive("jwt"), algorithm="HS256"
+    )
+    c.cookies.set("dialdeck_session", old)
+    assert (await c.get("/api/auth/me")).status_code == 200
+
+
+async def test_reissue_keeps_the_original_expiry(app):
+    c, sid, uid = await remembered_login(app)
+    tok = aged(sid, uid, 0, age_days=10, left_days=20)
+    c.cookies.set("dialdeck_session", tok)
+    before = jwt.decode(tok, options={"verify_signature": False})
+    r = await c.post("/api/auth/logout-others")
+    assert r.status_code == 200
+    cookie = re.search(r"dialdeck_session=([^;]+)", r.headers["set-cookie"]).group(1)
+    after = jwt.decode(cookie, options={"verify_signature": False})
+    assert after["iat"] == before["iat"] and after["exp"] == before["exp"]
+    assert abs(max_age(r) - 20 * DAY_S) < 120
+
+
+async def test_devices_days_only_while_enabled(app, monkeypatch):
+    c, _, _ = await remembered_login(app)
+    assert (await c.get("/api/devices")).json()["devices"][0]["remembered_days"] == DAYS
+    monkeypatch.setattr(config, "REMEMBER_ME_ENABLED", False)
+    dev = (await c.get("/api/devices")).json()["devices"][0]
+    assert dev["remembered"] is True and dev["remembered_days"] is None
+
+
+async def test_push_reaches_a_remembered_session_idle_for_20_days(app, monkeypatch):
+    from backend import push
+    from backend.models import PushSubscription
+    from backend.models_sessions import PushHealth
+
+    async def fake_deliver(db, sub, body, ttl):
+        return True, 201
+
+    monkeypatch.setattr(push, "_deliver", fake_deliver)
+    await remembered_login(app)
+    rows = await sessions()
+    async with database.SessionLocal() as db:
+        for i, row in enumerate(rows):
+            sub = PushSubscription(user_id=row.user_id, endpoint=f"https://push.example.com/{i}", p256dh="p", auth="a")
+            db.add(sub)
+            await db.flush()
+            db.add(PushHealth(subscription_id=sub.id, session_id=row.id))
+            (await db.get(UserSession, row.id)).last_seen_at = datetime.now(timezone.utc) - timedelta(days=20)
+        await db.commit()
+    assert await push.send_to_user(rows[0].user_id, {}) == 1  # idle 20 d, but the horizon is REMEMBER_ME_DAYS
+    monkeypatch.setattr(config, "REMEMBER_ME_ENABLED", False)
+    assert await push.send_to_user(rows[0].user_id, {}) == 0

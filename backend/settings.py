@@ -184,10 +184,12 @@ SPECS: dict[str, Spec] = {
            validate=_int_range(1, 8760), min=1, max=8760),
         _S("REMEMBER_ME_ENABLED", "bool", True, "signin", "\"Keep me signed in\" option",
            "Show a \"Keep me signed in\" checkbox on the sign-in page. Off = every sign-in lasts the session length "
-           "above. The choice only ever lengthens a session (never shorter than the session length)."),
+           "above, and sessions already remembered fall back to it. The choice only ever lengthens a session "
+           "(never shorter than the session length)."),
         _S("REMEMBER_ME_DAYS", "int", 30, "signin", "Keep me signed in (days)",
            "How long a sign-in lasts when the person ticks \"Keep me signed in\" (1 to 365 days). Also applies to "
-           "passkey and SSO sign-ins. Revoking a device still ends it at once.",
+           "passkey and SSO sign-ins. Lowering it, or turning the option off, also shortens sessions that are "
+           "already remembered, at once. Revoking a device still ends it too.",
            validate=_int_range(1, 365), min=1, max=365),
         _S("COOKIE_SECURE", "bool", False, "signin", "Always mark cookies Secure",
            "Off = automatic (Secure whenever the request is HTTPS). Turn on to force it; sign-in then needs HTTPS."),

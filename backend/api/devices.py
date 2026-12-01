@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import config, push
-from ..auth import current_sid, revoke_sessions
+from ..auth import current_sid, lifetime_hours, revoke_sessions
 from ..database import get_db
 from ..deps import current_user
 from ..models import PushSubscription, User
@@ -52,7 +52,7 @@ def _device(s: UserSession, me: str | None, sub, health) -> dict:
         "last_seen_at": _iso(s.last_seen_at),
         "current": s.id == me,
         "remembered": bool(s.remembered),
-        "remembered_days": config.REMEMBER_ME_DAYS if s.remembered else None,
+        "remembered_days": lifetime_hours(True) // 24 if s.remembered and config.REMEMBER_ME_ENABLED else None,
         "push": _push_state(s, sub, health),
     }
 

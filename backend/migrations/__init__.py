@@ -62,6 +62,7 @@ from .srv import m_h1_profile_port_explicit  # noqa: E402
 from .alertinfo import m_i3_profile_alert  # noqa: E402
 from .history_meta import m_j3_history_meta  # noqa: E402
 from .p1 import m_p1_user_display_name  # noqa: E402
+from .s91 import m_s91_session_remembered  # noqa: E402
 
 MIGRATIONS: list[Callable[[Connection], None]] = [
     _m1_baseline,
@@ -73,6 +74,7 @@ MIGRATIONS: list[Callable[[Connection], None]] = [
     m_i3_profile_alert,
     m_j3_history_meta,
     m_p1_user_display_name,
+    m_s91_session_remembered,
 ]
 
 _VERSION_DDL = (

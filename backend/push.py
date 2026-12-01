@@ -183,7 +183,9 @@ async def _deliver(db, sub: PushSubscription, body: bytes, ttl: int) -> tuple[bo
 
 def _session_cutoff() -> datetime:
     """Sessions idle longer than this are expired (same horizon auth._prune_sessions uses)."""
-    return datetime.now(timezone.utc) - timedelta(hours=max(config.SESSION_HOURS, config.OIDC_SESSION_HOURS) + 24)
+    from .auth import session_horizon
+
+    return datetime.now(timezone.utc) - timedelta(hours=session_horizon() + 24)
 
 
 async def send_to_user(user_id: int, message: dict, ttl: int = 30, exclude_session: str | None = None) -> int:
