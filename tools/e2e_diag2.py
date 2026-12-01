@@ -14,9 +14,11 @@ import re
 
 from playwright.sync_api import expect
 
+from settings_nav import ACCOUNT, ADMIN, APPEARANCE, CALLS, CONTACTS, HELP, RINGING, open_settings  # noqa: F401
+
 
 def _open_diag(page):
-    page.get_by_role("button", name="Settings", exact=True).click()
+    open_settings(page, HELP)
     page.get_by_role("button", name="Diagnostics", exact=True).click()
     expect(page.get_by_role("heading", name="Diagnostics")).to_be_visible(timeout=10000)
 

@@ -27,6 +27,7 @@ def _x(page, selector: str) -> float:
 
 def _open_settings(page) -> None:
     page.locator(TABS).nth(4).click()
+    page.evaluate("location.hash = '#settings/appearance'")  # language-independent: the row names are translated
     expect(page.locator("#lang-select")).to_be_visible(timeout=15000)
 
 

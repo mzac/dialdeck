@@ -11,9 +11,11 @@ import re
 
 from playwright.sync_api import expect
 
+from settings_nav import ACCOUNT, ADMIN, APPEARANCE, CALLS, CONTACTS, HELP, RINGING, open_settings  # noqa: F401
+
 
 def _open_account(page) -> None:
-    page.get_by_role("button", name="Settings", exact=True).click()
+    open_settings(page, ACCOUNT)
     page.get_by_role("button", name=re.compile("Your account")).click()
     expect(page.get_by_role("heading", name="Your account")).to_be_visible(timeout=10000)
 

@@ -256,7 +256,7 @@ call history; tabs in the URL (reload and back); remaining screens.
 | Contacts and directories | `e2e_contacts` | Contacts CRUD, search by name and number, call button, incoming call shows the contact name. |
 | | `e2e_contacts2` | vCard import (folded and quoted-printable cards), duplicate detection, export, per-contact ringtone. |
 | | `e2e_search` | Dialer T9 suggestions, global search, "Call back" chip after a missed call. |
-| | `e2e_directory` | Household directory (admin writes, read-only for users; the admin page's Back returns to Settings), opt-in user directory, quick-call, duplicate merge. |
+| | `e2e_directory` | Household directory (admin writes, read-only for users; the admin page's Back returns to the Admin group of Settings), opt-in user directory, quick-call, duplicate merge. |
 | | `e2e_carddav` | CardDAV sync from the fixtures container; password never returned by the API; synced contact shown on the incoming call. **Needs fixtures.** |
 | | `e2e_ldap` | LDAP settings, test connection, search for a name, wildcard cannot dump the directory, non-admin gets 403. **Needs fixtures.** |
 | Call policy | `e2e_screening` | Call screening enforced in the callee's own dialplan context (browser never rings). |
@@ -270,6 +270,7 @@ call history; tabs in the URL (reload and back); remaining screens.
 | | `e2e_motion` | Transfer sheet: Esc closes it and focus returns to the trigger; first tab = Recents opens at `/` with no hash (then restored to Phone); an empty Contacts list shows the Import action. |
 | | `e2e_onboarding` | A fresh user with no account taps Try demo: the Demo mode banner shows, "Demo caller" rings within 8 s, answering starts the timer, Exit demo removes the banner and leaves no Recents row; `?` opens Keyboard shortcuts (Esc closes it); the Help: Transport tip opens and closes. Creates and deletes its own user "dana". |
 | | `e2e_diag2` | Diagnostics network test (ICE gathering plus a 10 s `*7979` echo call): the result status shows and the Direct UDP row reads OK; the 5 s test recording lasts more than 4 s and gives a playable recording. WebHID pairing needs hardware and has no e2e. |
+| | (all Settings modules) | Settings is a menu of groups (Account and security, Calls and audio, Ringing and notifications, Contacts and directory, Appearance and layout, Help and about, Admin); each group is one sub-page at `#settings/<group>`. Modules open a group with `open_settings(page, GROUP)` from `tools/settings_nav.py` (the constants hold the English group titles; language-switching tests use the hash). |
 | | `e2e_account` | Settings sync: a theme set in one browser reaches bob's second browser; bob's export has no secret fields; importing it into carol shows the counts first and adds bob's contacts only after carol confirms. |
 | | `e2e_shares` | Shared lines: admin shares alice's line with carol; bob calls 1001 and both alice and carol ring; carol answers and alice stops ringing; unshare drops carol's line and its registration; sharing and unsharing without re-authentication are refused. |
 | | `e2e_admin2` | Admin live board shows "On a call" during a call to 600 and hides it when the user hides their activity; an announcement banner shows as plain text and can be dismissed; an account created from a template registers (and is removed afterwards). |

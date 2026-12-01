@@ -16,10 +16,13 @@ import re
 
 from playwright.sync_api import expect
 
+from settings_nav import ACCOUNT, ADMIN, APPEARANCE, CALLS, CONTACTS, HELP, RINGING, open_settings  # noqa: F401
 
-def _open_settings(page):
-    page.get_by_role("button", name="Settings", exact=True).click()
-    expect(page.get_by_text("Signed in as")).to_be_visible(timeout=10000)
+
+def _open_settings(page, group=None):
+    open_settings(page, group)
+    if not group:
+        expect(page.get_by_text("Signed in as")).to_be_visible(timeout=10000)
 
 
 def checks(browser, alice, bob, h) -> None:
@@ -52,7 +55,7 @@ def _api(alice, bob, h) -> None:
 
 def _about(alice, bob, h) -> None:
     check = h.check
-    _open_settings(alice)
+    _open_settings(alice, HELP)
     alice.get_by_role("button", name="About", exact=True).click()
     try:
         expect(alice.get_by_test_id("about-version")).to_have_text(re.compile(r"\S+"), timeout=10000)
@@ -69,7 +72,7 @@ def _about(alice, bob, h) -> None:
     h.shot(alice, "about")
     alice.get_by_role("button", name="Back", exact=True).click()
 
-    _open_settings(bob)
+    _open_settings(bob, HELP)
     bob.get_by_role("button", name="About", exact=True).click()
     expect(bob.get_by_test_id("about-version")).to_have_text(re.compile(r"\S+"), timeout=10000)
     check("non-admin does not see the server panel", bob.get_by_role("region", name="Server (admins)").count() == 0)
@@ -82,7 +85,7 @@ def _help(alice, bob, h) -> None:
     status, _ = h.api(alice, "PUT", "/api/admin/settings", {"values": {"SUPPORT_CONTACT": "IT desk e2e", "SUPPORT_EXTENSION": "2000"}})
     check("admin sets the support contact", status == 200, f"status={status}")
     bob.reload()
-    _open_settings(bob)
+    _open_settings(bob, HELP)
     bob.get_by_role("button", name="Help", exact=True).click()
     try:
         expect(bob.get_by_role("heading", name="Help")).to_be_visible(timeout=10000)
