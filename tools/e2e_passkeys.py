@@ -57,8 +57,14 @@ def checks(browser, alice, bob, h) -> None:
         # ---- sign out, then sign in with the passkey alone ----
         h.api(page, "POST", "/api/auth/logout")
         page.goto(h.BASE)
-        page.get_by_role("button", name="Sign in with a passkey").click()
-        expect(page.get_by_role("button", name="Settings", exact=True)).to_be_visible(timeout=15000)
+        # The virtual authenticator auto-approves, so the login page's passkey autofill (conditional UI) may sign in
+        # by itself before the button is clicked: either path is a passkey sign-in.
+        signed_in = page.get_by_role("button", name="Settings", exact=True)
+        try:
+            page.get_by_role("button", name="Sign in with a passkey").click(timeout=5000)
+        except Exception:  # noqa: BLE001
+            pass
+        expect(signed_in).to_be_visible(timeout=15000)
         status, me = h.api(page, "GET", "/api/auth/me")
         check("passkeys: signed in with the passkey (no password typed)", status == 200 and me["username"] == "bob")
         _, body = h.api(page, "GET", "/api/passkeys")

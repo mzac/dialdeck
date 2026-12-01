@@ -17,7 +17,7 @@ forces `Secure` even when DialDeck can't tell the request was HTTPS; `false` (th
 Passwords have no minimum length (by design). **Sign out other devices** (`POST /api/auth/logout-others`) invalidates
 every other session and keeps the current one.
 
-`Permissions-Policy` allows only the microphone and camera (own origin) and denies geolocation, display capture, USB,
+`Permissions-Policy` allows only the microphone, camera and WebHID (own origin; WebHID is for headset call buttons) and denies geolocation, display capture, USB,
 serial, HID, Bluetooth, MIDI, payment, motion sensors and idle detection.
 
 **Shared devices.** The browser keeps three kinds of things (classified in `frontend/src/lib/storage.ts`).

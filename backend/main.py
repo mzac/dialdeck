@@ -252,8 +252,8 @@ app.include_router(applock_api.router)
 
 # Only the microphone and camera are used (plus PiP, fullscreen, wake lock and autoplay, which stay at their defaults).
 PERMISSIONS_POLICY = ", ".join(
-    ["microphone=(self)", "camera=(self)"]
-    + [f"{f}=()" for f in ("geolocation", "display-capture", "usb", "payment", "serial", "hid", "bluetooth", "midi")]
+    ["microphone=(self)", "camera=(self)", "hid=(self)"]  # hid: WebHID headset buttons (K3)
+    + [f"{f}=()" for f in ("geolocation", "display-capture", "usb", "payment", "serial", "bluetooth", "midi")]
     + [f"{f}=()" for f in ("accelerometer", "gyroscope", "magnetometer", "idle-detection", "browsing-topics")]
 )
 
