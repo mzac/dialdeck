@@ -1,1 +1,20 @@
-{}
+{
+  "push.call.unknown": "Chamador desconhecido",
+  "push.call.incoming": "Chamada recebida",
+  "push.call.tap": "Toque para atender",
+  "push.call.answer": "Atender",
+  "push.call.decline": "Recusar",
+  "push.call.answeredElsewhere": "Atendida em outro dispositivo",
+  "push.missed.from": "Chamada perdida de {who}",
+  "push.missed.digest.one": "{count} chamada perdida{names}",
+  "push.missed.digest.other": "{count} chamadas perdidas{names}",
+  "push.signin.title": "Novo acesso",
+  "push.signin.body": "Novo acesso: {device}",
+  "push.signin.generic": "Um novo dispositivo entrou na sua conta do DialDeck.",
+  "push.note.title": "Nota de {name}",
+  "push.note.fallback": "Nova nota",
+  "push.reminder.title": "Retornar a chamada para {who}",
+  "push.reminder.fallback": "Retornar a chamada",
+  "push.test.title": "DialDeck",
+  "push.test.body": "As notificações estão funcionando neste dispositivo."
+}
