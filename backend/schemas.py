@@ -108,6 +108,7 @@ class UserOut(BaseModel):
     lines_total: int | None = None  # only set by GET /api/users
     lines_registered: int | None = None
     totp_enabled: bool = False  # only set by GET /api/users
+    passkey_count: int = 0  # only set by GET /api/users
     # only set by GET /api/auth/me: signs in through the identity provider (the UI offers an SSO re-confirm)
     sso_linked: bool = False
 

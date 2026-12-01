@@ -27,6 +27,8 @@ import { useUpdateAvailable } from "./lib/version";
 const Contacts = lazy(() => import("./pages/Contacts"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 const Profiles = lazy(() => import("./pages/Profiles"));
+const Account = lazy(() => import("./pages/Account"));
+const AdminBoard = lazy(() => import("./pages/AdminBoard"));
 const Diagnostics = lazy(() => import("./pages/Diagnostics"));
 const StatusPage = lazy(() => import("./pages/Status"));
 const Users = lazy(() => import("./pages/Users"));
@@ -37,6 +39,14 @@ const FeatureButtons = lazy(() => import("./pages/FeatureButtons"));
 const CallDetail = lazy(() => import("./pages/CallDetail"));
 import { loadRingtones } from "./lib/ringtones";
 import { takeDialParam } from "./lib/dialParam";
+import { passkeyReauth, type PasskeyList } from "./lib/webauthn";
+import { setPasskeyUnlock } from "./lib/unlock";
+import { api } from "./api";
+import LeaveNoteHost from "./components/LeaveNoteHost";
+import DemoBanner from "./components/DemoBanner";
+import ShortcutSheet from "./components/ShortcutSheet";
+import WhatsNew from "./components/WhatsNew";
+import { watchHeadset } from "./lib/webhid";
 import { useApp } from "./store";
 import { useDialer } from "./lib/dialer";
 
@@ -92,6 +102,12 @@ export default function App() {
     void loadStatus();
     void loadRingtones();
     void useContacts.getState().load();
+    watchHeadset(); // K3: a paired WebHID headset reconnects without opening Settings (idempotent)
+    // M3 + M1: the app lock offers a passkey when this user has one (it uses the passkey re-auth ceremony)
+    void api
+      .get<PasskeyList>("/api/passkeys")
+      .then((l) => setPasskeyUnlock(l.available && l.items.length ? () => passkeyReauth().then(() => true, () => false) : null))
+      .catch(() => setPasskeyUnlock(null));
     const onFocus = () => void useContacts.getState().load();
     window.addEventListener("focus", onFocus);
     const t = window.setInterval(loadStatus, 10000);
@@ -197,6 +213,7 @@ export default function App() {
 
   return (
     <Layout>
+      <DemoBanner />
       <Suspense fallback={<div className="p-6 text-center text-muted">Loading…</div>}>
       {page === "phone" && <PhonePage />}
       {page === "recents" && <Recents />}
@@ -212,6 +229,8 @@ export default function App() {
         (callDetail ? <CallDetail number={callDetail.number} name={callDetail.name} onBack={() => setPage("recents")} /> : <Recents />)}
       {page === "status" && <StatusPage />}
       {page === "diag" && <Diagnostics />}
+      {page === "account" && <Account />}
+      {page === "adminboard" && (user.role === "admin" ? <AdminBoard /> : <PhonePage />)}
       </Suspense>
       <IncomingCall />
       <IntercomBanner />
@@ -219,6 +238,9 @@ export default function App() {
       <SearchSheetHost />
       <Toaster />
       <PostCallSheet />
+      <LeaveNoteHost />
+      <ShortcutSheet />
+      <WhatsNew />
       {authLost && inCall && (
         <div role="status" className="fixed inset-x-4 top-3 z-50 rounded-lg bg-surface-2 px-3 py-2 text-center text-sm text-muted shadow">
           Signed out, finish your call

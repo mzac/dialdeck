@@ -78,7 +78,7 @@ def login(page: Page, user: str, pw: str, new_pw: str | None = None) -> None:
     page.goto(BASE)
     page.get_by_label("Username").fill(user)
     page.get_by_label("Password").fill(pw)
-    page.get_by_role("button", name="Sign in").click()
+    page.get_by_role("button", name="Sign in", exact=True).click()
     if new_pw:
         forced = page.get_by_text("Choose your own password")
         try:
@@ -166,7 +166,7 @@ def main() -> int:
         # ---- first run: the login screen, then admin creates the made-up users ------------------------------
         page = new_page(browser)
         page.goto(BASE)
-        expect(page.get_by_role("button", name="Sign in")).to_be_visible()
+        expect(page.get_by_role("button", name="Sign in", exact=True)).to_be_visible()
         shot(page, "01-login-first-run")
         login(page, "admin", "admin", new_pw=ADMIN_PW)
         expect(page.get_by_text("Add your SIP account")).to_be_visible()

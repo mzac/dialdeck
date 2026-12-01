@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { displayName } from "../lib/contacts";
 import { toast } from "../lib/toast";
 import { type Call, phone, usePhone } from "../phone/engine";
+import { useDemo } from "../phone/demo";
 
 const fmt = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -20,6 +21,7 @@ const btn = "mt-1 flex w-full items-center justify-center gap-2 rounded-xl bg-wh
 export default function CallList({ calls, focusId, multiLine }: { calls: Call[]; focusId: string | null; multiLine: boolean }) {
   const [now, setNow] = useState(Date.now());
   const [busy, setBusy] = useState(false);
+  const demo = useDemo((s) => s.active); // the demo has no SIP sessions to merge or transfer
   const consult = usePhone((s) => s.consult);
   const conference = usePhone((s) => s.conference);
   useEffect(() => {
@@ -102,10 +104,12 @@ export default function CallList({ calls, focusId, multiLine }: { calls: Call[];
           <button aria-label="Swap calls" disabled={!bothActive} onClick={() => void phone.swap()} className={btn}>
             <ArrowLeftRight size={16} /> Swap
           </button>
-          <button aria-label="Merge calls" disabled={!bothActive || busy} onClick={() => void merge()} className={btn}>
-            <Merge size={16} /> Merge calls
-          </button>
-          {other && (
+          {!demo && (
+            <button aria-label="Merge calls" disabled={!bothActive || busy} onClick={() => void merge()} className={btn}>
+              <Merge size={16} /> Merge calls
+            </button>
+          )}
+          {other && !demo && (
             <button aria-label={`Transfer to ${nameOf(other)}`} disabled={!bothActive || !!blocker || busy} onClick={() => void transfer(focused.id, other.id)} className={btn}>
               <PhoneForwarded size={16} /> Transfer to {nameOf(other)}
             </button>

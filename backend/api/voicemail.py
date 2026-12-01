@@ -16,7 +16,8 @@ router = APIRouter(prefix="/api/voicemail", tags=["voicemail"])
 @router.get("")
 async def voicemail(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     """One entry per own enabled account. `known` is false until the PBX has sent a message-waiting NOTIFY."""
-    q = select(SipProfile.id).where(SipProfile.owner_id == user.id, SipProfile.is_enabled.is_(True))
+    # own lines only: the mailbox number is the owner's setting, and a member has no business with the owner's voicemail
+    q = select(SipProfile.id).where(SipProfile.owner_id == user.id, SipProfile.is_enabled.is_(True))  # owner-only
     ids = list((await db.scalars(q)).all())
     numbers = {}
     if ids:

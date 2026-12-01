@@ -45,6 +45,8 @@ import { uget, uset, userKey } from "../lib/storage";
 import { callerMatches } from "../lib/phoneFormat";
 import { useApp } from "../store";
 import { PAUSE_MS, type PostDialToken, splitDialInput, stripPostDial, tokenizePostDial, modifyOpusFmtp } from "./dtmf";
+import { newWatch, stepWatch, type WatchSample, type WatchState } from "./videoWatch";
+
 import {
   allowedHeaders,
   dialInterceptors,
@@ -64,7 +66,8 @@ import {
 } from "./hooks";
 import { wsUrl as wsUrlOf } from "../lib/base";
 import { sleep, wantsCredRetry, WeakNetMonitor, watchLifecycle, watchNetwork, withTimeout } from "./resilience";
-import { startCallWaitingTone, startRingback, startRingtone, stopTones, unlockAudio } from "./tones";
+import { startCallWaitingTone, startRingback, startRingtone, stopTones, unlockAudio, connectTone, disconnectTone, holdTone } from "./tones";
+import { bindAudio } from "../lib/audioPrefs";
 
 export type RegState = "off" | "connecting" | "registered" | "failed";
 export type CallState = "dialing" | "ringing" | "incoming" | "active" | "ended";
@@ -112,6 +115,10 @@ export type Simulator = Partial<{
   decline: (id: string, code?: 486 | 603 | 480) => unknown;
   hangup: (id?: string) => unknown;
   sendDtmf: (digits: string, opts?: { durationMs?: number; gapMs?: number; id?: string }) => unknown;
+  toggleHold: (id?: string) => boolean;
+  ensureHeld: (id?: string) => boolean;
+  swap: () => unknown;
+  endAndAnswer: (id: string) => unknown;
 }>;
 
 export type Recent = {
@@ -208,6 +215,11 @@ const setCalls = (calls: Call[]) => {
     if (!!p.muted !== !!c.muted) events.emit("muted", c, !!c.muted);
   }
 };
+/** Demo mode (phone/demo.ts): publish simulated calls and choose which one the call screen shows. No SIP session is involved. */
+export function setSimulatedCalls(calls: Call[], focus: string | null) {
+  focusId = focus;
+  setCalls(calls);
+}
 const getCall = (id: string) => usePhone.getState().calls.find((c) => c.id === id);
 const patchCallId = (id: string, c: Partial<Call>) => {
   if (getCall(id)) setCalls(usePhone.getState().calls.map((x) => (x.id === id ? { ...x, ...c } : x)));
@@ -250,7 +262,9 @@ const slimFactory: SessionDescriptionHandlerFactory = (session, options) => {
   sdh.getDescription = async (o, m) => {
     const d = await getDescription(o, m);
     const body = slimVideoSdp(d.body);
-    return { ...d, body: mediaPrefs.opus ? modifyOpusFmtp(body, mediaPrefs.opus) : body };
+    const out = mediaPrefs.opus ? modifyOpusFmtp(body, mediaPrefs.opus) : body;
+    (sdh as { sentSdp?: string }).sentSdp = out; // what we really sent, for localSdp()
+    return { ...d, body: out };
   };
   return sdh;
 };
@@ -289,6 +303,20 @@ type Leg = {
   forcing?: boolean; // we are tearing the socket down on purpose: not a failure
 };
 
+// SIP INFO body that asks the far end for a keyframe; chan_pjsip turns application/media_control+xml into a video update.
+const FIR_XML =
+  '<?xml version="1.0" encoding="utf-8" ?><media_control><vc_primitive><to_encoder><picture_fast_update/></to_encoder></vc_primitive></media_control>';
+/** The ICE-restart step of the video stall recovery is OFF by default: a far end that cleanly stops its camera looks
+ * exactly like a dead stream, and an ICE restart risks an audio gap on an ordinary call. Keyframe requests always run.
+ * Experiments: localStorage["dialdeck.videoRestart"]="1" (this device only, not synced) or flip the constant. */
+const VIDEO_RESTART_DEFAULT = false;
+const videoRestartEnabled = () => {
+  try {
+    return VIDEO_RESTART_DEFAULT || localStorage.getItem("dialdeck.videoRestart") === "1";
+  } catch {
+    return VIDEO_RESTART_DEFAULT;
+  }
+};
 const REFRESH_MIN_MS = 5000; // at most one web-credential fetch per line per 5 s
 
 class PhoneEngine {
@@ -307,6 +335,7 @@ class PhoneEngine {
   private everFlowed = false;
   private lastFrames = 0;
   private lastFrameAt = 0;
+  private videoWatches = new Map<string, WatchState>(); // per call: stall detector + recovery attempt counts (#83)
   private remoteStreamCache: MediaStream | null = null;
   /** Set by a notification's Answer action: answer the next call on this account that arrives before `until`. */
   autoAnswer: { profileId: number; until: number; caller?: string } | null = null;
@@ -1309,6 +1338,7 @@ class PhoneEngine {
 
   /** Call waiting: hang up the live call(s) and answer the new one. */
   async endAndAnswer(id: string) {
+    if (this.sim?.endAndAnswer) return void this.sim.endAndAnswer(id);
     for (const e of [...this.entries.values()]) if (e.id !== id) this.hangup(e.id);
     await this.answer(id);
   }
@@ -1639,6 +1669,7 @@ class PhoneEngine {
 
   /** Hold or resume a call (default: the focused one). Resuming puts any other live call on hold first. */
   async toggleHold(id?: string): Promise<boolean> {
+    if (this.sim?.toggleHold) return this.sim.toggleHold(id);
     const e = this.entryOf(id);
     if (!e) return false;
     if (this.conf) await this.split(); // holding while merged: leave the conference first
@@ -1652,6 +1683,7 @@ class PhoneEngine {
 
   /** Make sure a call is on hold (awaits one in flight); true when the hold was confirmed by the other side. */
   async ensureHeld(id?: string): Promise<boolean> {
+    if (this.sim?.ensureHeld) return this.sim.ensureHeld(id);
     const e = this.entryOf(id);
     if (!e) return false;
     if (this.conf) await this.split();
@@ -1675,6 +1707,7 @@ class PhoneEngine {
 
   /** Two calls: make the held one live and hold the other. */
   async swap() {
+    if (this.sim?.swap) return void this.sim.swap();
     if (this.conf) return;
     const calls = usePhone.getState().calls.filter((c) => this.entries.has(c.id) && c.state === "active");
     if (calls.length < 2) return;
@@ -1694,11 +1727,22 @@ class PhoneEngine {
   }
 
   /** Move every live call to another microphone (replaceTrack, no renegotiation). "" = the system default. */
+  private micSwitching = false;
   async switchMic(deviceId: string) {
+    if (this.micSwitching) return; // one at a time: a second request would race the first's replaceTrack
+    this.micSwitching = true;
+    try {
+      await this.switchMicNow(deviceId);
+    } finally {
+      this.micSwitching = false;
+    }
+  }
+
+  private async switchMicNow(deviceId: string) {
     // Merged calls send a mix, not the raw microphone: un-merge, switch both calls, then merge again with the new mic.
     if (this.conf) {
       await this.unmerge();
-      await this.switchMic(deviceId);
+      await this.switchMicNow(deviceId);
       await this.merge().catch((err: unknown) => this.notify((err as Error).message));
       return;
     }
@@ -1706,7 +1750,8 @@ class PhoneEngine {
       const sender = this.pcOf(e)?.getSenders().find((x) => x.track?.kind === "audio");
       if (!sender) continue;
       try {
-        const st = await navigator.mediaDevices.getUserMedia({ audio: deviceId ? { deviceId: { exact: deviceId } } : true }); // "" = system default
+        // "" = system default. Keep the echo/noise/gain choices (K2) on the new track.
+        const st = await navigator.mediaDevices.getUserMedia({ audio: { ...(deviceId ? { deviceId: { exact: deviceId } } : {}), ...mediaPrefs.audio } });
         const t = st.getAudioTracks()[0]!;
         const c = getCall(e.id);
         t.enabled = !(c?.muted || c?.held);
@@ -1717,6 +1762,49 @@ class PhoneEngine {
         return;
       }
     }
+  }
+
+  /** Re-apply the echo/noise/gain constraints (mediaPrefs.audio) to the live microphone tracks. */
+  async applyAudioConstraints() {
+    const want = mediaPrefs.audio;
+    if (!want) return;
+    let stuck = false;
+    for (const e of this.entries.values()) {
+      const t = this.pcOf(e)?.getSenders().find((x) => x.track?.kind === "audio")?.track;
+      if (!t) continue;
+      await t.applyConstraints(want).catch(() => {});
+      // Chrome often ignores echo/noise/gain changes on a live track: if the settings did not follow, re-acquire the mic.
+      const got = t.getSettings();
+      // Only compare what the browser reports: some omit a key, and undefined !== true would re-acquire every time.
+      for (const k of ["echoCancellation", "noiseSuppression", "autoGainControl"] as const) {
+        if (got[k] !== undefined && want[k] !== undefined && got[k] !== want[k]) stuck = true;
+      }
+    }
+    if (stuck) await this.switchMic(getDevice("mic"));
+  }
+
+  /** Cap (or, with undefined, uncap) what we send on every call's audio sender, live. */
+  applySendBitrate(bps: number | undefined) {
+    for (const e of this.entries.values()) {
+      const sender = this.pcOf(e)?.getSenders().find((x) => x.track?.kind === "audio");
+      if (!sender) continue;
+      const params = sender.getParameters();
+      const enc = params.encodings?.[0];
+      if (!enc || enc.maxBitrate === bps) continue;
+      if (bps === undefined) delete enc.maxBitrate;
+      else enc.maxBitrate = bps;
+      void sender.setParameters(params).catch(() => {});
+    }
+  }
+
+  /** Attach every call's audio again (the remote processor may now build, or drop, its graph). */
+  refreshRemoteAudio() {
+    for (const e of this.entries.values()) this.attachAudio(e);
+  }
+
+  /** The SDP this browser last sent for a call (the focused one by default); "" if none. */
+  localSdp(id?: string): string {
+    return ((this.entryOf(id)?.session.sessionDescriptionHandler as { sentSdp?: string } | undefined)?.sentSdp) ?? "";
   }
 
   /** Send tones on the focused call (or `opts.id`). Hooks may swallow a digit; every sent digit fires a `dtmf` event. */
@@ -1891,17 +1979,30 @@ class PhoneEngine {
     this.refreshVideo();
     const call = usePhone.getState().call;
     const vt = this.videoTransceiver();
-    if (!call || call.state !== "active" || !call.remoteVideo || !vt) return;
+    if (!call || call.state !== "active") return;
+    if (!call.remoteVideo || !vt) {
+      // no remote video expected: keep the stall watch disarmed so a later resume starts from a clean baseline
+      const w = this.videoWatches.get(call.id);
+      if (w) stepWatch(w, { now: Date.now(), videoBytes: w.videoBytes, audioBytes: w.audioBytes, expected: false });
+      return;
+    }
     let frames = 0;
+    let videoBytes = 0;
+    let audioBytes = 0;
     try {
-      const rep = await this.pc()!.getStats(vt.receiver.track);
+      const rep = await this.pc()!.getStats();
       rep.forEach((r) => {
-        if (r.type === "inbound-rtp" && r.kind === "video") frames += r.framesDecoded ?? 0;
+        if (r.type !== "inbound-rtp") return;
+        if (r.kind === "video") {
+          frames += r.framesDecoded ?? 0;
+          videoBytes += r.bytesReceived ?? 0;
+        } else if (r.kind === "audio") audioBytes += r.bytesReceived ?? 0;
       });
     } catch {
       return;
     }
     const now = Date.now();
+    this.watchVideo(call.id, vt, { now, videoBytes, audioBytes, expected: !call.held });
     if (frames > this.lastFrames) {
       this.lastFrames = frames;
       this.lastFrameAt = now;
@@ -1919,6 +2020,51 @@ class PhoneEngine {
       patchCall({ vstate: v });
       if (v === "none" && cur.camera) this.notify("No video from the other side. Staying on audio.");
     }
+  }
+
+  /** Stall self-recovery (#83): inbound video bytes stopped while audio flows. See videoWatch.ts for the policy.
+   * Step 1 asks the far end for a keyframe; step 2 renegotiates with an ICE restart. Audio is never touched. */
+  private watchVideo(id: string, vt: RTCRtpTransceiver, sample: WatchSample) {
+    const e = this.entries.get(id);
+    if (!e || e.session.state !== SessionState.Established) return;
+    let w = this.videoWatches.get(id);
+    if (!w) {
+      w = newWatch(sample.now);
+      this.videoWatches.set(id, w);
+      for (const k of [...this.videoWatches.keys()].slice(0, -10)) this.videoWatches.delete(k); // keep the last 10 calls
+    }
+    const act = stepWatch(w, { ...sample, restart: videoRestartEnabled() });
+    if (!act) return;
+    const secs = Math.round((sample.now - w.videoGrewAt) / 1000);
+    if (act === "keyframe") {
+      logEvent(`video stalled ${secs} s while audio flows: requesting a keyframe (attempt ${w.keyframes})`);
+      // chan_pjsip turns a SIP INFO picture_fast_update into a video update toward the other leg (RTCP FIR/PLI), the
+      // same relay the browser's own PLI takes; generateKeyFrame() refreshes OUR outgoing stream for the far end.
+      void e.session
+        .info({ requestOptions: { body: { contentDisposition: "render", contentType: "application/media_control+xml", content: FIR_XML } } })
+        .catch(() => {});
+      const snd = vt.sender as RTCRtpSender & { generateKeyFrame?: () => Promise<void> };
+      if (snd.track && typeof snd.generateKeyFrame === "function") void snd.generateKeyFrame().catch(() => {});
+      return;
+    }
+    if (this.recovering || e.holdOp || getCall(id)?.held) {
+      w.restarts--; // a hold/ICE operation is already renegotiating this call: not an attempt of ours
+      w.restartAt = -Infinity;
+      return;
+    }
+    logEvent(`video still stalled: renegotiating (ICE restart, attempt ${w.restarts})`);
+    const op = Promise.resolve(true).then(async () => {
+      const r = await this.sendHold(e, false, { iceRestart: true, timeout: 6000 });
+      logEvent(`video recovery ICE restart: ${r}`);
+      return r === "ok";
+    });
+    e.holdOp = op; // later hold/resume requests queue behind it
+    void op.finally(() => e.holdOp === op && (e.holdOp = undefined));
+  }
+
+  /** Debug/E2E: recovery attempts per call id (keyframe requests and renegotiations). */
+  videoRecoveries(): Record<string, { keyframes: number; restarts: number }> {
+    return Object.fromEntries([...this.videoWatches].map(([id, w]) => [id, { keyframes: w.keyframes, restarts: w.restarts }]));
   }
 
   /** Cap the video bitrate (kbps budget for a phone on cellular; Asterisk relays this as-is). */
@@ -2110,7 +2256,7 @@ class PhoneEngine {
         if (vc) out.video.codec = vc.mimeType;
       }
       if (r.type === "candidate-pair" && r.nominated && r.state === "succeeded") {
-        out.rttMs = Math.round((r.currentRoundTripTime ?? 0) * 1000);
+        out.rttMs = r.currentRoundTripTime === undefined ? 0 : Math.max(1, Math.round(r.currentRoundTripTime * 1000)); // 0 means unknown; a sub-millisecond loopback path counts as 1
         const l = report.get(r.localCandidateId);
         const rem = report.get(r.remoteCandidateId);
         if (l) out.localCandidate = `${l.candidateType} ${l.address ?? ""}:${l.port}`;
@@ -2128,5 +2274,19 @@ function describe(code: number, reason: string, ringing = false): { endReason: s
 }
 
 export const phone = new PhoneEngine();
+bindAudio(
+  {
+    setMediaPrefs: (p) => phone.setMediaPrefs(p),
+    setRemoteAudioProcessor: (fn) => phone.setRemoteAudioProcessor(fn),
+    applyAudioConstraints: () => phone.applyAudioConstraints(),
+    applySendBitrate: (bps) => phone.applySendBitrate(bps),
+    refreshRemoteAudio: () => phone.refreshRemoteAudio(),
+    onAnswered: (fn) => void events.on("answered", () => fn()),
+    onHeld: (fn) => void events.on("held", (_c, h) => fn(h)),
+    onEnded: (fn) => void events.on("ended", (_c, s) => fn(!s.failed || s.durationS > 0)),
+    liveCalls: () => phone["entries"].size,
+  },
+  { connect: connectTone, disconnect: disconnectTone, hold: holdTone },
+);
 // merge: tones.ts already registered window.dialdeck.ringtone()
 Object.assign(window as unknown as { dialdeck: PhoneEngine }, { dialdeck: Object.assign(phone, (window as unknown as { dialdeck?: object }).dialdeck ?? {}) });

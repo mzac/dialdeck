@@ -1,4 +1,5 @@
 import { LineChip } from "../components/LineChip";
+import Tips from "../components/Tips";
 import VoicemailButton from "../components/VoicemailButton";
 import AudioSheet from "../components/AudioSheet";
 import { Check, ClipboardPaste, Delete, Headphones, Keyboard, Phone, Video, X } from "lucide-react";
@@ -28,17 +29,30 @@ import { SLOT_DIGITS, useSpeedDial } from "../lib/speedDial";
 import { SpeedDialSheet } from "../components/settings/SpeedDialSection";
 import { toast } from "../lib/toast";
 import { getRegion } from "../phone/tones";
+import { useMode, useModeStore } from "../lib/modes";
+import KioskHome from "./KioskHome";
+import SimpleHome from "./SimpleHome";
 
 export { DIAG_CODE };
 
+/** The Phone page, or the reduced home for the user's mode (M3): kiosk grid, or simple home (also the guest's). */
 export default function PhonePage() {
+  const mode = useMode();
+  const loaded = useModeStore((s) => s.loaded);
+  if (!loaded) return null; // the mode decides the whole page: wait for it instead of flashing the full phone
+  if (mode === "kiosk") return <KioskHome />;
+  if (mode === "simple" || mode === "guest") return <SimpleHome />;
+  return <FullPhonePage />;
+}
+
+function FullPhonePage() {
   const call = usePhone((s) => s.call);
   // A page (walkie-talkie) call keeps the dialer on screen: the held button must not unmount, or its release would hang up.
   const paging = usePageSession((s) => s.s !== null);
   if (call && call.state !== "incoming" && !paging) return <InCall key={call.id} call={call} />;
   // Desktop: dialer on the left, favorites + recent calls on the right. Phones just get the dialer.
   return (
-    <div className="mx-auto h-full md:flex md:max-w-4xl md:gap-8 md:px-4">
+    <div className="mx-auto h-full md:flex md:max-w-4xl md:gap-8 md:px-4 min-[900px]:max-w-7xl">
       <div className="h-full min-w-0 md:w-96 md:shrink-0">
         <Dialer />
       </div>
@@ -362,6 +376,7 @@ function Dialer() {
       {reg === "registered" && upstream === "down" && <Banner tone="warn">{t("dialer.pbxDown")}</Banner>}
 
       <FirstRunChecklist />
+      <Tips />
       {/* The quick-action strips may not push the keypad and Call button off a phone screen: cap their height and let them
           scroll, and let the number area shrink when they are present. */}
       <div className="max-h-[28vh] shrink-0 overflow-y-auto overscroll-contain">

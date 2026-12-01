@@ -1,14 +1,19 @@
 import { ChevronLeft, Copy, Phone, Plus, QrCode, RefreshCw, ShieldAlert } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { api, type User } from "../api";
+import LineSharing from "../components/admin/LineSharing";
+import Announcements from "../components/admin/Announcements";
+import Templates from "../components/admin/Templates";
 import { useApp } from "../store";
 import PolicyEditor from "../components/PolicyEditor";
+import UserModeEditor from "../components/admin/UserModeEditor";
 import { useReauth } from "../components/Reauth";
 import { InviteLinks, SignInAnotherDevice } from "./Provision";
 import { ProfileForm, type ProfileEx } from "./Profiles";
+import StatusBadge from "../components/StatusBadge";
 
 /** GET /api/users also returns these; api.ts doesn't declare them yet. */
-type UserRow = User & { last_login_at?: string | null; lines_total?: number | null; lines_registered?: number | null; totp_enabled?: boolean };
+type UserRow = User & { last_login_at?: string | null; lines_total?: number | null; lines_registered?: number | null; totp_enabled?: boolean; passkey_count?: number };
 
 const WORDS = [
   "amber", "birch", "cedar", "delta", "ember", "fjord", "grove", "harbor", "iris", "jade", "kite", "lunar", "maple", "north",
@@ -108,7 +113,7 @@ export default function Users() {
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState("");
   const [managing, setManaging] = useState<User | null>(null);
-  const [panel, setPanel] = useState<{ id: number; kind: "reset" | "delete" | "totp" | "policy" | "qr" } | null>(null);
+  const [panel, setPanel] = useState<{ id: number; kind: "reset" | "delete" | "totp" | "policy" | "qr" | "mode" } | null>(null);
   const { ask, node: reauthNode } = useReauth();
 
   const load = () => api.get<UserRow[]>("/api/users").then(setUsers).catch((e) => setError(e.message));
@@ -158,6 +163,7 @@ export default function Users() {
               <span className="font-semibold">{u.username}</span>
               <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs text-muted">{u.role}</span>
               {u.totp_enabled && <span className="rounded-full bg-ok/15 px-2 py-0.5 text-xs text-ok">2FA</span>}
+              {!!u.passkey_count && <span className="rounded-full bg-ok/15 px-2 py-0.5 text-xs text-ok">{u.passkey_count === 1 ? "1 passkey" : `${u.passkey_count} passkeys`}</span>}
               {u.is_disabled && <span className="rounded-full bg-danger/15 px-2 py-0.5 text-xs text-danger">disabled</span>}
               {u.id === me?.id && <span className="text-xs text-muted">(you)</span>}
             </div>
@@ -166,9 +172,11 @@ export default function Users() {
               {!!u.lines_total && (
                 <>
                   {" · "}
-                  <span className={u.lines_registered === u.lines_total ? "text-ok" : "text-warn"}>
-                    {u.lines_registered}/{u.lines_total} line{u.lines_total === 1 ? "" : "s"} registered
-                  </span>
+                  <StatusBadge
+                    status={u.lines_registered === u.lines_total ? "registered" : "ringing"}
+                    label={`${u.lines_registered}/${u.lines_total} line${u.lines_total === 1 ? "" : "s"} registered`}
+                    className="align-middle"
+                  />
                 </>
               )}
             </div>
@@ -181,6 +189,12 @@ export default function Users() {
                 onClick={() => setPanel(panel?.id === u.id && panel.kind === "policy" ? null : { id: u.id, kind: "policy" })}
               >
                 <ShieldAlert size={14} /> Call restrictions
+              </button>
+              <button
+                className="btn-ghost min-h-9 px-3 text-sm"
+                onClick={() => setPanel(panel?.id === u.id && panel.kind === "mode" ? null : { id: u.id, kind: "mode" })}
+              >
+                Mode
               </button>
               <button
                 className="btn-ghost min-h-9 px-3 text-sm"
@@ -229,6 +243,7 @@ export default function Users() {
             </div>
             {panel?.id === u.id && panel.kind === "qr" && <SignInAnotherDevice userId={u.id} />}
             {panel?.id === u.id && panel.kind === "policy" && <PolicyEditor userId={u.id} username={u.username} />}
+            {panel?.id === u.id && panel.kind === "mode" && <UserModeEditor userId={u.id} username={u.username} isAdmin={u.role === "admin"} />}
             {panel?.id === u.id && panel.kind === "reset" && (
               <ResetPanel
                 u={u}
@@ -278,6 +293,9 @@ export default function Users() {
         ))}
       </ul>
       <InviteLinks users={users.map((x) => ({ id: x.id, username: x.username }))} />
+      <LineSharing />
+      <Templates />
+      <Announcements />
     </div>
   );
 }

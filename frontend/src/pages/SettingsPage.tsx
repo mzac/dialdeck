@@ -1,4 +1,10 @@
-import { Activity, Ban, Bell, BookUser, BellOff, ChevronRight, Download, Hash, KeyRound, LogOut, Monitor, Moon, Play, ScrollText, ShieldCheck, Stethoscope, Sun, Settings as SettingsIcon, Users as UsersIcon } from "lucide-react";
+import { Activity, LayoutDashboard, Ban, Bell, BookUser, BellOff, ChevronRight, Download, Hash, Info, KeyRound, LifeBuoy, LogOut, Play, ScrollText, ShieldCheck, Stethoscope, Settings as SettingsIcon, Users as UsersIcon, User as UserIcon } from "lucide-react";
+import AppearanceSection from "../components/settings/AppearanceSection";
+import TabsSection from "../components/settings/TabsSection";
+import AppLockSection from "../components/settings/AppLockSection";
+import ModeSection from "../components/settings/ModeSection";
+import HeadsetSection from "../components/settings/HeadsetSection";
+import AudioProcessingSection from "../components/settings/AudioProcessingSection";
 import { type FormEvent, Fragment, lazy, Suspense, useEffect, useState } from "react";
 import { api } from "../api";
 import { haptic, hapticsEnabled, hapticsSupported, setHapticsEnabled } from "../lib/haptics";
@@ -27,27 +33,93 @@ import IntercomSection from "../components/settings/IntercomSection";
 import PagingSection from "../components/settings/PagingSection";
 import DirectorySection from "../components/settings/DirectorySection";
 import { getLanguage, useT } from "../lib/i18n";
+import { consumeSettingsAnchor } from "../lib/settingsAnchor";
+import { signOutNow } from "../lib/signOut";
+import { prefersReducedMotion } from "../components/Sheet";
+import UserAvatar from "../components/UserAvatar";
 
 const Screening = lazy(() => import("./Screening"));
+const About = lazy(() => import("./About"));
+const Help = lazy(() => import("./Help"));
 
 export default function SettingsPage() {
   const t = useT();
-  const { user, theme, setTheme, setPage, logout } = useApp();
+  const { user, setPage } = useApp();
   const [pw, setPw] = useState(false);
   const [pwDone, setPwDone] = useState(false);
   const [screening, setScreening] = useState(false);
+  const [view, setView] = useState<"about" | "help" | null>(null);
+  const [confirmOut, setConfirmOut] = useState(false);
+  const inCall = !!usePhone((s) => s.call && s.call.state !== "ended");
+
+  /** One tap when idle; while a call is active, ask first (signing out hangs up). */
+  async function signOut() {
+    if (inCall && !confirmOut) {
+      setConfirmOut(true);
+      window.scrollTo({ top: 0 });
+      return;
+    }
+    await signOutNow(inCall);
+  }
+
+  // Deep link from the Account page (2FA / Devices): scroll to the section and focus it once Settings has rendered.
+  useEffect(() => {
+    const id = consumeSettingsAnchor();
+    if (!id) return;
+    // Some sections (Devices) render nothing until their data loads: retry for up to ~2 s.
+    let tries = 0;
+    let timer = 0;
+    const seek = () => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.scrollIntoView({ block: "start", behavior: prefersReducedMotion() ? "auto" : "smooth" });
+        el.focus({ preventScroll: true });
+      } else if (++tries < 20) timer = window.setTimeout(seek, 100);
+    };
+    timer = window.setTimeout(seek, 60);
+    return () => clearTimeout(timer);
+  }, []);
+
+  if (view) {
+    const Sub = view === "about" ? About : Help;
+    return (
+      <Suspense fallback={<p className="p-4 text-sm text-muted">{t("about.components.loading")}</p>}>
+        <Sub onBack={() => setView(null)} />
+      </Suspense>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-2xl space-y-4 p-4">
       <h1 className="text-xl font-semibold">{t("settings.title")}</h1>
 
       <section className="card divide-y divide-border">
-        <div className="px-4 py-3">
-          <div className="text-sm text-muted">Signed in as</div>
-          <div className="font-medium">
-            {user?.username} <span className="text-sm text-muted">· {user?.role}</span>
+        <div className="row-h flex items-center gap-3 px-4 py-3">
+          <UserAvatar size={40} />
+          <div className="min-w-0 flex-1">
+            <div className="text-sm text-muted">{t("settings.signedInAs")}</div>
+            <div className="flex min-w-0 items-baseline gap-1 font-medium">
+              <span className="truncate" title={user?.username}>{user?.username}</span>
+              <span className="shrink-0 text-sm text-muted">· {user?.role}</span>
+            </div>
           </div>
+          <button className="btn-ghost min-h-11 shrink-0 px-3 text-danger" aria-label={t("settings.signOutAria")} onClick={() => void signOut()}>
+            <LogOut size={18} /> <span className="max-[360px]:hidden">{t("settings.signOut")}</span>
+          </button>
         </div>
+        {confirmOut && inCall && (
+          <div role="alertdialog" aria-label={t("settings.signOutCall")} className="space-y-2 bg-surface-2 px-4 py-3">
+            <p className="text-sm">{t("settings.signOutCall")}</p>
+            <div className="flex gap-2">
+              <button className="btn-danger min-h-11 flex-1 text-sm" onClick={() => void signOut()}>
+                {t("settings.signOutConfirm")}
+              </button>
+              <button className="btn-ghost min-h-11 flex-1 text-sm" onClick={() => setConfirmOut(false)}>
+                {t("settings.signOutCancel")}
+              </button>
+            </div>
+          </div>
+        )}
         {/* Sorted by label at render time, in the UI language: new rows land in place automatically. */}
         {[
           {
@@ -57,6 +129,9 @@ export default function SettingsPage() {
                 <Screening />
               </Suspense>
             ),
+          },
+          {
+            key: "account", icon: UserIcon, label: t("account.title"), onClick: () => setPage("account"),
           },
           {
             key: "password", icon: KeyRound, label: "Change password", onClick: () => setPw(!pw),
@@ -79,9 +154,12 @@ export default function SettingsPage() {
           { key: "features", icon: Hash, label: t("features.title"), onClick: () => setPage("features") },
           { key: "status", icon: Activity, label: "Connection status", onClick: () => setPage("status") },
           { key: "diag", icon: Stethoscope, label: "Diagnostics", onClick: () => setPage("diag") },
+          { key: "about", icon: Info, label: t("about.title"), onClick: () => setView("about") },
+          { key: "help", icon: LifeBuoy, label: t("help.title"), onClick: () => setView("help") },
           { key: "logs", admin: true, icon: ScrollText, label: "Logs", onClick: () => setPage("logs") },
           { key: "adminsettings", admin: true, icon: SettingsIcon, label: "Server settings (admin)", onClick: () => setPage("adminsettings") },
           { key: "users", admin: true, icon: UsersIcon, label: "Users", onClick: () => setPage("users") },
+          { key: "adminboard", admin: true, icon: LayoutDashboard, label: t("board.title"), onClick: () => setPage("adminboard") },
           { key: "directory", admin: true, icon: BookUser, label: t("directory.admin.title"), onClick: () => setPage("directory") },
         ]
           .filter((r) => !r.admin || user?.role === "admin")
@@ -110,32 +188,22 @@ export default function SettingsPage() {
       <RingingSection />
       <SpeedDialSection />
       <IntercomSection />
+      <HeadsetSection />
       <InCallSection />
       <HistorySection />
       <PagingSection />
       <AudioDevices />
+      <AudioProcessingSection />
 
-      <section className="card p-4">
-        <div className="label">Theme</div>
-        <div className="grid grid-cols-3 gap-2">
-          {(
-            [
-              ["system", "Auto", Monitor],
-              ["light", "Light", Sun],
-              ["dark", "Dark", Moon],
-            ] as const
-          ).map(([id, label, Icon]) => (
-            <button key={id} onClick={() => setTheme(id)} className={`btn min-h-11 text-sm ${theme === id ? "bg-accent text-accent-fg" : "bg-surface-2"}`}>
-              <Icon size={16} /> {label}
-            </button>
-          ))}
-        </div>
-      </section>
+      <AppearanceSection />
+      <TabsSection />
+      <ModeSection />
+      <AppLockSection />
 
       {hapticsSupported() && <HapticsToggle />}
 
-      <button className="btn-ghost w-full text-danger" onClick={() => void logout()}>
-        <LogOut size={18} /> Sign out
+      <button className="btn-ghost w-full text-danger" onClick={() => void signOut()}>
+        <LogOut size={18} /> {t("settings.signOut")}
       </button>
       <p className="text-center text-xs text-muted">
         Tip: add DialDeck to your home screen for a full-screen phone. Keep the app open to receive calls.
@@ -146,7 +214,7 @@ export default function SettingsPage() {
 
 function Row({ icon: Icon, label, onClick }: { icon: typeof KeyRound; label: string; onClick: () => void }) {
   return (
-    <button onClick={onClick} className="flex min-h-12 w-full items-center gap-3 px-4 text-start active:bg-surface-2">
+    <button onClick={onClick} className="row-h flex w-full items-center gap-3 px-4 text-start active:bg-surface-2">
       <Icon size={18} className="text-muted" />
       <span className="flex-1">{label}</span>
       <ChevronRight size={18} className="text-muted rtl:-scale-x-100" />
@@ -207,7 +275,7 @@ function AccountSecurity() {
         )}
         {msg && <p className={`text-sm ${msg.ok ? "text-ok" : "text-danger"}`}>{msg.text}</p>}
       </section>
-      <section aria-label={t("settings.twoFactor")} className="space-y-2">
+      <section id="settings-twofa" tabIndex={-1} aria-label={t("settings.twoFactor")} className="scroll-mt-4 space-y-2 outline-none">
         <h2 className="px-1 text-sm font-medium text-muted">{t("settings.twoFactor")}</h2>
         <TotpSetup />
       </section>

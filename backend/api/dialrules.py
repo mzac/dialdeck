@@ -20,7 +20,7 @@ from ..schemas import (
     validate_cid_privacy,
 )
 from ..models import ProfileSettings, SipProfile, User
-from ..profiles import sync_asterisk
+from ..profiles import accessible_profile, sync_asterisk
 
 router = APIRouter(prefix="/api/profiles", tags=["settings"])
 admin_router = APIRouter(prefix="/api/users/{user_id}/profiles", tags=["settings"])
@@ -70,17 +70,34 @@ def settings_out(row: ProfileSettings | None, owner_id: int) -> dict:
     }
 
 
-async def _load(db: AsyncSession, owner_id: int, profile_id: int) -> dict:
-    profile = await db.get(SipProfile, profile_id)
-    if not profile or profile.owner_id != owner_id:
-        raise HTTPException(404, "Account not found")
-    return settings_out(await db.get(ProfileSettings, profile_id), owner_id)
+async def _line(db: AsyncSession, user: User, profile_id: int, write: bool) -> SipProfile:
+    try:
+        return await accessible_profile(db, user, profile_id, write=write)
+    except HTTPException:
+        raise HTTPException(404, "Account not found") from None
 
 
-async def _save(db: AsyncSession, owner_id: int, profile_id: int, body: SettingsIn) -> dict:
-    profile = await db.get(SipProfile, profile_id)
-    if not profile or profile.owner_id != owner_id:
-        raise HTTPException(404, "Account not found")
+async def _load(db: AsyncSession, user: User, profile_id: int) -> dict:
+    profile = await _line(db, user, profile_id, write=False)
+    out = settings_out(await db.get(ProfileSettings, profile_id), profile.owner_id)
+    if (
+        profile.owner_id != user.id  # owner-only: display redaction after accessible_profile() already granted access
+    ):  # owner-only view; a member of a shared line: colour and video only, none of the owner's settings
+        out = {**out, "voicemail_number": "", "dial_rules": _rules_dict(DialRules()), "alert_info": "off"}
+        out |= {"cid_privacy": "none", "cid_prefix": ""}
+    return out
+
+
+async def _target(db: AsyncSession, user_id: int) -> User:
+    target = await db.get(User, user_id)
+    if not target:
+        raise HTTPException(404, "User not found")
+    return target
+
+
+async def _save(db: AsyncSession, owner: User, profile_id: int, body: SettingsIn) -> dict:
+    owner_id = owner.id
+    await _line(db, owner, profile_id, write=True)  # members can't change a shared line
     row = await db.get(ProfileSettings, profile_id)
     before = settings_out(row, owner_id)
     voicemail = before["voicemail_number"] if body.voicemail_number is None else body.voicemail_number
@@ -132,21 +149,21 @@ async def _save(db: AsyncSession, owner_id: int, profile_id: int, body: Settings
 
 @router.get("/{profile_id}/settings")
 async def get_settings(profile_id: int, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
-    return await _load(db, user.id, profile_id)
+    return await _load(db, user, profile_id)
 
 
 @router.put("/{profile_id}/settings")
 async def put_settings(
     profile_id: int, body: SettingsIn, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)
 ):
-    return await _save(db, user.id, profile_id, body)
+    return await _save(db, user, profile_id, body)
 
 
 @admin_router.get("/{profile_id}/settings")
 async def admin_get_settings(
     user_id: int, profile_id: int, _: User = Depends(require_admin), db: AsyncSession = Depends(get_db)
 ):
-    return await _load(db, user_id, profile_id)
+    return await _load(db, await _target(db, user_id), profile_id)
 
 
 @admin_router.put("/{profile_id}/settings")
@@ -157,4 +174,4 @@ async def admin_put_settings(
     _: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    return await _save(db, user_id, profile_id, body)
+    return await _save(db, await _target(db, user_id), profile_id, body)

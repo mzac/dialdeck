@@ -1,11 +1,14 @@
-import { Download, GitMerge, Phone, Plus, Upload } from "lucide-react";
+import { BookUser, Download, GitMerge, Phone, Plus, Upload } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Avatar from "../components/Avatar";
 import AzScrubber from "../components/AzScrubber";
+import EmptyState from "../components/EmptyState";
+import PullToRefresh from "../components/PullToRefresh";
+import { SkeletonList } from "../components/Skeleton";
 import ContactDetail from "../components/ContactDetail";
 import ImportContacts from "../components/ImportContacts";
 import MergeSheet from "../components/MergeSheet";
-import { findDuplicates } from "../lib/contacts";
+import { findDuplicates, matcher } from "../lib/contacts";
 import { downloadExport } from "../lib/vcard";
 import { type Contact, openAddContact, useContacts } from "../lib/contactsStore";
 import { badgeLabel } from "../lib/badgeLabel";
@@ -19,16 +22,6 @@ const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: tr
 const letterOf = (name: string) => {
   const c = Array.from(name.trim().normalize("NFD"))[0]?.toUpperCase() ?? "#";
   return /\p{L}/u.test(c) ? c : "#";
-};
-
-const matcher = (q: string) => {
-  const needle = q.trim().toLowerCase();
-  const digits = needle.replace(/\D/g, "");
-  return (c: Contact) =>
-    !needle ||
-    c.name.toLowerCase().includes(needle) ||
-    c.company.toLowerCase().includes(needle) ||
-    c.numbers.some((n) => n.number.toLowerCase().includes(needle) || (digits.length > 1 && n.digits.includes(digits)));
 };
 
 export default function Contacts() {
@@ -90,6 +83,7 @@ export default function Contacts() {
   if (opened) return <ContactDetail contact={opened} onBack={() => setOpen(null)} />;
 
   return (
+    <PullToRefresh onRefresh={load}>
     <div className="mx-auto max-w-2xl p-4">
       <div className="mb-3 flex items-center gap-2">
         <input
@@ -140,7 +134,15 @@ export default function Contacts() {
           </button>
         </p>
       )}
-      {loaded && contacts.length === 0 && srcGroups.length === 0 && <p className="py-8 text-center text-muted">No contacts yet. Tap + to add one.</p>}
+      {!loaded && <SkeletonList />}
+      {loaded && contacts.length === 0 && srcGroups.length === 0 && (
+        <EmptyState
+          icon={<BookUser size={32} />}
+          title={t("motion.empty.contacts")}
+          hint={t("motion.empty.contactsHint")}
+          action={{ label: t("motion.empty.contactsAction"), onClick: () => setImporting(true) }}
+        />
+      )}
       {contacts.length > 0 && groups.length === 0 && srcGroups.length === 0 && <p className="py-8 text-center text-muted">No matches.</p>}
       {shown.map(([letter, list]) => (
         <section key={letter} id={`az-${letter}`} aria-label={t("directory.az.section", { letter })} className="scroll-mt-1">
@@ -148,7 +150,7 @@ export default function Contacts() {
           <ul className="card mb-3 divide-y divide-border overflow-hidden">
             {list.map((c) => (
               <li key={c.id}>
-                <button className="flex w-full items-center gap-3 px-3 py-2.5 text-left" onClick={() => setOpen({ id: c.id })}>
+                <button className="row-h flex w-full items-center gap-3 px-3 py-2.5 text-left" onClick={() => setOpen({ id: c.id })}>
                   <Avatar name={c.name} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{c.name}</span>
@@ -171,7 +173,7 @@ export default function Contacts() {
           <ul className="card mb-3 divide-y divide-border overflow-hidden">
             {s.contacts.map((c) => (
               <li key={c.id} className="flex items-center">
-                <button className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left" onClick={() => setOpen({ id: c.id, source: s.id })}>
+                <button className="row-h flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left" onClick={() => setOpen({ id: c.id, source: s.id })}>
                   <Avatar name={c.name} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{c.name}</span>
@@ -197,5 +199,6 @@ export default function Contacts() {
       ))}
       {contacts.length >= RAIL_MIN && groups.length > 1 && <AzScrubber letters={groups.map(([l]) => l)} onJump={jump} />}
     </div>
+    </PullToRefresh>
   );
 }

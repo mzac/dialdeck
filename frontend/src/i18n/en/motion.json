@@ -1,0 +1,23 @@
+{
+  "motion.loading": "Loading",
+  "motion.refreshing": "Refreshing",
+  "motion.sheet.drag": "Drag down to close",
+  "motion.empty.recents": "No calls yet",
+  "motion.empty.recentsHint": "Calls you make and receive show up here.",
+  "motion.empty.recentsAction": "Make a call",
+  "motion.empty.contacts": "No contacts yet",
+  "motion.empty.contactsHint": "Import a vCard or CSV file, or tap + to add one.",
+  "motion.empty.contactsAction": "Import",
+  "motion.empty.favorites": "No favorites yet",
+  "motion.empty.favoritesHint": "Add one, or tap the star on a recent call or a typed number.",
+  "motion.empty.favoritesAction": "Add a favorite",
+  "motion.tabs.title": "Tabs",
+  "motion.tabs.first": "Open this tab first",
+  "motion.tabs.firstHint": "What opens when you start DialDeck without a link to a page.",
+  "motion.tabs.visible": "Show {name} in the tab bar",
+  "motion.tabs.up": "Move {name} up",
+  "motion.tabs.down": "Move {name} down",
+  "motion.tabs.reset": "Reset tabs",
+  "motion.keytones": "Key tones",
+  "motion.keytonesHint": "Play a tone when you press a dial pad key."
+}

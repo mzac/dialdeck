@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { toast } from "../lib/toast";
+import Sheet from "./Sheet";
 
 /** Small bottom sheet to name (or edit/delete) a favorite. Replaces browser prompt()/alert(). */
 export default function FavoriteSheet({
@@ -42,33 +42,19 @@ export default function FavoriteSheet({
     }
   };
 
-  return createPortal(
-    <div
-      className="fixed inset-0 z-40 flex items-end justify-center bg-black/50 md:items-center"
-      onClick={(e) => {
-        e.stopPropagation();
-        if (e.target === e.currentTarget) onClose();
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") {
-          e.stopPropagation();
-          onClose();
-        }
+  return (
+    <Sheet
+      label={title}
+      onClose={onClose}
+      className="max-w-sm"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (name.trim() && number.trim()) void run(async () => {
+            await onSave(name.trim(), number.trim());
+            toast(initialName || numberEditable ? "Saved" : "Favorite added", { tone: "success" });
+          });
       }}
     >
-      <form
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        className="pb-safe w-full max-w-sm space-y-3 rounded-t-2xl bg-surface p-4 shadow-xl md:rounded-2xl"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (name.trim() && number.trim()) void run(async () => {
-              await onSave(name.trim(), number.trim());
-              toast(initialName || numberEditable ? "Saved" : "Favorite added", { tone: "success" });
-            });
-        }}
-      >
         <div className="font-semibold">{title}</div>
         <div>
           <label className="label" htmlFor="fav-name">
@@ -100,8 +86,6 @@ export default function FavoriteSheet({
             Save
           </button>
         </div>
-      </form>
-    </div>,
-    document.body,
+    </Sheet>
   );
 }

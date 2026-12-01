@@ -6,19 +6,19 @@ import re
 import secrets
 import time
 from collections import OrderedDict
+from collections.abc import Callable
 from urllib.parse import unquote
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
-from .. import config, database
-from sqlalchemy import select
-
+from .. import answered, config, database
 from .. import sso
+from ..profiles import accessible_ids
 from ..auth import COOKIE_NAME, SocketHandle, register_socket, token_sid, token_via, unregister_socket
 from ..csrf import origin_matches, origin_mismatch_detail
-from ..models import SipProfile
+from .. import modes
 from ..deps import user_from_cookie
 
 router = APIRouter()
@@ -30,8 +30,9 @@ log = logging.getLogger("dialdeck.ws")
 # existing dialog. Asterisk would honour a Call-ID it knows from any user, so the proxy only lets a browser name
 # dialogs it has itself seen on THIS websocket (one websocket == one user and one line).
 
-_COMPACT = {"i": "call-id", "r": "refer-to", "v": "via", "f": "from", "t": "to"}
+_COMPACT = {"i": "call-id", "r": "refer-to", "v": "via", "f": "from", "t": "to", "m": "contact"}
 _MAX_DIALOGS = 500
+RETRACT_WINDOW = 3.0  # seconds: a BYE this soon after the ACK means the leg lost the race
 _FRAME_LIMIT = 65536
 _REPLACES_RE = re.compile(r"replaces\s*=\s*([^&>\s]+)", re.I)
 _TAG_RE = re.compile(r";\s*tag\s*=\s*([^;>\s,]+)", re.I)
@@ -180,6 +181,10 @@ def _split_replaces(value: str) -> tuple[str, set[str]]:
     return parts[0], tags
 
 
+class _LineRevoked(Exception):
+    """A shared line this socket could use was unshared."""
+
+
 class _SessionEnded(Exception):
     pass
 
@@ -192,7 +197,16 @@ class ReplacesGuard:
     up Call-IDs or tags, and Replaces must match a recorded pair exactly (either orientation).
     """
 
-    def __init__(self) -> None:
+    def __init__(
+        self, on_answer: Callable[[str], None] | None = None, on_retract: Callable[[str], None] | None = None
+    ) -> None:
+        # on_answer(uid): this socket's 2xx to an incoming call was ACKed by Asterisk, i.e. its leg won the Dial().
+        # on_retract(uid): Asterisk hung that leg up right after the ACK (a second device answered a moment earlier).
+        self.on_answer = on_answer
+        self.on_retract = on_retract
+        self._answered: OrderedDict[str, str] = OrderedDict()  # Call-ID -> uid, our 2xx sent, ACK not seen yet
+        self._acked: OrderedDict[str, tuple[str, float]] = OrderedDict()  # Call-ID -> (uid, time of the ACK)
+        self._uid: OrderedDict[str, str] = OrderedDict()  # Call-ID of an Asterisk INVITE -> its X-DialDeck-Uid
         self.dialogs: OrderedDict[str, set[frozenset[str]]] = OrderedDict()
         self._out: OrderedDict[str, str] = OrderedDict()  # Call-ID -> from tag of a browser INVITE, unconfirmed
         self._in: OrderedDict[str, str] = OrderedDict()  # Call-ID -> from tag of an Asterisk INVITE, unanswered
@@ -216,6 +230,18 @@ class ReplacesGuard:
             return
         start, h = msg
         cid = h["call-id"][0].strip()
+        verb = start.split(" ", 1)[0].upper()
+        if verb == "ACK" and cid in self._answered:
+            uid = self._answered.pop(cid)
+            self._acked[cid] = (uid, time.monotonic())
+            self._cap(self._acked)
+            if self.on_answer:
+                self.on_answer(uid)
+        elif verb in ("BYE", "CANCEL"):
+            self._answered.pop(cid, None)  # hung up before it was ever confirmed
+            hit = self._acked.pop(cid, None)
+            if hit and time.monotonic() - hit[1] < RETRACT_WINDOW and self.on_retract:
+                self.on_retract(hit[0])  # torn down right after the ACK: Asterisk bridged another leg, not this one
         if start.upper().startswith("SIP/2.0"):
             if cid in self._out and 100 < _status(start) < 300 and _method(start, h) == "INVITE":
                 if _tag(h, "from") == self._out[cid] and _tag(h, "to"):
@@ -223,6 +249,10 @@ class ReplacesGuard:
         elif start.upper().startswith("INVITE ") and not _tag(h, "to") and _tag(h, "from"):
             self._in[cid] = _tag(h, "from")
             self._cap(self._in)
+            uid = (h.get("x-dialdeck-uid") or [""])[0].strip()
+            if uid:
+                self._uid[cid] = uid
+                self._cap(self._uid)
 
     def from_browser(self, raw: str) -> tuple[bool, dict[str, list[str]] | None, str]:
         """Check a browser frame. Returns (allowed, headers, start line); headers is None for non-SIP frames."""
@@ -244,6 +274,9 @@ class ReplacesGuard:
             if cid in self._in and 100 < _status(start) < 300 and _method(start, headers) == "INVITE":
                 if _tag(headers, "from") == self._in[cid]:
                     self._confirm(cid, self._in[cid], _tag(headers, "to"))
+                    if 200 <= _status(start) < 300 and cid in self._uid:
+                        self._answered[cid] = self._uid.pop(cid)  # only counts once Asterisk ACKs it
+                        self._cap(self._answered)
             return True, headers, start
         refs: list[str] = list(headers.get("replaces", []))
         for v in headers.get("refer-to", []):
@@ -260,6 +293,65 @@ class ReplacesGuard:
             self._out[headers["call-id"][0].strip()] = _tag(headers, "from")
             self._cap(self._out)
         return True, headers, start
+
+
+# ---- REGISTER guard ------------------------------------------------------------------------------------------------
+# Every socket on a shared line registers as the same pN-web AOR, so one member's REGISTER could otherwise hurt the
+# others: `Contact: *` with `Expires: 0` removes every contact (the owner's too), and many distinct Contact URIs would
+# push the owner's out through remove_existing/max_contacts. SIP.js sends one Contact URI per UA (and, on a plain
+# unregister, the same one with Expires: 0), so a socket may use at most MAX_CONTACTS_PER_SOCKET distinct ones.
+
+MAX_CONTACTS_PER_SOCKET = 2
+_CONTACT_URI = re.compile(r"<([^>]*)>|([^\s<>;,]+)")
+
+
+def contact_uris(values: list[str]) -> list[str] | None:
+    """Distinct (lower-cased) Contact URIs of a REGISTER, or None when any Contact is the wildcard `*`."""
+    out: list[str] = []
+    for v in values:
+        if v.strip() == "*":
+            return None
+        for part in _split_contacts(v):
+            m = _CONTACT_URI.search(part)
+            uri = (m.group(1) or m.group(2) or "").strip().lower() if m else ""
+            if uri == "*":
+                return None
+            if uri and uri not in out:
+                out.append(uri)
+    return out
+
+
+def _split_contacts(v: str) -> list[str]:
+    parts, depth, cur = [], False, ""
+    for ch in v:
+        if ch == "<":
+            depth = True
+        elif ch == ">":
+            depth = False
+        if ch == "," and not depth:
+            parts.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    return [*parts, cur]
+
+
+class RegisterGuard:
+    """Per-socket: refuses wildcard REGISTERs and more than MAX_CONTACTS_PER_SOCKET distinct Contact URIs."""
+
+    def __init__(self) -> None:
+        self.seen: set[str] = set()
+
+    def allows(self, start: str, headers: dict[str, list[str]]) -> bool:
+        if start.split(" ", 1)[0].upper() != "REGISTER":
+            return True
+        uris = contact_uris(headers.get("contact", []))
+        if uris is None:
+            return False
+        if len(self.seen | set(uris)) > MAX_CONTACTS_PER_SOCKET:
+            return False
+        self.seen.update(uris)
+        return True
 
 
 def forbidden_response(start: str, headers: dict[str, list[str]], status: int = 403) -> str | None:
@@ -286,7 +378,7 @@ def forbidden_response(start: str, headers: dict[str, list[str]], status: int = 
 
 # ---- Endpoint binding ----------------------------------------------------------------------------------------
 # The browser legs are Asterisk endpoints pN-web (N = profile id). A socket may only talk as the endpoints of profiles
-# its own user owns: any frame naming another profile's endpoint (From/To/Contact/Authorization username/request URI,
+# its own user owns or that an admin shared with them (a shared line is the SAME pN-web; nothing else opens up): any frame naming another profile's endpoint (From/To/Contact/Authorization username/request URI,
 # percent-encoded or not) is refused, so a signed-in user can't REGISTER as, or call through, someone else's line even
 # if they somehow learned that line's browser password.
 
@@ -304,8 +396,9 @@ def foreign_endpoints(raw: str, own: set[int]) -> set[int]:
 
 
 async def _own_profile_ids(user_id: int) -> set[int]:
+    """Lines this user may speak as: their own plus the ones shared with them."""
     async with database.SessionLocal() as db:
-        return set((await db.scalars(select(SipProfile.id).where(SipProfile.owner_id == user_id))).all())
+        return await accessible_ids(db, user_id)
 
 
 def _same_origin(ws: WebSocket) -> bool:
@@ -323,7 +416,10 @@ async def _ws_user(ws: WebSocket, token: str | None, verify_exp: bool = True):
     at the cookie's absolute expiry: `verify_exp=False` re-checks revocation only (the expiry gates the open)."""
     async with database.SessionLocal() as db:
         if sso.proxy_header_active(ws):
-            return await sso.proxy_user(ws, db)
+            user = await sso.proxy_user(ws, db)
+            if user and await modes.expire_if_due(db, user):  # same guest-expiry rule as the cookie path (deps.py)
+                return None
+            return user
         if sso.request_from_trusted_proxy(ws) and token_via(token, verify_exp) == "proxy":
             return None
         return await user_from_cookie(token, db, verify_exp)
@@ -353,7 +449,10 @@ async def ws_sip(ws: WebSocket):
 
     await ws.accept(subprotocol="sip")
 
-    guard = ReplacesGuard()
+    guard = ReplacesGuard(
+        on_answer=lambda uid: answered.note(uid, user.id), on_retract=lambda uid: answered.retract(uid, user.id)
+    )
+    reg_guard = RegisterGuard()
 
     async def browser_to_asterisk():
         while True:
@@ -377,6 +476,13 @@ async def ws_sip(ws: WebSocket):
                 )
                 parsed = parse_sip(raw)
                 resp = forbidden_response(parsed[0], parsed[1]) if parsed else None
+                if resp:
+                    await ws.send_text(resp)
+                continue
+            parsed_reg = parse_sip(raw) if raw.lstrip("\r\n")[:9].upper() == "REGISTER " else None
+            if parsed_reg and not reg_guard.allows(*parsed_reg):
+                log.warning("user %s: blocked a REGISTER with a wildcard or too many Contact URIs", user.id)
+                resp = forbidden_response(parsed_reg[0], parsed_reg[1])
                 if resp:
                     await ws.send_text(resp)
                 continue
@@ -410,6 +516,9 @@ async def ws_sip(ws: WebSocket):
             current = await _ws_user(ws, token, verify_exp=False)
             if not current or current.id != user.id or current.must_change_password:
                 raise _SessionEnded
+            held = await _own_profile_ids(user.id)
+            if own - held:  # a line was unshared (or deleted): drop this socket; it reconnects with what is left
+                raise _LineRevoked
 
     tasks = [
         asyncio.create_task(browser_to_asterisk()),
@@ -429,6 +538,8 @@ async def ws_sip(ws: WebSocket):
             not t.cancelled() and isinstance(t.exception(), _SessionEnded) for t in done
         ):
             close_code = 4401
+        elif any(not t.cancelled() and isinstance(t.exception(), _LineRevoked) for t in done):
+            close_code = 1008
     except (WebSocketDisconnect, ConnectionClosed):
         pass
     finally:

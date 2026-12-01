@@ -1,5 +1,7 @@
 import { LineColorPicker } from "../components/LineChip";
 import DialRulesEditor from "../components/DialRulesEditor";
+import StatusBadge, { type Status } from "../components/StatusBadge";
+import TemplatePicker from "../components/TemplatePicker";
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronLeft, Eye, EyeOff, Link2, Loader2, Plus, SlidersHorizontal, Star } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { absUrl } from "../lib/base";
@@ -7,7 +9,9 @@ import { api, type Codec, type Profile } from "../api";
 import { humanSipError, humanTransportError } from "../lib/sipErrors";
 import { findPreset, PRESETS } from "../lib/presets";
 import { canVideo } from "../lib/videoDevices";
-import { useT } from "../lib/i18n";
+import { type MessageKey, useT } from "../lib/i18n";
+import HelpTip from "../components/HelpTip";
+import { startDemo } from "../phone/demo";
 import { type LineAlertMode } from "../lib/alertInfo";
 import { type PrivacyMode, setLineAlertMode, setLinePrivacyMode } from "../lib/intercom";
 import { phone } from "../phone/engine";
@@ -21,20 +25,21 @@ const CODECS: { id: Codec; label: string }[] = [
 ];
 
 /** The API also reports needs_password (saved password can't be decrypted); api.ts doesn't know it yet. */
-export type ProfileEx = Profile & { needs_password?: boolean };
+export type ProfileEx = Profile & { needs_password?: boolean; /** an admin shared this line with you: read-only */ shared?: boolean };
 
 type Registration = { upstream: string; detail?: string };
 type Phase = "form" | "verifying" | "ok" | "rejected" | "unreachable" | "unknown";
 
-function upstreamLabel(s: string | undefined) {
-  if (!s) return { text: "Unknown", cls: "bg-surface-2 text-muted" };
-  if (s === "Registered") return { text: "Registered", cls: "bg-ok/15 text-ok" };
-  if (s === "Rejected") return { text: "Rejected: check password", cls: "bg-danger/15 text-danger" };
-  if (s === "Not configured") return { text: "Disabled", cls: "bg-surface-2 text-muted" };
-  return { text: s, cls: "bg-warn/15 text-warn" };
+function upstreamLabel(s: string | undefined): { text: string; status: Status } {
+  if (!s) return { text: "Unknown", status: "offline" };
+  if (s === "Registered") return { text: "Registered", status: "registered" };
+  if (s === "Rejected") return { text: "Rejected: check password", status: "failing" };
+  if (s === "Not configured") return { text: "Disabled", status: "offline" };
+  return { text: s, status: "ringing" };
 }
 
 export default function Profiles() {
+  const t = useT();
   const { profiles, status, activeProfileId, setActiveProfile, loadProfiles, loadStatus } = useApp();
   const [editing, setEditing] = useState<ProfileEx | "new" | null>(() => {
     if (!useApp.getState().openNewProfile) return null;
@@ -60,19 +65,26 @@ export default function Profiles() {
     <div className="mx-auto max-w-2xl p-4">
       <div className="mb-3 flex items-center justify-between">
         <h1 className="text-xl font-semibold">SIP accounts</h1>
-        <button className="btn-primary min-h-10 px-3 text-sm" onClick={() => setEditing("new")}>
-          <Plus size={18} /> Add
-        </button>
+        <div className="flex items-center gap-2">
+          <TemplatePicker onAdded={() => void loadProfiles().then(() => window.setTimeout(loadStatus, 1500))} />
+          <button className="btn-primary min-h-10 px-3 text-sm" onClick={() => setEditing("new")}>
+            <Plus size={18} /> Add
+          </button>
+        </div>
       </div>
       {profiles.length === 0 && (
         <p className="card p-6 text-center text-muted">
           No accounts yet. Add the SIP extension or provider account this phone should use. It's the same details you'd put in a desk phone.
+          <span className="mt-3 block text-sm">{t("onboarding.demo.hint")}</span>
+          <button type="button" className="btn-ghost mt-2 min-h-10 px-3 text-sm" onClick={startDemo}>
+            {t("onboarding.demo.try")}
+          </button>
         </p>
       )}
       <ul className="space-y-3">
         {(profiles as ProfileEx[]).map((p) => {
           const st = p.needs_password
-            ? { text: "Re-enter password", cls: "bg-danger/15 text-danger" }
+            ? { text: "Re-enter password", status: "failing" as Status }
             : upstreamLabel(status?.profiles.find((s) => s.id === p.id)?.upstream);
           const active = p.id === activeProfileId;
           return (
@@ -83,18 +95,25 @@ export default function Profiles() {
                     <span className="truncate font-semibold">{p.label}</span>
                     {p.is_default && <Star size={14} className="shrink-0 fill-warn text-warn" aria-label="Default" />}
                   </div>
-                  <div className="truncate text-sm text-muted">
-                    {p.username}@{p.domain || p.server_host}
-                  </div>
-                  <span className={`mt-2 inline-block rounded-full px-2 py-0.5 text-xs font-medium ${st.cls}`}>{st.text}</span>
+                  {p.shared ? (
+                    <div className="text-sm text-muted">{t("shares.badge")}</div>
+                  ) : (
+                    <div className="truncate text-sm text-muted">
+                      {p.username}@{p.domain || p.server_host}
+                    </div>
+                  )}
+                  <StatusBadge status={st.status} label={st.text} className="mt-2" />
+                  {p.shared && <p className="mt-2 text-xs text-muted">{t("shares.hint")}</p>}
                   {p.needs_password && (
                     <p className="mt-2 text-xs text-danger">The saved password can't be read (the server key changed). Edit the account and enter it again.</p>
                   )}
                 </div>
                 <div className="flex shrink-0 flex-col gap-2">
-                  <button className="btn-ghost min-h-9 px-3 text-sm" onClick={() => setEditing(p)}>
-                    Edit
-                  </button>
+                  {!p.shared && (
+                    <button className="btn-ghost min-h-9 px-3 text-sm" onClick={() => setEditing(p)}>
+                      Edit
+                    </button>
+                  )}
                   {p.is_enabled && !active && (
                     <button className="btn-ghost min-h-9 px-3 text-sm" onClick={() => setActiveProfile(p.id)}>
                       Use
@@ -428,7 +447,7 @@ export function ProfileForm({
             <Field label="Port" hint="Leave empty for 5060, or the port DNS SRV records give for a domain.">
               <input className="input" type="number" inputMode="numeric" min={1} max={65535} value={f.server_port ?? ""} placeholder="Auto" onChange={(e) => up("server_port", e.target.value === "" ? null : Number(e.target.value))} />
             </Field>
-            <Field label="Transport">
+            <Field label="Transport" tip="onboarding.help.transport">
               <select className="input" value={f.transport} onChange={(e) => up("transport", e.target.value as "udp" | "tcp")}>
                 <option value="udp">UDP</option>
                 <option value="tcp">TCP</option>
@@ -436,13 +455,13 @@ export function ProfileForm({
             </Field>
           </div>
           <p className="-mt-2 text-xs text-muted">UDP and TCP aren't encrypted between DialDeck and your PBX. TLS is planned.</p>
-          <Field label="Auth username" hint="Only if different from the username">
+          <Field label="Auth username" tip="onboarding.help.authUser" hint="Only if different from the username">
             <input className="input" autoCapitalize="none" value={f.auth_username} onChange={(e) => up("auth_username", e.target.value.trim())} />
           </Field>
-          <Field label="Domain / realm" hint="Defaults to the server">
+          <Field label="Domain / realm" tip="onboarding.help.domain" hint="Defaults to the server">
             <input className="input" autoCapitalize="none" value={f.domain} onChange={(e) => up("domain", e.target.value.trim())} />
           </Field>
-          <Field label="Codecs toward your PBX" hint="The browser side is handled for you">
+          <Field label="Codecs toward your PBX" tip="onboarding.help.codecs" hint="The browser side is handled for you">
             <div className="space-y-2 pt-1">
               {CODECS.map((c) => (
                 <label key={c.id} className="flex items-center gap-3 text-sm">
@@ -457,7 +476,7 @@ export function ProfileForm({
               ))}
             </div>
           </Field>
-          <Field label="Registration expiry (seconds)">
+          <Field label="Registration expiry (seconds)" tip="onboarding.help.expiry">
             <input className="input" type="number" inputMode="numeric" min={60} max={86400} value={f.expiry} onChange={(e) => up("expiry", Number(e.target.value))} />
           </Field>
         </section>
@@ -494,10 +513,14 @@ export function ProfileForm({
   );
 }
 
-function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+function Field({ label, hint, tip, children }: { label: string; hint?: string; tip?: MessageKey; children: React.ReactNode }) {
+  const t = useT();
   return (
     <div>
-      <span className="label">{label}</span>
+      <span className="label">
+        {label}
+        {tip && <HelpTip field={label}>{t(tip)}</HelpTip>}
+      </span>
       {children}
       {hint && <p className="mt-1 text-xs text-muted">{hint}</p>}
     </div>

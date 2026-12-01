@@ -24,6 +24,16 @@ import incall from "../i18n/en/incall.json";
 import paging from "../i18n/en/paging.json";
 import type features from "../i18n/en/features.json";
 import history from "../i18n/en/history.json";
+import type about from "../i18n/en/about.json";
+import type help from "../i18n/en/help.json";
+import type diag from "../i18n/en/diag.json";
+import type appearance from "../i18n/en/appearance.json";
+import type motion from "../i18n/en/motion.json";
+import type onboarding from "../i18n/en/onboarding.json";
+import type account from "../i18n/en/account.json";
+import type shares from "../i18n/en/shares.json";
+import type adminboard from "../i18n/en/adminboard.json";
+import type modes from "../i18n/en/modes.json";
 
 export type MessageKey =
   | keyof typeof core
@@ -34,7 +44,18 @@ export type MessageKey =
   | keyof typeof paging
   | keyof typeof incall
   | keyof typeof features
-  | keyof typeof history;
+  | keyof typeof history
+  | keyof typeof about
+  | keyof typeof help
+  | keyof typeof diag
+  | keyof typeof appearance
+  | keyof typeof motion
+  | keyof typeof onboarding
+  | keyof typeof account
+  | keyof typeof onboarding
+  | keyof typeof shares
+  | keyof typeof adminboard
+  | keyof typeof modes;
 
 export type Params = Record<string, string | number>;
 export type RichParams = Record<string, string | number | ReactNode>;

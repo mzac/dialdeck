@@ -4,6 +4,7 @@ import { useState } from "react";
 import { humanSipError } from "../lib/sipErrors";
 import { useApp } from "../store";
 import { initials } from "./FavoritesStrip";
+import Sheet from "./Sheet";
 
 const refuse = (code: number, reason: string) => humanSipError(code, reason).title;
 
@@ -77,15 +78,15 @@ export default function TransferSheet({ onTransfer, onClose }: { onTransfer: (ta
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50" onClick={onClose} role="dialog" aria-modal="true" aria-label="Transfer call">
-      <form
-        className="w-full max-w-md space-y-3 rounded-t-2xl bg-surface p-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
-        onClick={(e) => e.stopPropagation()}
-        onSubmit={(e) => {
-          e.preventDefault();
-          void go(number, "now");
-        }}
-      >
+    <Sheet
+      label="Transfer call"
+      z="z-50"
+      onClose={onClose}
+      onSubmit={(e) => {
+        e.preventDefault();
+        void go(number, "now");
+      }}
+    >
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">Transfer call</h2>
           <button type="button" aria-label="Close" className="p-2 text-muted" onClick={onClose}>
@@ -118,7 +119,6 @@ export default function TransferSheet({ onTransfer, onClose }: { onTransfer: (ta
           </button>
         </div>
         <p className="text-xs text-muted">Consult first holds this call and dials the number, so you can talk before completing the transfer.</p>
-      </form>
-    </div>
+    </Sheet>
   );
 }

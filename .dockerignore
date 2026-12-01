@@ -11,3 +11,5 @@ demo
 *.md
 .env
 !demo/fixtures
+!tools/licenses.py
+!tools/license-texts

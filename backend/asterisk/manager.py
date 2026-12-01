@@ -217,7 +217,11 @@ class AsteriskManager:
             # owner must match: SQLite can reuse a deleted profile's id, and stale rules must not follow it
             q = select(ProfileSettings.profile_id, ProfileSettings.dial_rules_json).join(
                 SipProfile,
-                (SipProfile.id == ProfileSettings.profile_id) & (SipProfile.owner_id == ProfileSettings.owner_id),
+                (SipProfile.id == ProfileSettings.profile_id)
+                & (
+                    SipProfile.owner_id
+                    == ProfileSettings.owner_id  # owner-only: settings row vs its profile's owner (stale ids)
+                ),  # owner-only: pairs a settings row with its profile's owner (stale ids)
             )
             rows = {pid: js for pid, js in (await db.execute(q)).all()}
             # call screening is per owner and rendered into each of that owner's profiles only

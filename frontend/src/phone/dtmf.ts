@@ -37,14 +37,15 @@ export function tokenizePostDial(s: string): PostDialToken[] {
   return out;
 }
 
-/** Set (or add) Opus fmtp parameters in an SDP: maxaveragebitrate, useinbandfec, usedtx. */
-export function modifyOpusFmtp(sdp: string, o: { maxAvgBitrate?: number; fec?: boolean; dtx?: boolean }): string {
+/** Set (or add) Opus fmtp parameters in an SDP: maxaveragebitrate, useinbandfec, usedtx, stereo (+ sprop-stereo). */
+export function modifyOpusFmtp(sdp: string, o: { maxAvgBitrate?: number; fec?: boolean; dtx?: boolean; stereo?: boolean }): string {
   const m = /^a=rtpmap:(\d+) opus\/48000/im.exec(sdp);
   if (!m) return sdp;
   const want: [string, string][] = [];
   if (o.maxAvgBitrate !== undefined) want.push(["maxaveragebitrate", String(Math.round(o.maxAvgBitrate))]);
   if (o.fec !== undefined) want.push(["useinbandfec", o.fec ? "1" : "0"]);
   if (o.dtx !== undefined) want.push(["usedtx", o.dtx ? "1" : "0"]);
+  if (o.stereo !== undefined) want.push(["stereo", o.stereo ? "1" : "0"], ["sprop-stereo", o.stereo ? "1" : "0"]);
   if (!want.length) return sdp;
   const pt = m[1];
   const re = new RegExp(`^a=fmtp:${pt} (.*?)(\\r?)$`, "m");

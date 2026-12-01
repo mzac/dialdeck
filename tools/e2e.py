@@ -41,10 +41,10 @@ ASSIGN = {
     # shard 2 (~170 s): video (CPU heavy: its own shard keeps the runner free for it) and network
     "e2e_video": 2, "e2e_lateoffer": 2, "e2e_network": 2, "e2e_ring": 2, "e2e_ux": 2, "e2e_search": 2, "e2e_audio": 2,
     # shard 3 (~160 s): call policy and PWA
-    "e2e_pwa": 3, "e2e_rotation": 3, "e2e_screening": 3, "e2e_policy": 3, "e2e_dialing": 3, "e2e_incall": 3, "e2e_features": 2, "inline_call": 3, "e2e_contacts": 3, "e2e_contacts2": 3,
+    "e2e_pwa": 3, "e2e_rotation": 3, "e2e_screening": 3, "e2e_policy": 3, "e2e_dialing": 3, "e2e_incall": 3, "e2e_features": 2, "inline_call": 3, "e2e_contacts": 3, "e2e_contacts2": 3, "e2e_recents2": 3, "e2e_about": 3, "e2e_motion": 3, "e2e_account": 1, "e2e_shares": 1, "e2e_admin2": 2, "e2e_modes": 2, "e2e_acctmenu": 4, "e2e_passkeys": 3,
     # shard 4 (~165 s): the rest; e2e_i18n is last because it switches bob's locale and back
     "e2e_calls": 4, "e2e_directory": 4, "inline_tail": 4, "e2e_logs": 4, "e2e_provision": 4,
-    "e2e_dialer": 4, "e2e_incoming": 4, "e2e_alertinfo": 4, "e2e_intercom": 4, "e2e_i18n": 4,
+    "e2e_dialer": 4, "e2e_incoming": 4, "e2e_alertinfo": 4, "e2e_intercom": 4, "e2e_i18n": 4, "e2e_appearance": 4, "e2e_onboarding": 4, "e2e_diag2": 2,
 }
 timings: list[tuple[str, float]] = []
 _cur: tuple[str, float] | None = None
@@ -132,7 +132,14 @@ def login(page: Page, user: str, pw: str, new_pw: str | None = None, use_hint: b
         shot(page, "01-login-first-run")
     page.get_by_label("Username").fill(user)
     page.get_by_label("Password").fill(pw)
-    page.get_by_role("button", name="Sign in").click()
+    # Wait for the sign-in to finish: callers often call the API right away, and the login page's passkey autofill
+    # (conditional WebAuthn) can delay the form submit, so returning straight after the click raced the cookie.
+    try:
+        with page.expect_response(lambda r: r.url.endswith("/api/auth/login") and r.request.method == "POST", timeout=15000):
+            page.get_by_role("button", name="Sign in", exact=True).click()
+        expect(page.get_by_label("Username")).to_be_hidden(timeout=15000)
+    except Exception:  # noqa: BLE001  (a wrong password stays on the form: callers check what they expect)
+        pass
     if not new_pw:
         return
     forced = page.get_by_text("Choose your own password")
@@ -279,7 +286,7 @@ def main() -> int:
         expect(alice.get_by_text("Add your SIP account")).to_be_visible()
         check("first-run login + forced password change", True)
         shot(alice, "02-empty-phone")
-        alice.get_by_role("button", name="Accounts").click()
+        alice.get_by_role("button", name="Accounts", exact=True).click()
         shot(alice, "03-accounts-empty")
         alice.get_by_role("button", name="Add", exact=True).click()
         alice.get_by_placeholder("Office").fill("Demo PBX")
@@ -516,7 +523,8 @@ def main() -> int:
             alice.get_by_role("button", name="Server settings").click()
             sess = alice.get_by_label("Session length (hours)", exact=True)
             expect(sess).to_be_visible(timeout=15000)
-            check("settings: Public / LAN IP for media is editable (not env-locked)", alice.get_by_label("Public / LAN IP for media").is_enabled())
+            # exact: the field's "Help: …" tip button shares its text
+            check("settings: Public / LAN IP for media is editable (not env-locked)", alice.get_by_label("Public / LAN IP for media", exact=True).is_enabled())
             sess.fill("24")
             alice.get_by_role("button", name="Save settings").click()
             expect(alice.get_by_text("Saved 1 change")).to_be_visible(timeout=15000)
@@ -677,6 +685,7 @@ def main() -> int:
             import e2e_audio
 
             e2e_audio.checks(browser, alice, bob, sys.modules[__name__])
+            e2e_audio.checks_k2(browser, alice, bob, sys.modules[__name__])
 
         if begin("e2e_network"):
             import e2e_network
@@ -694,7 +703,7 @@ def main() -> int:
             login(alice2, "admin", "admin-pass-1")
             check("same account signed in on a second device", wait_ready(alice2))
             # renaming the account on device 1 must not knock device 2 offline
-            alice.get_by_role("button", name="Accounts").click()
+            alice.get_by_role("button", name="Accounts", exact=True).click()
             alice.get_by_role("button", name="Edit").click()
             alice.locator("form input").first.fill("Demo PBX (renamed)")
             alice.locator("form").get_by_role("button", name="Save").click()  # the dial-rules editor has its own Save
@@ -758,7 +767,11 @@ def main() -> int:
 
             # ---- 7c. tabs are in the URL: reload keeps the page, back button goes back ----------------
             alice.get_by_role("button", name="Phone", exact=True).click()
+            # Wait for each page: a click during the 0.16 s view transition of the previous one lands on the
+            # transition overlay and is lost (the reload would then stay on #phone).
+            expect(alice.get_by_label("Number", exact=True)).to_be_visible(timeout=15000)
             alice.get_by_role("button", name=re.compile(r"(^|\s)Recents$")).click()
+            expect(alice.get_by_role("button", name=re.compile(r"^favorites$", re.I))).to_be_visible(timeout=15000)
             alice.reload()
             try:
                 # Exact: a plain "Favorites" also matches every row's "Add to favorites" star once history loads.
@@ -857,6 +870,66 @@ def main() -> int:
             login(desk, "admin", "admin-pass-1")
             wait_ready(desk)
             shot(desk, "18-desktop")
+
+        if begin("e2e_diag2"):
+            import e2e_diag2
+
+            e2e_diag2.checks(browser, alice, bob, sys.modules[__name__])
+
+        if begin("e2e_appearance"):
+            import e2e_appearance
+
+            e2e_appearance.checks(browser, alice, bob, sys.modules[__name__])
+
+        if begin("e2e_motion"):
+            import e2e_motion
+
+            e2e_motion.checks(browser, alice, bob, sys.modules[__name__])
+
+        if begin("e2e_onboarding"):
+            import e2e_onboarding  # creates and deletes its own user
+
+            e2e_onboarding.checks(browser, alice, sys.modules[__name__])
+
+        if begin("e2e_account"):
+            import e2e_account
+
+            e2e_account.checks(browser, alice, bob, sys.modules[__name__])
+
+        if begin("e2e_shares"):
+            import e2e_shares  # needs carol (created if absent); removes its share at the end
+
+            e2e_shares.checks(browser, alice, bob, sys.modules[__name__])
+
+        if begin("e2e_acctmenu"):
+            import e2e_acctmenu
+
+            e2e_acctmenu.checks(browser, alice, bob, sys.modules[__name__])
+
+        if begin("e2e_admin2"):
+            import e2e_admin2
+
+            e2e_admin2.checks(browser, alice, bob, sys.modules[__name__])
+
+        if begin("e2e_passkeys"):
+            import e2e_passkeys  # Chromium virtual authenticator; signs bob out and back in
+
+            e2e_passkeys.checks(browser, alice, bob, sys.modules[__name__])
+
+        if begin("e2e_modes"):
+            import e2e_modes  # kiosk / guest limits and the app lock
+
+            e2e_modes.checks(browser, alice, bob, sys.modules[__name__])
+
+        if begin("e2e_recents2"):
+            import e2e_recents2
+
+            e2e_recents2.checks(browser, alice, bob, sys.modules[__name__])
+
+        if begin("e2e_about"):
+            import e2e_about  # last: it signs bob out
+
+            e2e_about.checks(browser, alice, bob, sys.modules[__name__])
         begin(None)
         browser.close()
 

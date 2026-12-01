@@ -192,8 +192,11 @@ async def put_my_listing(body: ListingIn, user: User = Depends(current_user), db
     ext = body.extension
     if body.profile_id is not None:
         await _check_profile(body.profile_id, user, db)
-        if not ext:  # default: the chosen own line's username
-            ext = (await db.get(SipProfile, body.profile_id)).username
+        line = await db.get(SipProfile, body.profile_id)
+        if not ext:  # default: the chosen own line's username; never a shared line's (that is the owner's account name)
+            if line.owner_id != user.id:  # owner-only: the upstream username is the owner's
+                raise HTTPException(422, "Enter an extension for this line")
+            ext = line.username
             if not EXTENSION.fullmatch(ext):
                 raise HTTPException(422, "Enter an extension for this line")
     if body.listed and not ext:

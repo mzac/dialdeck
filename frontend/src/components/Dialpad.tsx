@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { haptic } from "../lib/haptics";
 import { keyBeep, unlockAudio } from "../phone/tones";
+import { keyTonesOn } from "../lib/tabs";
 
 const SPOKEN: Record<string, string> = { "*": "star", "#": "pound", "0": "0 plus" };
 const spoken = (k: string, letters: string) => SPOKEN[k] ?? (letters ? `${k} ${letters}` : k);
@@ -40,7 +41,7 @@ export default function Dialpad({
   const down = (e: React.PointerEvent, k: string) => {
     e.preventDefault();
     pressing.current = true;
-    keyBeep(k);
+    if (keyTonesOn()) keyBeep(k);
     haptic("tap");
     pressedAt.current = Date.now();
     const lp = longFor(k);
@@ -75,14 +76,14 @@ export default function Dialpad({
   // Keyboard (Enter/Space) and assistive tech send a bare click with no pointer events.
   const click = (k: string) => {
     if (pressing.current || Date.now() - pointerEndAt.current < 1000) return;
-    keyBeep(k);
+    if (keyTonesOn()) keyBeep(k);
     haptic("tap");
     if (holdTone) holdTone(k, 0);
     else onKey(k);
   };
 
   return (
-    <div dir="ltr" className="mx-auto grid w-full max-w-[19rem] grid-cols-3 gap-x-6 gap-y-3 select-none">
+    <div dir="ltr" className="dialpad mx-auto grid w-full max-w-[19rem] grid-cols-3 gap-x-6 gap-y-3 select-none">
       {KEYS.map(([k, letters]) => (
         <button
           key={k}
@@ -94,12 +95,12 @@ export default function Dialpad({
           onPointerLeave={() => cancel(k)}
           onClick={() => click(k)}
           onContextMenu={(e) => e.preventDefault()}
-          className={`mx-auto flex aspect-square w-full max-w-[4.75rem] touch-manipulation flex-col items-center justify-center rounded-full transition active:scale-95 ${
-            dark ? "bg-white/10 text-white active:bg-white/25" : "bg-surface-2 active:bg-surface-3"
+          className={`dialpad-key mx-auto flex aspect-square w-full touch-manipulation flex-col items-center justify-center rounded-full transition active:scale-90 ${
+            dark ? "bg-white/10 text-white active:bg-white/40" : "bg-surface-2 active:bg-accent/30"
           }`}
         >
-          <span className="text-[1.75rem] leading-none font-light">{k}</span>
-          <span className={`mt-0.5 h-3 text-[0.6rem] font-semibold tracking-widest ${dark ? "text-white/60" : "text-muted"}`}>
+          <span className="dialpad-digit leading-none font-light">{k}</span>
+          <span className={`dialpad-letters mt-0.5 h-3 text-[0.6rem] font-semibold tracking-widest ${dark ? "text-white/60" : "text-muted"}`}>
             {letters}
           </span>
         </button>

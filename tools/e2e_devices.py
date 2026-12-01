@@ -68,7 +68,7 @@ def checks(browser, alice, bob, h) -> None:
         status, _ = h.api(second, "GET", "/api/devices")
         check("revoked device gets 401 from the API", status == 401, f"status={status}")
         second.reload()
-        expect(second.get_by_role("button", name="Sign in")).to_be_visible(timeout=15000)
+        expect(second.get_by_role("button", name="Sign in", exact=True)).to_be_visible(timeout=15000)
         check("revoked device is back on the login page", True)
         status, _ = h.api(alice, "GET", "/api/devices")
         check("alice's first device stays signed in", status == 200, f"status={status}")

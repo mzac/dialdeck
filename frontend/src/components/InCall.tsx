@@ -12,6 +12,7 @@ import InCallContactCard from "./InCallContactCard";
 import { displayName } from "../lib/contacts";
 import { toneMs } from "../phone/dtmf";
 import { type Call, cleanNumber, phone, usePhone } from "../phone/engine";
+import { useDemo } from "../phone/demo";
 import { useApp } from "../store";
 import { installInCallTools } from "../lib/callSession";
 import AudioSheet from "./AudioSheet";
@@ -70,6 +71,7 @@ export default function InCall({ call }: { call: Call }) {
   const digits = call.dtmfSent ?? ""; // #67: every tone sent on this call, incl. post-dial digits
   const [xfer, setXfer] = useState(false);
   const [adding, setAdding] = useState(false);
+  const demo = useDemo((s) => s.active); // no SIP session to transfer in the demo
   const allCalls = usePhone((s) => s.calls);
   const merged = usePhone((s) => !!s.conference);
   const liveCalls = useMemo(() => allCalls.filter((c) => c.state !== "incoming" && c.state !== "ended"), [allCalls]);
@@ -141,8 +143,14 @@ export default function InCall({ call }: { call: Call }) {
         <div className={`mt-2 flex items-center justify-center gap-2 tabular-nums ${failed ? "text-red-300" : "text-white/70"}`}>
           {failed && <TriangleAlert size={16} />}
           {/* State changes are announced; the ticking timer is not. */}
+          {(call.state === "dialing" || call.state === "ringing") && (
+            <span aria-hidden="true" className="relative flex h-2.5 w-2.5">
+              <span className="dd-ring-dot absolute inset-0 rounded-full bg-green-400" />
+              <span className="relative h-2.5 w-2.5 rounded-full bg-green-400" />
+            </span>
+          )}
           <span aria-live="polite">{status}{call.state === "active" && !call.held && <span className="sr-only">{t("call.connected")}</span>}</span>
-          {call.state === "active" && <span>{call.held ? ` · ${timer}` : timer}</span>}
+          {call.state === "active" && <span className="dd-morph-in">{call.held ? ` · ${timer}` : timer}</span>}
           {quality && (
             <span
               role="img"
@@ -233,9 +241,11 @@ export default function InCall({ call }: { call: Call }) {
             <Ctl label={t("call.addCall")} onClick={() => void addCall()} disabled={call.state !== "active" || liveCalls.length >= 2 || merged}>
               <UserPlus />
             </Ctl>
-            <Ctl label={t("call.transfer")} onClick={() => setXfer(true)} disabled={call.state !== "active" || merged}>
-              <PhoneForwarded />
-            </Ctl>
+            {!demo && (
+              <Ctl label={t("call.transfer")} onClick={() => setXfer(true)} disabled={call.state !== "active" || merged}>
+                <PhoneForwarded />
+              </Ctl>
+            )}
             <Ctl label={t("incall.audio")} onClick={() => setSpeaker(true)}>
               <Volume2 />
             </Ctl>

@@ -31,8 +31,8 @@ def checks(browser, alice, bob, mod) -> None:
 
     try:
         bob.get_by_role("button", name="Test network").click()
-        expect(bob.get_by_text("Test complete.")).to_be_visible(timeout=20000)
-        text = bob.get_by_text("Candidate types:").inner_text()
+        expect(bob.get_by_text("Paths found:")).to_be_visible(timeout=40000)  # includes the 10 s echo call
+        text = bob.get_by_text("Paths found:").inner_text()
         check("network test completes with candidate types", any(t in text for t in ("host", "srflx", "relay", "none")), text)
     except Exception as e:  # noqa: BLE001
         check("network test completes with candidate types", False, str(e).splitlines()[0])

@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import config, sso, totp
+from .. import config, sso, totp, webauthn
 from ..auth import (
     COOKIE_NAME,
     cookie_secure,
@@ -45,11 +45,15 @@ class LoginBody(LoginIn):
 
 
 @router.get("/hint")
-async def login_hint(db: AsyncSession = Depends(get_db)):
+async def login_hint(request: Request, db: AsyncSession = Depends(get_db)):
     """Tells the login page whether OIDC is on and whether this is a first run (the generated admin password is
     in the container log). Never returns a credential, except the long-public legacy default "admin/admin" of an
     upgraded install that nobody has signed in to yet."""
-    out = {"first_run": False, "oidc": {"enabled": config.OIDC_ENABLED, "label": config.OIDC_LABEL}}
+    out = {
+        "first_run": False,
+        "oidc": {"enabled": config.OIDC_ENABLED, "label": config.OIDC_LABEL},
+        "passkeys": webauthn.availability(request)[0],
+    }
     if config.ADMIN_PASSWORD:
         return out
     admin = await db.scalar(select(User).where(User.username == config.ADMIN_USERNAME))
@@ -132,6 +136,8 @@ async def logout(request: Request, response: Response, db: AsyncSession = Depend
         from ..models_sessions import UserSession
 
         owner = await db.scalar(select(UserSession.user_id).where(UserSession.id == sid))
+        if owner is not None:
+            webauthn.clear_fresh(owner)
         await db.execute(update(UserSession).where(UserSession.id == sid).values(revoked=True))
         await db.commit()
         forget_session(sid)
@@ -243,6 +249,10 @@ async def reauth(
     Without a local password to type, two other proofs are accepted when `request` is given: a session signed in through
     OIDC less than 10 minutes ago (the provider did the authentication, MFA included), and a session vouched for by the
     trusted reverse proxy (the proxy is the authority for who this is)."""
+    if webauthn.consume_fresh(
+        user.id, current_sid(request) if request is not None else None
+    ):  # a passkey assertion (user-verified) in the last two minutes: MFA, no password
+        return
     if request is not None:
         if sso.proxy_header_active(request):
             return
