@@ -108,6 +108,8 @@ async def send(body: NoteIn, user: User = Depends(current_user), db: AsyncSessio
             {
                 "type": "note",
                 "title": f"Note from {_sender_name(user)}",
+                "tk": "push.note.title",
+                "tp": {"name": _sender_name(user)},
                 "body": body.text[:140],
                 "from": _sender_name(user),
             },

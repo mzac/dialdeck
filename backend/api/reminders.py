@@ -138,6 +138,8 @@ async def send_due(now: datetime | None = None) -> int:
                 {
                     "type": "reminder",
                     "title": f"Call back {name or number}",
+                    "tk": "push.reminder.title",
+                    "tp": {"who": name or number},
                     "body": number if name else "",
                     "url": f"?dial={quote(number, safe='')}",
                 },

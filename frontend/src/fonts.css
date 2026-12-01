@@ -1,0 +1,23 @@
+/*
+ * Bundled Arabic font (Noto Sans Arabic, SIL OFL 1.1, licence next to the file in public/fonts/OFL.txt).
+ * Served from our own origin: nothing is fetched from a third party at runtime (CSP, no call-home). One variable
+ * woff2 (weights 400-700, Arabic subset) is only downloaded when Arabic text is actually painted: `unicode-range`
+ * makes the browser skip it for Latin-only pages, and the rule below applies it to Arabic/RTL contexts only.
+ * The url() is rewritten by Vite with the (relative) base, so it works under BASE_PATH too.
+ */
+@font-face {
+  font-family: "Noto Sans Arabic";
+  font-style: normal;
+  font-weight: 400 700;
+  font-stretch: 100%;
+  font-display: swap;
+  src: url("/fonts/NotoSansArabic-var.woff2") format("woff2");
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F,
+    U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC;
+}
+
+/* Arabic glyphs come from the bundled font; Latin text (phone numbers, brand names) keeps the normal stack. */
+html:lang(ar) body,
+html[dir="rtl"] body {
+  font-family: "Noto Sans Arabic", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}

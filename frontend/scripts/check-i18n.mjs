@@ -48,18 +48,28 @@ const unused = [...defined].filter((k) => !used.has(k));
 for (const k of unused) console.warn(`unused key     ${k}`);
 if (strict) bad += unused.length;
 
-// Other languages: same placeholder names as English (missing keys are fine: they fall back to en).
+// Other languages: (a) a key that is not in en FAILS, (b) placeholder names (and plural/select selectors) must match
+// en and FAIL otherwise, (c) missing keys are only counted (they fall back to en at runtime).
 const ph = (s) => [...s.matchAll(/\{\s*([A-Za-z0-9_]+)/g)].map((m) => m[1]).sort().join(",");
+const report = [];
 for (const lang of readdirSync(join(root, "i18n")).filter((d) => d !== "en")) {
   const dict = load(lang);
+  let extra = 0;
+  let mismatch = 0;
   for (const [k, v] of Object.entries(dict)) {
-    if (!defined.has(k)) console.warn(`${lang}: extra key ${k}`);
-    else if (ph(v) !== ph(en[k])) {
+    if (!defined.has(k)) {
+      console.error(`${lang}: key not in en: ${k}`);
+      extra++;
+    } else if (ph(v) !== ph(en[k])) {
       console.error(`${lang}: placeholders differ for ${k}`);
-      bad++;
+      mismatch++;
     }
   }
+  bad += extra + mismatch;
+  const missing = [...defined].filter((k) => !(k in dict)).length;
+  report.push(`${lang}: ${missing} missing`);
 }
+if (report.length) console.warn(`translation coverage (warning only): ${report.join(", ")}`);
 
 console.log(`${defined.size} keys defined, ${used.size} used, ${unused.length} unused, ${bad} problem(s)`);
 process.exit(bad ? 1 : 0);

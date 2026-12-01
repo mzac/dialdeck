@@ -318,6 +318,12 @@ def fixed_components(version: str, asterisk_version: str, extras: dict | None = 
             "purl": f"pkg:generic/dialdeck-ringtones@{version}", "texts": [], "_texts": x.get("ringtones", []),
             "note": "Original sounds synthesized by tools/make_ringtones.py.",
         },
+        {
+            "type": "app", "name": "Noto Sans Arabic", "version": "v33", "license": "OFL-1.1",
+            "url": "https://github.com/notofonts/arabic", "purl": "pkg:generic/noto-sans-arabic@v33", "texts": [],
+            "_texts": x.get("fonts", []),
+            "note": "Bundled font (frontend/public/fonts), used for Arabic text only. Never fetched from a third party.",
+        },
     ]  # fmt: skip
 
 
@@ -381,6 +387,7 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--out", type=Path, required=True)
     b.add_argument("--license-file", type=Path, default=ROOT / "LICENSE", help="DialDeck's own licence text")
     b.add_argument("--ringtones", type=Path, help="directory holding the ringtones' LICENSE.txt")
+    b.add_argument("--fonts", type=Path, help="directory holding the bundled fonts and their OFL.txt")
     b.add_argument("--texts", type=Path, default=HERE / "license-texts", help="standard SPDX texts for OS packages")
     c = sub.add_parser("check")
     c.add_argument("--requirements", type=Path, required=True)
@@ -400,6 +407,7 @@ def main(argv: list[str] | None = None) -> int:
         "dialdeck": read_texts_file(a.license_file),
         "python": read_texts_file(Path(os.__file__).parent / "LICENSE.txt"),
         "ringtones": read_texts_file(a.ringtones / "LICENSE.txt") if a.ringtones else [],
+        "fonts": read_texts_file(a.fonts / "OFL.txt") if a.fonts else [],
     }
     comps = fixed_components(a.version, "unknown", extras)  # first: the apk entry for asterisk fills in its real version
     comps += python_components(a.requirements)

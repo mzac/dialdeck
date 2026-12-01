@@ -97,5 +97,6 @@
   "settings.language.weekStart": "First day of the week",
   "settings.language.weekAuto": "Automatic",
   "settings.language.preview": "Preview: {date}, {time}",
-  "settings.language.saveFailed": "Could not save your language settings."
+  "settings.language.saveFailed": "Could not save your language settings.",
+  "lang.beta": "beta"
 }
