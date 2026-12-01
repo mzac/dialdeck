@@ -23,7 +23,7 @@
   "shell.dial.plus": "„+“ ersetzen durch",
   "shell.dial.plusPlaceholder": "011 oder 00",
   "shell.dial.country": "Landesvorwahl entfernen",
-  "shell.dial.outside": "Amtsholung (Vorwahl für Externgespräche)",
+  "shell.dial.outside": "Amtsholung",
   "shell.dial.minLen": "Vorwahl voranstellen bei Nummern ab",
   "shell.dial.try": "Nummer ausprobieren",
   "shell.dial.unchanged": "(unverändert)",

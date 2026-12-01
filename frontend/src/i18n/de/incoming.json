@@ -35,5 +35,6 @@
   "ringing.schedule": "Nur zu bestimmten Zeiten klingeln",
   "ringing.scheduleHelp": "Außerhalb dieser Zeiten wird der Anruf lautlos angezeigt.",
   "ringing.from": "Von",
-  "ringing.to": "Bis"
+  "ringing.to": "Bis",
+  "incoming.silence": "Klingeln aus"
 }
