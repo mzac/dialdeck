@@ -5,6 +5,10 @@ export const isAndroid = () => /Android/i.test(navigator.userAgent);
 export const isStandalone = () =>
   !!window.matchMedia?.("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
 
+/** "Keep me signed in" starts ticked where a short session silently stops incoming calls and push: phones and the
+ * installed app. Desktop browsers start unticked (shared computers). The person can always change it. */
+export const rememberDefault = () => isStandalone() || isIOS() || isAndroid();
+
 export type Platform = "ios" | "android" | "desktop";
 export const platform = (): Platform => (isIOS() ? "ios" : isAndroid() ? "android" : "desktop");
 

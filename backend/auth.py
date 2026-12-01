@@ -224,7 +224,8 @@ async def session_valid(sid: str, user_id: int, db=None) -> bool:
 
 async def _prune_sessions(db) -> None:
     now = datetime.now(timezone.utc)
-    stale = now - timedelta(hours=max(config.SESSION_HOURS, config.OIDC_SESSION_HOURS) + 24)
+    longest = max(config.SESSION_HOURS, config.OIDC_SESSION_HOURS, config.REMEMBER_ME_DAYS * 24)
+    stale = now - timedelta(hours=longest + 24)
     doomed = select(UserSession.id).where(
         (UserSession.revoked.is_(True) & (UserSession.last_seen_at < now - timedelta(days=1)))
         | (UserSession.last_seen_at < stale)
@@ -239,11 +240,20 @@ def current_sid(request) -> str | None:
     return token_sid(request.cookies.get(COOKIE_NAME))
 
 
-async def create_session(db, request, user, alert: bool = True) -> UserSession:
+def lifetime_hours(remember: bool, base: int | None = None) -> int:
+    """Session length in hours. `base` is the ordinary lifetime (SESSION_HOURS, or OIDC_SESSION_HOURS for SSO).
+    Remembering only ever lengthens it, and only while the admin allows it; the client never names a duration."""
+    base = base or config.SESSION_HOURS
+    if remember and config.REMEMBER_ME_ENABLED:
+        return max(base, config.REMEMBER_ME_DAYS * 24)
+    return base
+
+
+async def create_session(db, request, user, alert: bool = True, remembered: bool = False) -> UserSession:
     """Record a new login. With `alert`, the user's other devices hear about it (push + in-app banner)."""
     await _prune_sessions(db)
     ua = (request.headers.get("user-agent") or "")[:200]
-    row = UserSession(id=str(uuid.uuid4()), user_id=user.id, user_agent=ua)
+    row = UserSession(id=str(uuid.uuid4()), user_id=user.id, user_agent=ua, remembered=remembered)
     db.add(row)
     await db.commit()
     if alert:
@@ -255,16 +265,22 @@ async def create_session(db, request, user, alert: bool = True) -> UserSession:
     return row
 
 
-async def issue_session(db, request, response, user, hours=None, via=None, reuse=False, sso=False) -> str:
+async def issue_session(
+    db, request, response, user, hours=None, via=None, reuse=False, sso=False, remember=False
+) -> str:
     """Set the login cookie. `reuse` keeps the caller's live session (password change, token_version bump);
-    otherwise this is a new sign-in and gets a new session."""
+    otherwise this is a new sign-in and gets a new session. `remember` ("Keep me signed in") lengthens the session
+    (see lifetime_hours); a reused session keeps the choice it was created with."""
     row = None
     if reuse and (sid := current_sid(request)):
         row = await db.get(UserSession, sid)
         if row and (row.revoked or row.user_id != user.id):
             row = None
     if row is None:
-        row = await create_session(db, request, user, alert=not reuse)
+        row = await create_session(
+            db, request, user, alert=not reuse, remembered=bool(remember and config.REMEMBER_ME_ENABLED)
+        )
+    hours = lifetime_hours(row.remembered, hours)
     set_session_cookie(response, request, user, hours=hours, via=via, sid=row.id, sso=sso)
     return row.id
 

@@ -87,6 +87,7 @@ class RenameIn(BaseModel):
 
 class AssertionIn(BaseModel):
     credential: CredIn
+    remember: bool = False  # sign-in only: "Keep me signed in"
 
 
 def _label(raw: str, fallback: str = "Passkey") -> str:
@@ -381,7 +382,7 @@ async def login_finish(body: AssertionIn, request: Request, response: Response, 
     finish_throttle.reset(key)
     user.last_login_at = datetime.now(timezone.utc)
     await db.commit()
-    await issue_session(db, request, response, user)
+    await issue_session(db, request, response, user, remember=body.remember)
     return user
 
 

@@ -312,7 +312,12 @@ def safe_next(path: str) -> str:
 
 
 def pack_state(
-    state: str, nonce: str, verifier: str, connect_user: int | None = None, reauth_next: str | None = None
+    state: str,
+    nonce: str,
+    verifier: str,
+    connect_user: int | None = None,
+    reauth_next: str | None = None,
+    remember: bool = False,
 ) -> str:
     """Signed state cookie. `connect_user` marks the "Connect SSO" flow, bound to that signed-in user id; `reauth_next`
     marks a re-confirmation of the current session (where to go afterwards)."""
@@ -322,6 +327,8 @@ def pack_state(
         claims["c"] = connect_user
     if reauth_next is not None:
         claims["r"] = reauth_next
+    if remember:
+        claims["m"] = 1  # "Keep me signed in" ticked on the login page
     return jwt.encode(claims, derive("oidc-state"), algorithm="HS256")
 
 

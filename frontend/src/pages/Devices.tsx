@@ -19,6 +19,8 @@ export type Device = {
   created_at: string;
   last_seen_at: string;
   current: boolean;
+  remembered?: boolean;
+  remembered_days?: number | null;
   push: PushState;
 };
 
@@ -109,6 +111,7 @@ export default function Devices() {
                     </div>
                     <div className="text-xs text-muted">
                       {d.label ? `${d.summary} · ` : ""}Last seen {d.current ? "now" : ago(d.last_seen_at)}
+                      {d.remembered && d.remembered_days ? ` · Remembered for ${d.remembered_days} ${d.remembered_days === 1 ? "day" : "days"}` : ""}
                     </div>
                   </div>
                   <button

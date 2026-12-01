@@ -14,6 +14,18 @@ proxy must send `X-Forwarded-Proto: https` and its IP must be in `FORWARDED_ALLO
 The session cookie is `HttpOnly`, `SameSite=Lax`, and `Secure` automatically on HTTPS requests. `COOKIE_SECURE=true`
 forces `Secure` even when DialDeck can't tell the request was HTTPS; `false` (the default) means "automatic".
 
+**Keep me signed in** (#91): the sign-in page offers a checkbox (`REMEMBER_ME_ENABLED`, default on; `REMEMBER_ME_DAYS`,
+default 30, 1 to 365; both in Settings > Server > Sign-in, env wins and locks). Unticked, nothing changes: the session
+lasts `SESSION_HOURS` (SSO: `OIDC_SESSION_HOURS`) with the usual persistent cookie, so the box only ever lengthens a
+session (a remembered session is never shorter than the ordinary one). The client sends a boolean, never a duration: the
+server decides the lifetime, applies it to the JWT `exp` and the cookie `max_age` alike, and ignores the flag while the
+admin has the feature off. It applies to password, passkey (`remember` in the finish body) and SSO (`/oidc/start?remember=1`,
+carried in the signed state cookie) sign-ins. The device session records `remembered` (shown in Devices); a re-issued
+cookie for the same session (password change, sign out other devices) keeps it. Revoking a device, sign out other
+devices, a password change or a disabled account end a remembered session exactly as before. Trade-off: a stolen cookie
+of a remembered session stays useful up to `REMEMBER_ME_DAYS`; the box starts ticked only on phones and the installed
+app, where a short session silently stops incoming calls and push. Untick it on shared computers.
+
 Passwords have no minimum length (by design). **Sign out other devices** (`POST /api/auth/logout-others`) invalidates
 every other session and keeps the current one.
 
