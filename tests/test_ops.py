@@ -11,6 +11,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from httpx import ASGITransport, AsyncClient
 
+from backend.auth import COOKIE_NAME
 from backend import backup, config, database, sso, totp
 from backend.models import User
 from sqlalchemy import select
@@ -858,6 +859,12 @@ async def test_oidc_connect_refused_for_kiosk_and_guest(app, admin, make_user, o
     assert (await bob.get("/api/auth/oidc/connect")).status_code == 403
     # the callback of a flow started before the mode was set must not link either
     oidc.update(sub="s-bob", preferred_username="bob")
-    r = await _callback(bob, connect_user=bid)
+    state_cookie = sso.pack_state("st", "n0nce", "verifier", bid)
+    session = bob.cookies.get(COOKIE_NAME)
+    r = await bob.get(
+        "/api/auth/oidc/callback",
+        params={"code": "c", "state": "st"},
+        headers={"Cookie": f"dialdeck_oidc={state_cookie}; {COOKIE_NAME}={session}"},
+    )
     assert "sso_error=not_allowed" in r.headers["location"]
     assert await _links() == []
