@@ -1,5 +1,7 @@
 """Push strings in the recipient's language (backend/i18n.py)."""
 
+import re
+
 from backend import i18n
 
 
@@ -20,7 +22,7 @@ def test_every_language_has_a_catalog_and_only_known_keys():
         for key, text in cat.items():  # placeholders must match English (plural forms: the `.other` source)
             src = i18n.EN.get(key) or i18n.EN.get(key.rsplit(".", 1)[0] + ".other")
             assert src is not None, (lang, key)
-            assert sorted(src.split("{")[1:]) == sorted(text.split("{")[1:]), key
+            assert sorted(re.findall(r"\{(\w+)\}", src)) == sorted(re.findall(r"\{(\w+)\}", text)), key
 
 
 def test_plural_categories_and_digest_title(monkeypatch):

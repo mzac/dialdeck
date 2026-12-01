@@ -12,7 +12,16 @@ for (const [path, dict] of Object.entries(files)) {
   if (lang === "en") enFiles.add(file!);
 }
 const en = byLang.en!;
-const ph = (s: string) => [...s.matchAll(/\{\s*([A-Za-z0-9_]+)/g)].map((m) => m[1]).sort().join(",");
+const ph = (s: string) => {
+  // A placeholder is {name} or {name, …}. A "{" right after a plural/select selector (one, other, =0, …) opens branch
+  // text, not a placeholder, so "{Imported # contact.}" or a one-word "{contact}" branch is not counted.
+  const out: string[] = [];
+  for (const m of s.matchAll(/\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*([,}])/g)) {
+    if (/(?:^|[\s{}])(?:zero|one|two|few|many|other|=\d+)\s*$/.test(s.slice(0, m.index))) continue;
+    out.push(m[1]);
+  }
+  return out.sort().join(",");
+};
 
 describe("i18n catalogs", () => {
   it("has a catalog for every supported language, with the same file names as en", () => {
