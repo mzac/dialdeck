@@ -40,7 +40,8 @@ OS_EXTRA = {
     "Public-Domain", "SSH-OpenSSH", "X11", "Zlib", "blessing", "curl", "NCSA", "SGI-B-2.0", "TCL", "OFL-1.1",
     "Linux-syscall-note", "TU-Berlin-2.0", "AFL-2.1", "OpenSSL-Exception", "GCC-exception-3.1", "Bison-exception-2.2", "LicenseRef-Alpine-Public-Domain",
 }  # fmt: skip
-ALLOWED = {"app": PERMISSIVE, "server": PERMISSIVE, "web": PERMISSIVE, "os": PERMISSIVE | OS_EXTRA}
+# Bundled app assets may also use the SIL Open Font License (fonts shipped as-is, e.g. Noto Sans Arabic).
+ALLOWED = {"app": PERMISSIVE | {"OFL-1.1"}, "server": PERMISSIVE, "web": PERMISSIVE, "os": PERMISSIVE | OS_EXTRA}
 
 # Free-text licence strings seen in older package metadata -> SPDX.
 ALIASES = {
