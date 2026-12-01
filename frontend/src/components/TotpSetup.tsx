@@ -1,9 +1,13 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { api } from "../api";
+import { KeyRound } from "lucide-react";
 import { phone } from "../phone/engine";
+import { useT } from "../lib/i18n";
+import { SaveStatus, SettingsCard, SettingsCardSkeleton } from "./settings/ui";
 
 /** Two-step sign-in (authenticator app). Self-contained: drop <TotpSetup /> into a settings page. */
 export default function TotpSetup() {
+  const t = useT();
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [pending, setPending] = useState<{ secret: string; uri: string } | null>(null);
   const [code, setCode] = useState("");
@@ -13,12 +17,13 @@ export default function TotpSetup() {
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
     api
       .get<{ enabled: boolean }>("/api/auth/totp")
       .then((r) => setEnabled(r.enabled))
-      .catch(() => setEnabled(null));
+      .catch(() => setLoadFailed(true));
   }, []);
 
   async function run(fn: () => Promise<void>) {
@@ -75,18 +80,22 @@ export default function TotpSetup() {
     }
   }
 
-  if (enabled === null) return null;
+  if (loadFailed) return null;
+  if (enabled === null) return <SettingsCardSkeleton rows={1} title={t("settings.twoFactor")} />;
 
   return (
-    <div className="card space-y-3 p-4">
-      <div>
-        <h3 className="font-medium">Two-step sign-in</h3>
-        <p className="text-sm text-muted">
-          {enabled
-            ? "On. Signing in with your password also asks for a code from your authenticator app."
-            : "Ask for a 6-digit code from an authenticator app when signing in with a password."}
-        </p>
-      </div>
+    <SettingsCard
+      id="settings-twofa"
+      tabIndex={-1}
+      ariaLabel={t("settings.twoFactor")}
+      title={t("settings.twoFactor")}
+      icon={KeyRound}
+      help={
+        enabled
+          ? "On. Signing in with your password also asks for a code from your authenticator app."
+          : "Ask for a 6-digit code from an authenticator app when signing in with a password."
+      }
+    >
 
       {!enabled && !pending && !starting && (
         <button className="btn-ghost" onClick={() => setStarting(true)} disabled={busy}>
@@ -216,7 +225,7 @@ export default function TotpSetup() {
         </form>
       )}
 
-      {error && <p className="text-sm text-danger">{error}</p>}
-    </div>
+      <SaveStatus msg={error ? { ok: false, text: error } : null} />
+    </SettingsCard>
   );
 }

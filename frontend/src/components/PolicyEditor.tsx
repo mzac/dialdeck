@@ -61,7 +61,7 @@ export default function PolicyEditor({ userId, username }: { userId: number; use
       <p className="text-sm font-medium">Outgoing call restrictions for {username}</p>
       <div className="flex flex-wrap gap-2">
         {Object.entries(presets).map(([k, p]) => (
-          <button key={k} type="button" className="btn-ghost min-h-9 px-3 text-sm" onClick={() => apply(p)}>
+          <button key={k} type="button" className="btn min-h-9 border border-border bg-surface px-3 text-sm text-text" onClick={() => apply(p)}>
             {p.label}
           </button>
         ))}

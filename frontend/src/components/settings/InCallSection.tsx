@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { type PostCallMode, parseMarks, setInCallPrefs, useInCallPrefs } from "../../lib/incallPrefs";
 import { useT } from "../../lib/i18n";
+import { PhoneCall } from "lucide-react";
+import { SettingsCard, Toggle } from "./ui";
 
 /** Settings > In-call tools (this device): hold beep, minute chimes, hang-up guard, post-call sheet. */
 export default function InCallSection() {
@@ -8,18 +10,8 @@ export default function InCallSection() {
   const p = useInCallPrefs();
   const [marks, setMarks] = useState(p.chimes.join(", "));
   return (
-    <section className="card space-y-4 p-4" aria-labelledby="ict-title">
-      <div>
-        <h2 id="ict-title" className="font-medium">
-          {t("settings.incall.title")}
-        </h2>
-        <p className="mt-1 text-xs text-muted">{t("settings.incall.help")}</p>
-      </div>
-
-      <label className="flex items-center gap-3 text-sm">
-        <input type="checkbox" checked={p.holdBeep} onChange={(e) => setInCallPrefs({ holdBeep: e.target.checked })} />
-        {t("settings.incall.holdBeep")}
-      </label>
+    <SettingsCard title={t("settings.incall.title")} icon={PhoneCall} help={t("settings.incall.help")}>
+      <Toggle label={t("settings.incall.holdBeep")} checked={p.holdBeep} onChange={(v) => setInCallPrefs({ holdBeep: v })} />
 
       <div>
         <label className="label" htmlFor="ict-marks">
@@ -47,11 +39,7 @@ export default function InCallSection() {
       </div>
 
       <div>
-        <label className="flex items-center gap-3 text-sm">
-          <input type="checkbox" checked={p.guard} onChange={(e) => setInCallPrefs({ guard: e.target.checked })} />
-          {t("settings.incall.guard")}
-        </label>
-        <p className="mt-1 text-xs text-muted">{t("settings.incall.guardHelp")}</p>
+        <Toggle label={t("settings.incall.guard")} help={t("settings.incall.guardHelp")} checked={p.guard} onChange={(v) => setInCallPrefs({ guard: v })} />
         {p.guard && (
           <div className="mt-2">
             <label className="label" htmlFor="ict-guard-min">
@@ -80,6 +68,6 @@ export default function InCallSection() {
           <option value="long">{t("settings.incall.postLong")}</option>
         </select>
       </div>
-    </section>
+    </SettingsCard>
   );
 }

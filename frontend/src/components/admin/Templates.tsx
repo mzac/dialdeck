@@ -60,8 +60,8 @@ export default function Templates() {
   const set = <K extends keyof typeof blank>(k: K, v: (typeof blank)[K]) => setF((p) => ({ ...p, [k]: v }));
 
   return (
-    <section className="card mt-6 space-y-3 p-4" aria-label={t("tpl.title")}>
-      <h2 className="flex items-center gap-2 text-lg font-semibold">
+    <section className="card space-y-3 p-4" aria-label={t("tpl.title")}>
+      <h2 className="flex items-center gap-2 font-medium">
         <LayoutTemplate size={18} aria-hidden="true" /> {t("tpl.title")}
       </h2>
       <p className="text-sm text-muted">{t("tpl.intro")}</p>

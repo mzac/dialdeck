@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { getHistoryPrefs, type HistoryPrefs, putHistoryPrefs } from "../../lib/historyApi";
 import { useT } from "../../lib/i18n";
+import { History } from "lucide-react";
+import { SaveStatus, SettingsCard, SettingsCardSkeleton, Toggle } from "./ui";
 
 const CHOICES: HistoryPrefs["retention_days"][] = [0, 30, 90, 180, 365];
 
@@ -25,12 +27,16 @@ export default function HistorySection() {
       setError(true);
     }
   };
-  if (!prefs) return null;
+  if (!prefs)
+    return error ? (
+      <SettingsCard title={t("history.prefs.title")} icon={History}>
+        <SaveStatus msg={{ ok: false, text: t("history.prefs.error") }} />
+      </SettingsCard>
+    ) : (
+      <SettingsCardSkeleton rows={2} title={t("history.prefs.title")} />
+    );
   return (
-    <section className="card space-y-4 p-4" aria-labelledby="hp-title">
-      <h2 id="hp-title" className="font-medium">
-        {t("history.prefs.title")}
-      </h2>
+    <SettingsCard title={t("history.prefs.title")} icon={History}>
       <div>
         <label className="label" htmlFor="hp-retention">
           {t("history.prefs.retention")}
@@ -49,18 +55,8 @@ export default function HistorySection() {
         </select>
         <p className="mt-1 text-xs text-muted">{t("history.prefs.retentionHelp")}</p>
       </div>
-      <div className="flex items-start gap-3 text-sm">
-        <input id="hp-digest" type="checkbox" className="mt-1" checked={prefs.digest} onChange={(e) => void save({ ...prefs, digest: e.target.checked })} />
-        <label htmlFor="hp-digest">
-          <span className="block">{t("history.prefs.digest")}</span>
-          <span className="block text-xs text-muted">{t("history.prefs.digestHelp")}</span>
-        </label>
-      </div>
-      {error && (
-        <p role="alert" className="text-sm text-danger">
-          {t("history.prefs.error")}
-        </p>
-      )}
-    </section>
+      <Toggle id="hp-digest" label={t("history.prefs.digest")} help={t("history.prefs.digestHelp")} checked={prefs.digest} onChange={(v) => void save({ ...prefs, digest: v })} />
+      <SaveStatus msg={error ? { ok: false, text: t("history.prefs.error") } : null} />
+    </SettingsCard>
   );
 }

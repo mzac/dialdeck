@@ -10,7 +10,7 @@
   "settings.paging.title": "Intercom / Page buttons",
   "settings.paging.intro": "Press and hold a button to talk. The call starts when you press, your microphone is live only while you hold, and it hangs up shortly after you let go.",
   "settings.paging.line": "Line",
-  "settings.paging.empty": "No buttons on this line yet",
+  "settings.paging.empty": "No buttons on this line yet.",
   "settings.paging.label": "Label",
   "settings.paging.target": "Target (group number or code + extension)",
   "settings.paging.targetHint": "For example 7000 or *80101",

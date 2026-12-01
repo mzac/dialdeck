@@ -1,6 +1,8 @@
 import { useBluetoothHint } from "../../lib/audioDevices";
 import { networkSuggestsLowBandwidth, setAudioPrefs, setMusicMode, useAudioPrefs } from "../../lib/audioPrefs";
 import { useT } from "../../lib/i18n";
+import { AudioLines } from "lucide-react";
+import { SettingsCard, Toggle } from "./ui";
 
 /** Settings > Audio processing (this browser): echo / noise / gain, Low bandwidth, call tones, Bluetooth hint. */
 export default function AudioProcessingSection() {
@@ -8,35 +10,14 @@ export default function AudioProcessingSection() {
   const p = useAudioPrefs();
   const bt = useBluetoothHint();
   return (
-    <section className="card space-y-4 p-4" aria-labelledby="ap-title">
-      <div>
-        <h2 id="ap-title" className="font-medium">
-          {t("incall.audioProcessing")}
-        </h2>
-        <p className="mt-1 text-xs text-muted">{t("incall.audioProcessingHelp")}</p>
-      </div>
-      <label className="flex items-center gap-3 text-sm">
-        <input type="checkbox" checked={p.ec} onChange={(e) => setAudioPrefs({ ec: e.target.checked })} />
-        {t("incall.echoCancel")}
-      </label>
-      <label className="flex items-center gap-3 text-sm">
-        <input type="checkbox" checked={p.ns} onChange={(e) => setAudioPrefs({ ns: e.target.checked })} />
-        {t("incall.noiseSuppress")}
-      </label>
-      <label className="flex items-center gap-3 text-sm">
-        <input type="checkbox" checked={p.agc} onChange={(e) => setAudioPrefs({ agc: e.target.checked })} />
-        {t("incall.autoGain")}
-      </label>
+    <SettingsCard title={t("incall.audioProcessing")} icon={AudioLines} help={t("incall.audioProcessingHelp")}>
+      <Toggle label={t("incall.echoCancel")} checked={p.ec} onChange={(v) => setAudioPrefs({ ec: v })} />
+      <Toggle label={t("incall.noiseSuppress")} checked={p.ns} onChange={(v) => setAudioPrefs({ ns: v })} />
+      <Toggle label={t("incall.autoGain")} checked={p.agc} onChange={(v) => setAudioPrefs({ agc: v })} />
       <LowBandwidthToggle dark={false} />
-      <div>
-        <label className="flex items-center gap-3 text-sm">
-          <input type="checkbox" checked={p.tones} onChange={(e) => setAudioPrefs({ tones: e.target.checked })} />
-          {t("incall.callTones")}
-        </label>
-        <p className="mt-1 text-xs text-muted">{t("incall.callTonesHelp")}</p>
-      </div>
+      <Toggle label={t("incall.callTones")} help={t("incall.callTonesHelp")} checked={p.tones} onChange={(v) => setAudioPrefs({ tones: v })} />
       {bt && <p className="text-sm text-muted">{t("incall.btHint")}</p>}
-    </section>
+    </SettingsCard>
   );
 }
 
@@ -44,6 +25,20 @@ function LowBandwidthToggle({ dark }: { dark: boolean }) {
   const t = useT();
   const p = useAudioPrefs();
   const muted = dark ? "text-white/70" : "text-muted";
+  if (!dark)
+    return (
+      <div>
+        <Toggle label={t("incall.lowBandwidth")} help={t("incall.lowBandwidthHelp")} checked={p.lowBandwidth} onChange={(v) => setAudioPrefs({ lowBandwidth: v })} />
+        {!p.lowBandwidth && networkSuggestsLowBandwidth() && (
+          <p className="mt-1 text-sm text-muted">
+            {t("incall.lowBandwidthSuggest")}{" "}
+            <button type="button" className="underline" onClick={() => setAudioPrefs({ lowBandwidth: true })}>
+              {t("incall.lowBandwidthTurnOn")}
+            </button>
+          </p>
+        )}
+      </div>
+    );
   return (
     <div>
       <label className="flex items-center gap-3 text-sm">

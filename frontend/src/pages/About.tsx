@@ -1,4 +1,5 @@
-import { ChevronLeft, Copy, ExternalLink } from "lucide-react";
+import { Copy, ExternalLink } from "lucide-react";
+import { SubPageHeader } from "../components/settings/ui";
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import ComponentList from "../components/help/ComponentList";
@@ -42,12 +43,7 @@ export default function About({ onBack }: { onBack: () => void }) {
 
   return (
     <div className="mx-auto max-w-2xl space-y-4 p-4 pb-10">
-      <div className="flex items-center gap-2">
-        <button onClick={onBack} className="-ms-2 p-2 text-muted" aria-label={t("about.back")}>
-          <ChevronLeft className="rtl:rotate-180" />
-        </button>
-        <h1 className="text-xl font-semibold">{t("about.title")}</h1>
-      </div>
+      <SubPageHeader title={t("about.title")} onBack={onBack} />
 
       <section className="card space-y-2 p-4">
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">

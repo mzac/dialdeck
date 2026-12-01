@@ -3,6 +3,8 @@ import { getRingMap, setRingMap } from "../../lib/alertInfo";
 import { useT } from "../../lib/i18n";
 import { MAX_SECONDS_CHOICES, saveIntercomSettings, useIntercomSettings } from "../../lib/intercom";
 import { useRingtones } from "../../lib/ringtones";
+import { Radio } from "lucide-react";
+import { SettingsCard, Toggle } from "./ui";
 
 /** Settings > Intercom and auto-answer, plus the distinctive-ring tone mapping. Mount in the integrator's settings page. */
 export default function IntercomSection() {
@@ -18,13 +20,7 @@ export default function IntercomSection() {
   };
   const tones = [...rt.builtins.map((b) => ({ id: b.id, label: b.label })), ...rt.customs.map((c) => ({ id: `custom:${c.id}`, label: c.label }))];
   return (
-    <section className="card space-y-4 p-4" aria-labelledby="ic-title">
-      <div>
-        <h2 id="ic-title" className="font-medium">
-          {t("intercom.settings.title")}
-        </h2>
-        <p className="mt-1 text-xs text-muted">{t("intercom.settings.help")}</p>
-      </div>
+    <SettingsCard title={t("intercom.settings.title")} icon={Radio} help={t("intercom.settings.help")}>
       <div>
         <label className="label" htmlFor="ic-who">
           {t("intercom.settings.who")}
@@ -57,24 +53,12 @@ export default function IntercomSection() {
               })
             }
           />
-          <label className="flex min-h-11 items-center justify-between gap-3">
-            <span>{t("intercom.settings.contacts")}</span>
-            <input type="checkbox" className="h-5 w-5 accent-[var(--accent)]" checked={s.contacts} onChange={(e) => saveIntercomSettings({ contacts: e.target.checked })} />
-          </label>
+          <Toggle label={t("intercom.settings.contacts")} checked={s.contacts} onChange={(v) => saveIntercomSettings({ contacts: v })} />
         </div>
       )}
       {s.mode !== "nobody" && <p className="text-xs text-muted">{t("intercom.settings.spoof")}</p>}
-      <label className="flex min-h-11 items-center justify-between gap-3">
-        <span>{t("intercom.settings.chime")}</span>
-        <input type="checkbox" className="h-5 w-5 accent-[var(--accent)]" checked={s.chime} onChange={(e) => saveIntercomSettings({ chime: e.target.checked })} />
-      </label>
-      <label className="flex min-h-11 items-center justify-between gap-3">
-        <span>
-          {t("intercom.settings.muted")}
-          <span className="block text-xs text-muted">{t("intercom.settings.mutedHelp")}</span>
-        </span>
-        <input type="checkbox" className="h-5 w-5 shrink-0 accent-[var(--accent)]" checked={s.muted} onChange={(e) => saveIntercomSettings({ muted: e.target.checked })} />
-      </label>
+      <Toggle label={t("intercom.settings.chime")} checked={s.chime} onChange={(v) => saveIntercomSettings({ chime: v })} />
+      <Toggle label={t("intercom.settings.muted")} help={t("intercom.settings.mutedHelp")} checked={s.muted} onChange={(v) => saveIntercomSettings({ muted: v })} />
       <div>
         <label className="label" htmlFor="ic-max">
           {t("intercom.settings.max")}
@@ -105,6 +89,6 @@ export default function IntercomSection() {
           </div>
         ))}
       </div>
-    </section>
+    </SettingsCard>
   );
 }

@@ -60,6 +60,7 @@ export function applyTheme(_theme?: Theme) {
 type AppState = {
   user: User | null | undefined; // undefined = still loading
   page: Page;
+  prevPage: Page | null; // the page we came from (Diagnostics: Back returns there)
   openNewProfile: boolean; // jump straight into the "add account" form
   profiles: Profile[];
   favorites: Favorite[];
@@ -100,6 +101,7 @@ function wipeUser(set: (p: Partial<AppState>) => void, explicit: boolean) {
 export const useApp = create<AppState>((set, get) => ({
   user: undefined,
   page: pageFromHash(),
+  prevPage: null,
   openNewProfile: false,
   profiles: [],
   favorites: [],
@@ -149,7 +151,7 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   setPage: (page) => {
-    set({ page });
+    set({ prevPage: get().page, page });
     if (location.hash !== `#${page}`) location.hash = page; // adds a history entry → back button works
   },
   callDetail: null,
@@ -233,5 +235,5 @@ onAuthLost(() => {
 // Back/forward buttons and manual hash edits move between pages.
 window.addEventListener("hashchange", () => {
   const p = pageFromHash();
-  if (p !== useApp.getState().page) useApp.setState({ page: p });
+  if (p !== useApp.getState().page) useApp.setState({ prevPage: useApp.getState().page, page: p });
 });

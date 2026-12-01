@@ -1,4 +1,5 @@
-import { ChevronLeft, Pencil, Trash2 } from "lucide-react";
+import { Pencil, Trash2 } from "lucide-react";
+import { SubPageHeader } from "../components/settings/ui";
 import { type FormEvent, useEffect, useState } from "react";
 import ForwardingGuide from "../components/ForwardingGuide";
 import { KIND_KEY, WHERE_KEY, useFeatures } from "../lib/features";
@@ -99,15 +100,7 @@ export default function FeatureButtons() {
 
   return (
     <div className="mx-auto w-full max-w-xl space-y-4 p-4 pb-6">
-      <div>
-        <div className="flex items-center gap-2">
-          <button onClick={() => useApp.getState().setPage("settings")} className="-ms-2 p-2 text-muted" aria-label="Back">
-            <ChevronLeft className="rtl:-scale-x-100" />
-          </button>
-          <h1 className="text-xl font-semibold">{t("features.page.title")}</h1>
-        </div>
-        <p className="mt-1 text-sm text-muted">{t("features.page.help")}</p>
-      </div>
+      <SubPageHeader title={t("features.title")} intro={t("features.page.help")} />
 
       <section className="card p-4" aria-labelledby="fb-list">
         <h2 id="fb-list" className="mb-2 flex items-baseline justify-between font-medium">

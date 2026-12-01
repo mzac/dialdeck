@@ -1,4 +1,5 @@
-import { ChevronDown, ChevronLeft, ClipboardCopy } from "lucide-react";
+import { ChevronDown, ClipboardCopy } from "lucide-react";
+import { SubPageHeader } from "../components/settings/ui";
 import type { ReactNode } from "react";
 import { buildDiagnostics } from "../components/help/diagnostics";
 import SupportCard from "../components/help/SupportCard";
@@ -47,12 +48,7 @@ export default function Help({ onBack }: { onBack: () => void }) {
 
   return (
     <div className="mx-auto max-w-2xl space-y-4 p-4 pb-10">
-      <div className="flex items-center gap-2">
-        <button onClick={onBack} className="-ms-2 p-2 text-muted" aria-label={t("help.back")}>
-          <ChevronLeft className="rtl:rotate-180" />
-        </button>
-        <h1 className="text-xl font-semibold">{t("help.title")}</h1>
-      </div>
+      <SubPageHeader title={t("help.title")} onBack={onBack} />
 
       <SupportCard />
 

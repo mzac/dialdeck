@@ -36,7 +36,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   const t = useT();
   const tabPrefs = useTabs();
   useEffect(() => void syncLocaleFromServer(), []); // saved language and time format follow the user across devices
-  const { page, setPage: rawSetPage, profiles, activeProfileId, user } = useApp();
+  const { page, prevPage, setPage: rawSetPage, profiles, activeProfileId, user } = useApp();
   // M3: simple mode / kiosk / guest reduce the chrome; the app lock covers everything (components/AppLock.tsx).
   const mode = useMode();
   const settingsUnlocked = useModeStore((s) => s.settingsUnlocked);
@@ -127,7 +127,8 @@ export default function Layout({ children }: { children: ReactNode }) {
   }, [missed, vm]);
 
   const pageRef = useRef<HTMLDivElement>(null);
-  const current = page === "users" || page === "directory" || page === "status" || page === "adminsettings" || page === "logs" || page === "adminboard" ? "settings" : page === "diag" ? "phone" : page;
+  const SETTINGS_PAGES: Page[] = ["users", "directory", "status", "adminsettings", "logs", "adminboard", "account", "features"];
+  const current = SETTINGS_PAGES.includes(page) ? "settings" : page === "diag" ? (prevPage === "settings" ? "settings" : "phone") : page;
 
   // Fade the page area only (a remount would drop state in the sheets and banners); it never blocks input.
   useEffect(() => {

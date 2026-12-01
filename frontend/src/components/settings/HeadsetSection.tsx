@@ -1,6 +1,8 @@
 import { useEffect } from "react";
 import { forgetHeadset, hidSupported, pairHeadset, useHeadset, watchHeadset } from "../../lib/webhid";
 import { useT } from "../../lib/i18n";
+import { Headphones } from "lucide-react";
+import { SaveStatus, SettingsCard } from "./ui";
 
 /** Settings > Headset (WebHID, Chromium only: renders nothing elsewhere). Mount in the integrator's settings page. */
 export default function HeadsetSection() {
@@ -11,13 +13,7 @@ export default function HeadsetSection() {
   }, []);
   if (!hidSupported()) return null;
   return (
-    <section className="card space-y-3 p-4" aria-labelledby="hs-title">
-      <div>
-        <h2 id="hs-title" className="font-medium">
-          {t("diag.headset.title")}
-        </h2>
-        <p className="mt-1 text-xs text-muted">{t("diag.headset.help")}</p>
-      </div>
+    <SettingsCard title={t("diag.headset.title")} icon={Headphones} help={t("diag.headset.help")}>
       <p className="text-sm" data-testid="headset-status">
         {h.connected && h.info ? t("diag.headset.connected", { name: h.info.name }) : h.remembered ? t("diag.headset.remembered") : t("diag.headset.none")}
       </p>
@@ -25,7 +21,7 @@ export default function HeadsetSection() {
       {h.error === "no-telephony" ? (
         <p className="text-sm text-warn">{t("diag.headset.noTelephony")}</p>
       ) : (
-        h.error && <p className="text-sm text-danger">{t("diag.headset.error", { error: h.error })}</p>
+        <SaveStatus msg={h.error ? { ok: false, text: t("diag.headset.error", { error: h.error }) } : null} />
       )}
       <div className="flex gap-3">
         <button className="btn-ghost flex-1" onClick={() => void pairHeadset()}>
@@ -37,6 +33,6 @@ export default function HeadsetSection() {
           </button>
         )}
       </div>
-    </section>
+    </SettingsCard>
   );
 }

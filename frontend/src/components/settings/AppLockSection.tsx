@@ -3,6 +3,8 @@ import { api } from "../../api";
 import { configureLock, LOCK_AFTER_MINUTES, type LockAfter, lockNow, useAppLock } from "../../lib/appLock";
 import { useT } from "../../lib/i18n";
 import { loadMode, useModeStore } from "../../lib/modes";
+import { Lock } from "lucide-react";
+import { SaveStatus, SettingsCard, Toggle } from "./ui";
 
 /** Settings > App lock (#195): the PIN, the idle time, and a "lock now" button. Per device; never synced. */
 export default function AppLockSection() {
@@ -47,16 +49,8 @@ export default function AppLockSection() {
   }
 
   return (
-    <section className="card space-y-3 p-4" aria-labelledby="applock-title">
-      <h2 id="applock-title" className="font-medium">
-        {t("modes.applock.title")}
-      </h2>
-      <p className="text-sm text-muted">{t("modes.applock.privacy")}</p>
-
-      <label className="flex min-h-11 items-center gap-3 text-sm">
-        <input type="checkbox" checked={cfg.on} disabled={!hasPin} onChange={(e) => configureLock({ on: e.target.checked })} />
-        <span>{t("modes.applock.enable")}</span>
-      </label>
+    <SettingsCard title={t("modes.applock.title")} icon={Lock} help={t("modes.applock.privacy")}>
+      <Toggle label={t("modes.applock.enable")} checked={cfg.on} disabled={!hasPin} onChange={(v) => configureLock({ on: v })} />
       {!hasPin && <p className="text-xs text-muted">{t("modes.applock.noPin")}</p>}
 
       {cfg.on && (
@@ -115,11 +109,7 @@ export default function AppLockSection() {
           )}
         </div>
       )}
-      {msg && (
-        <p role="status" className={`text-sm ${msg.ok ? "text-ok" : "text-danger"}`}>
-          {msg.text}
-        </p>
-      )}
-    </section>
+      <SaveStatus msg={msg} />
+    </SettingsCard>
   );
 }
