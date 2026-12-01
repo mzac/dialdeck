@@ -1,6 +1,7 @@
-import { Plus, Trash2, X } from "lucide-react";
+import { ChevronLeft, Plus, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
+import { useApp } from "../store";
 import { LABELS, type NumberLabel } from "../lib/contactsStore";
 import { useT } from "../lib/i18n";
 
@@ -52,6 +53,9 @@ export default function AdminDirectory() {
   return (
     <div className="mx-auto max-w-2xl p-4">
       <div className="mb-3 flex items-center gap-2">
+        <button onClick={() => useApp.getState().setPage("settings")} className="-ms-2 p-2 text-muted" aria-label="Back">
+          <ChevronLeft className="rtl:-scale-x-100" />
+        </button>
         <h1 className="flex-1 text-lg font-semibold">{t("directory.admin.title")}</h1>
         <button aria-label={t("directory.admin.add")} className="btn-primary p-2.5" onClick={() => setDraft(blank())}>
           <Plus size={20} />

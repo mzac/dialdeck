@@ -94,3 +94,17 @@ def _checks(browser, alice, bob, h) -> None:
     if left:
         h.api(bob, "DELETE", f"/api/contacts/{left[0]['id']}")
     h.api(alice, "GET", "/api/directory")
+
+    # #85: the household directory page (opened from Settings) has a Back button that returns to Settings
+    try:
+        alice.get_by_role("button", name="Settings", exact=True).first.click()
+        alice.get_by_role("button", name="Household directory").click()
+        expect(alice.get_by_role("heading", name="Household directory")).to_be_visible(timeout=15000)
+        alice.get_by_role("button", name="Back", exact=True).click()
+        expect(alice.get_by_role("heading", name="Settings")).to_be_visible(timeout=15000)
+        check("household directory: Back returns to Settings", True)
+    except Exception as e:  # noqa: BLE001
+        check("household directory: Back returns to Settings", False, str(e).splitlines()[0])
+    finally:  # later modules expect alice on the Phone screen
+        alice.get_by_role("button", name="Phone", exact=True).first.click()
+        expect(alice.get_by_label("Number", exact=True)).to_be_visible(timeout=15000)
