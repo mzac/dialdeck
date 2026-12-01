@@ -1,1 +1,24 @@
-{}
+{
+  "push.call.unknown": "متصل غير معروف",
+  "push.call.incoming": "مكالمة واردة",
+  "push.call.tap": "اضغط للرد",
+  "push.call.answer": "رد",
+  "push.call.decline": "رفض",
+  "push.call.answeredElsewhere": "تم الرد على جهاز آخر",
+  "push.missed.from": "مكالمة فائتة من {who}",
+  "push.missed.digest.zero": "مكالمات فائتة: {count}{names}",
+  "push.missed.digest.one": "مكالمة فائتة: {count}{names}",
+  "push.missed.digest.two": "مكالمتان فائتتان: {count}{names}",
+  "push.missed.digest.few": "مكالمات فائتة: {count}{names}",
+  "push.missed.digest.many": "مكالمات فائتة: {count}{names}",
+  "push.missed.digest.other": "مكالمات فائتة: {count}{names}",
+  "push.signin.title": "تسجيل دخول جديد",
+  "push.signin.body": "تسجيل دخول جديد: {device}",
+  "push.signin.generic": "سجّل جهاز جديد الدخول إلى حسابك في DialDeck.",
+  "push.note.title": "ملاحظة من {name}",
+  "push.note.fallback": "ملاحظة جديدة",
+  "push.reminder.title": "معاودة الاتصال بـ {who}",
+  "push.reminder.fallback": "معاودة الاتصال",
+  "push.test.title": "DialDeck",
+  "push.test.body": "الإشعارات تعمل على هذا الجهاز."
+}
