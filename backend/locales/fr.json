@@ -1,1 +1,20 @@
-{}
+{
+  "push.call.unknown": "Appelant inconnu",
+  "push.call.incoming": "Appel entrant",
+  "push.call.tap": "Touchez pour répondre",
+  "push.call.answer": "Répondre",
+  "push.call.decline": "Refuser",
+  "push.call.answeredElsewhere": "Répondu sur un autre appareil",
+  "push.missed.from": "Appel manqué de {who}",
+  "push.missed.digest.one": "{count} appel manqué{names}",
+  "push.missed.digest.other": "{count} appels manqués{names}",
+  "push.signin.title": "Nouvelle connexion",
+  "push.signin.body": "Nouvelle connexion : {device}",
+  "push.signin.generic": "Un nouvel appareil s'est connecté à votre compte DialDeck.",
+  "push.note.title": "Note de {name}",
+  "push.note.fallback": "Nouvelle note",
+  "push.reminder.title": "Rappeler {who}",
+  "push.reminder.fallback": "Rappeler",
+  "push.test.title": "DialDeck",
+  "push.test.body": "Les notifications fonctionnent sur cet appareil."
+}
