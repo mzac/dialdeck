@@ -31,7 +31,7 @@ export default function AzScrubber({ letters, onJump }: { letters: string[]; onJ
       aria-orientation="vertical"
       aria-label={t("directory.az.aria")}
       tabIndex={0}
-      className="fixed top-1/2 right-0.5 z-20 flex max-h-[70dvh] -translate-y-1/2 touch-none flex-col items-center rounded-full bg-surface-2/80 px-1 py-1 text-[10px] leading-tight font-semibold text-accent backdrop-blur select-none focus-visible:ring-2 focus-visible:ring-accent"
+      className="fixed top-1/2 end-0.5 z-20 flex max-h-[70dvh] -translate-y-1/2 touch-none flex-col items-center rounded-full bg-surface-2/80 px-1 py-1 text-[10px] leading-tight font-semibold text-accent backdrop-blur select-none focus-visible:ring-2 focus-visible:ring-accent"
       onPointerDown={(e) => {
         e.currentTarget.setPointerCapture(e.pointerId);
         fromPoint(e.clientY);

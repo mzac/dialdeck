@@ -48,7 +48,7 @@ export default function PolicyEditor({ userId, username }: { userId: number; use
     const e = parse(emerg);
     const bad = [...a, ...b].find((x) => !POLICY_ENTRY.test(x));
     if (bad) return setError(`"${bad}" isn't valid. Use digits, + * # and x for any digit (up to 20 characters).`);
-    if (e.length === 0 || e.some((x) => !/^[0-9]{2,6}$/.test(x))) return setError("Emergency numbers are 2 to 6 digits; keep at least one.");
+    if (e.length === 0 || e.some((x) => !/^[0-9]{2,6}$/.test(x))) return setError(t("shell.pe.emergencyInvalid"));
     if (mode === "allowlist" && a.length === 0 && !window.confirm(`With an empty allow-list ${username} can only call emergency numbers. Continue?`)) return;
     try {
       const r = await api.put<OutboundPolicy & { sync_error?: string }>(base, { mode, allow_numbers: a, blocked_prefixes: b, emergency_numbers: e });
@@ -76,20 +76,20 @@ export default function PolicyEditor({ userId, username }: { userId: number; use
       {mode === "allowlist" && (
         <label className="block text-sm">
           {t("shell.pe.allowed")}
-          <input className="input mt-1 font-mono" aria-label={t("shell.pe.allowed")} placeholder="1001, 1002, 15xx" value={allow} onChange={(e) => setAllow(e.target.value)} autoCapitalize="none" spellCheck={false} />
+          <input dir="ltr" className="input mt-1 font-mono" aria-label={t("shell.pe.allowed")} placeholder="1001, 1002, 15xx" value={allow} onChange={(e) => setAllow(e.target.value)} autoCapitalize="none" spellCheck={false} />
           <span className="text-xs text-muted">{t("shell.pe.allowedHint")}</span>
         </label>
       )}
       {mode === "blocklist" && (
         <label className="block text-sm">
           {t("shell.pe.blockedPrefixes")}
-          <input className="input mt-1 font-mono" aria-label={t("shell.pe.blockedPrefixes")} placeholder="+, 00, 011, 1900" value={blocked} onChange={(e) => setBlocked(e.target.value)} autoCapitalize="none" spellCheck={false} />
+          <input dir="ltr" className="input mt-1 font-mono" aria-label={t("shell.pe.blockedPrefixes")} placeholder="+, 00, 011, 1900" value={blocked} onChange={(e) => setBlocked(e.target.value)} autoCapitalize="none" spellCheck={false} />
           <span className="text-xs text-muted">{t("shell.pe.blockedHint")}</span>
         </label>
       )}
       <label className="block text-sm">
         {t("shell.pe.emergency")}
-        <input className="input mt-1 font-mono" aria-label={t("shell.pe.emergencyAria")} value={emerg} onChange={(e) => setEmerg(e.target.value)} inputMode="numeric" />
+        <input dir="ltr" className="input mt-1 font-mono" aria-label={t("shell.pe.emergencyAria")} value={emerg} onChange={(e) => setEmerg(e.target.value)} inputMode="numeric" />
       </label>
       {error && <p className="text-sm text-danger">{error}</p>}
       {msg && <p className="text-sm text-ok">{msg}</p>}

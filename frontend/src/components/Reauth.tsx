@@ -71,7 +71,7 @@ export function useReauth(): { ask: (title: string, run: (c: Creds) => Promise<u
     } catch (err) {
       const msg = (err as Error).message;
       if (msg === "totp_required") setNeedTotp(true);
-      else if (msg === "password_required") setError("Enter your password.");
+      else if (msg === "password_required") setError(t("shell.reauth.enterPassword"));
       else setError(msg);
     } finally {
       setBusy(false);

@@ -1,4 +1,5 @@
 // Suggestion + global-search logic for the dialer (pure; the UI lives in DialSuggestions / SearchSheet).
+import { t } from "./i18n";
 import type { Favorite } from "../api";
 import type { Recent } from "../phone/engine";
 import type { Contact } from "./contactsStore";
@@ -111,7 +112,7 @@ export function searchAll(
     const d = digitsOf(h.remote_number) || h.remote_number;
     if (seen.has(d)) continue;
     seen.add(d);
-    hits.push({ key: `h${h.id}`, group: "Recent calls", name: name || h.remote_number, number: h.remote_number, detail: h.disposition === "missed" ? "Missed" : undefined });
+    hits.push({ key: `h${h.id}`, group: "Recent calls", name: name || h.remote_number, number: h.remote_number, detail: h.disposition === "missed" ? t("history.disposition.missed") : undefined });
     if (++count >= limit) break;
   }
   if ("voicemail".includes(raw) || voicemail.some((v) => v.number && numMatch(v.number))) {

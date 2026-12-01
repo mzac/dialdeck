@@ -38,7 +38,7 @@ export default function VoicemailButton({ profileId, className = "" }: { profile
     >
       <Mail size={20} />
       {box.new > 0 && (
-        <span className="absolute -top-1 -right-1 min-w-5 rounded-full bg-danger px-1 text-center text-xs font-semibold text-white">
+        <span className="absolute -top-1 -end-1 min-w-5 rounded-full bg-danger px-1 text-center text-xs font-semibold text-white">
           {box.new > 99 ? "99+" : box.new}
         </span>
       )}

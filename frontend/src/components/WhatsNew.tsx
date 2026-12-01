@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { useT } from "../lib/i18n";
+import { type MessageKey, useT } from "../lib/i18n";
 import { uget, uset } from "../lib/storage";
 import notes from "../whatsnew.json";
 
 declare const __APP_VERSION__: string;
 const SEEN = "whatsnew.seen";
 
+/** `items` are message keys (shell.whatsnew.*), so the notes follow the language. */
 type Release = { version: string; items: string[] };
 const releases = notes.releases as Release[];
 
@@ -39,7 +40,7 @@ export default function WhatsNew({ version = typeof __APP_VERSION__ === "string"
         <h2 className="text-lg font-medium">{title}</h2>
         <ul className="list-disc space-y-2 ps-5 text-sm">
           {rel.items.map((i) => (
-            <li key={i}>{i}</li>
+            <li key={i}>{t(i as MessageKey)}</li>
           ))}
         </ul>
         <button type="button" className="btn-primary w-full" onClick={() => setOpen(false)}>

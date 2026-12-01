@@ -4,6 +4,7 @@ import { api, ApiError } from "../api";
 import { forgetRingtone, getRegion, type Region, REGIONS, setDefaultRingtone, setRegion } from "../phone/tones";
 import { apiUrl } from "./base";
 import { uget, uset } from "./storage";
+import { t } from "./i18n";
 
 export type Builtin = { id: string; label: string; file: string; seconds: number };
 export type Custom = { id: number; label: string; mime: string; size: number };
@@ -137,7 +138,7 @@ export async function saveRegion(r: Region): Promise<void> {
 }
 
 export async function uploadRingtone(file: File): Promise<Custom> {
-  if (file.size > MAX_BYTES) throw new Error("That file is over 2 MB.");
+  if (file.size > MAX_BYTES) throw new Error(t("shell.file.over2mb"));
   const type = file.type === "audio/x-wav" ? "audio/wav" : file.type;
   const res = await fetch(apiUrl(`/api/ringtones?label=${encodeURIComponent(file.name.slice(0, 64))}`), {
     method: "POST",

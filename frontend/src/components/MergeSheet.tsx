@@ -119,7 +119,7 @@ export default function MergeSheet({ a, b, onClose }: { a: Contact; b: Contact; 
       <div role="dialog" aria-modal="true" aria-label={t("directory.merge.title")} className="pb-safe max-h-[92dvh] w-full max-w-md space-y-3 overflow-y-auto rounded-t-2xl bg-surface p-4 shadow-xl md:rounded-2xl">
         <div className="flex items-center">
           <div className="font-semibold">{t("directory.merge.title")}</div>
-          <button aria-label={t("common.close")} className="ml-auto p-1 text-muted" onClick={onClose}>
+          <button aria-label={t("common.close")} className="ms-auto p-1 text-muted" onClick={onClose}>
             <X size={20} />
           </button>
         </div>

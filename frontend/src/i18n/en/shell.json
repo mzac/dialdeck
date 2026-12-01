@@ -156,5 +156,19 @@
   "shell.preset.callcentric.auth_hint": "Your Callcentric number (e.g. 1777xxxxxxx) or extension, as shown in your account.",
   "shell.preset.callcentric.notes": "Use the SIP server name Callcentric lists for your account and the SIP password from your account's settings (not your web login password).",
   "shell.preset.sipgate.auth_hint": "Your SIP ID (e.g. 1234567e0) from the sipgate account settings.",
-  "shell.preset.sipgate.notes": "In the sipgate web portal, open the device's SIP credentials: use the SIP ID as Username and the SIP password shown there (not your login password). Enter the registrar name shown there as server."
+  "shell.preset.sipgate.notes": "In the sipgate web portal, open the device's SIP credentials: use the SIP ID as Username and the SIP password shown there (not your login password). Enter the registrar name shown there as server.",
+  "shell.whatsnew.v1_1_0.1": "About, Help and Sign out now live in Settings.",
+  "shell.whatsnew.v1_1_0.2": "Recents: tags, follow-ups, pins and a select mode for bulk actions.",
+  "shell.whatsnew.v1_1_0.3": "Audio: echo and noise toggles, Music mode, Low bandwidth and call volume.",
+  "shell.whatsnew.v1_1_0.4": "Headset buttons answer and hang up (Chromium).",
+  "shell.whatsnew.v1_1_0.5": "Network test and a test recording to check your setup.",
+  "shell.whatsnew.v1_1_0.6": "Appearance: accent colours, AMOLED black, high contrast and density.",
+  "shell.whatsnew.v1_1_0.7": "Account page, with settings sync and export.",
+  "shell.whatsnew.v1_1_0.8": "Demo mode: try the phone with fake calls, no account needed.",
+  "shell.dial.saved": "Saved.",
+  "shell.dial.syncError": "Saved, but the phone server did not accept it: {error}",
+  "shell.pe.emergencyInvalid": "Emergency numbers are 2 to 6 digits; keep at least one.",
+  "shell.reauth.enterPassword": "Enter your password.",
+  "shell.file.over2mb": "That file is over 2 MB.",
+  "shell.file.larger2mb": "File is larger than 2 MB"
 }
