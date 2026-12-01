@@ -96,13 +96,13 @@ export function useReauth(): { ask: (title: string, run: (c: Creds) => Promise<u
   // A portal to <body>: callers render {node} inside their own <form>, and a form inside a form submits the outer one.
   const node = pending
     ? createPortal(
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-4 sm:items-center" role="dialog" aria-modal="true" aria-label="Confirm with your password">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-4 sm:items-center" role="dialog" aria-modal="true" aria-label={t("shell.reauth.title")}>
       <form onSubmit={submit} className="card w-full max-w-sm space-y-3 p-4">
         <p className="text-sm font-medium">{pending.title}</p>
-        <p className="text-sm text-muted">Confirm with your own password{needTotp ? " and two-step code" : ""}.</p>
-        <input className="input" type="password" autoComplete="current-password" aria-label="Your password" value={pw} onChange={(e) => setPw(e.target.value)} />
+        <p className="text-sm text-muted">{needTotp ? t("shell.reauth.ownTotp") : t("shell.reauth.own")}.</p>
+        <input className="input" type="password" autoComplete="current-password" aria-label={t("shell.reauth.password")} value={pw} onChange={(e) => setPw(e.target.value)} />
         {needTotp && (
-          <input className="input" inputMode="numeric" autoComplete="one-time-code" maxLength={7} aria-label="Two-step code" value={code} onChange={(e) => setCode(e.target.value)} />
+          <input className="input" inputMode="numeric" autoComplete="one-time-code" maxLength={7} aria-label={t("shell.reauth.code")} value={code} onChange={(e) => setCode(e.target.value)} />
         )}
         {error && <p className="text-sm text-danger">{error}</p>}
         {hasPasskey && (
@@ -113,17 +113,17 @@ export function useReauth(): { ask: (title: string, run: (c: Creds) => Promise<u
         {oidc && (
           <div className="space-y-1 border-t border-border pt-3">
             <a href={ssoHref()} className="btn-ghost block w-full text-center">
-              Sign in again with {oidc.label}
+              {t("shell.reauth.sso", { provider: oidc.label })}
             </a>
-            <p className="text-xs text-muted">No password for this account? Sign in again, then repeat the action. It counts for 10 minutes.</p>
+            <p className="text-xs text-muted">{t("shell.reauth.ssoNote")}</p>
           </div>
         )}
         <div className="flex gap-2">
           <button className="btn-primary" disabled={busy || !pw || (needTotp && !code)}>
-            Confirm
+            {t("shell.reauth.confirm")}
           </button>
           <button type="button" className="btn-ghost" onClick={close}>
-            Cancel
+            {t("shell.common.cancel")}
           </button>
         </div>
       </form>

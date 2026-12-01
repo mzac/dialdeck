@@ -2,6 +2,7 @@
 import { phone, usePhone } from "../phone/engine";
 import { canPickOutput, getDevice, setDevice } from "./audioDevices";
 import { toast } from "./toast";
+import { t } from "./i18n";
 
 const virtual = (id: string) => id === "default" || id === "communications" || id === "";
 const clean = (l: string) => l.replace(/^(default|communications)\s*-\s*/i, "") || "device";
@@ -43,11 +44,11 @@ async function onChange() {
   if (goneIn) {
     const fallback = explicitMic && now.in.has(explicitMic) ? explicitMic : "default";
     await phone.switchMic(fallback).catch(() => {});
-    toast("Your microphone was unplugged. Switched to the default microphone.", { tone: "warn" });
+    toast(t("shell.hotplug.micGone"), { tone: "warn" });
   } else if (addedIn && !explicitMic) {
     // only when the user has no explicit choice: a new headset wins
     await phone.switchMic(addedIn[0]).catch(() => {});
-    toast(`Switched microphone to ${clean(addedIn[1])}`, { action: { label: "Undo", run: () => void phone.switchMic(used || "default") } });
+    toast(t("shell.hotplug.micNew", { name: clean(addedIn[1]) }), { action: { label: t("shell.undo"), run: () => void phone.switchMic(used || "default") } });
   }
 
   // ---- output (browsers with setSinkId only; elsewhere the OS routes it) ----
@@ -58,14 +59,14 @@ async function onChange() {
   if (spk && !now.out.has(spk)) {
     setDevice("speaker", ""); // engine re-routes all call audio to the default output
     autoSpeaker = null;
-    toast("Your speaker was unplugged. Switched to the default output.", { tone: "warn" });
+    toast(t("shell.hotplug.spkGone"), { tone: "warn" });
   } else if (addedOut && (!spk || isAuto)) {
     const before = isAuto ? autoSpeaker!.prev : spk;
     autoSpeaker = { prev: before, id: addedOut[0] };
     setDevice("speaker", addedOut[0]);
-    toast(`Switched sound to ${clean(addedOut[1])}`, {
+    toast(t("shell.hotplug.spkNew", { name: clean(addedOut[1]) }), {
       action: {
-        label: "Undo",
+        label: t("shell.undo"),
         run: () => {
           setDevice("speaker", before);
           autoSpeaker = null;

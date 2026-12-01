@@ -37,9 +37,22 @@ for (const file of walk(root).filter((f) => /\.(tsx?|jsx?)$/.test(f) && !f.endsW
   }
 }
 
+// Keys built at run time (t(`err.sip.${code}.title`), t(prefix + ".x")): the static part counts as a prefix that marks
+// every defined key below it as used, instead of reporting an undefined key.
+const prefixed = (k) => {
+  const i = k.indexOf("${");
+  if (i === 0) return true; // fully dynamic: nothing to check
+  const base = i > 0 ? k.slice(0, i) : k;
+  const dot = base.endsWith(".") ? base : base + ".";
+  const hits = [...defined].filter((d) => d.startsWith(dot));
+  if (i < 0 && !hits.length) return false;
+  if (i > 0 || hits.length) for (const d of hits) used.set(d, used.get(d) ?? used.get(k));
+  return i > 0 || hits.length > 0;
+};
+
 let bad = 0;
-for (const [k, f] of used) {
-  if (!defined.has(k)) {
+for (const [k, f] of [...used]) {
+  if (!defined.has(k) && !prefixed(k)) {
     console.error(`undefined key  ${k}  (${f})`);
     bad++;
   }

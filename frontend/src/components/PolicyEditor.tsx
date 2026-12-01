@@ -1,17 +1,19 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { DEFAULT_EMERGENCY, type OutboundPolicy, POLICY_ENTRY, type PolicyPreset } from "../lib/policy";
+import { type MessageKey, useT } from "../lib/i18n";
 
 const FALLBACK_PRESETS: Record<string, PolicyPreset> = {
-  international: { label: "Block international", mode: "blocklist", blocked_prefixes: ["+", "00", "011"] },
-  premium: { label: "Block premium numbers", mode: "blocklist", blocked_prefixes: ["1900", "0900", "09xx"] },
-  child: { label: "Allow-list only (child)", mode: "allowlist", allow_numbers: [] },
+  international: { label: "shell.pe.international", mode: "blocklist", blocked_prefixes: ["+", "00", "011"] },
+  premium: { label: "shell.pe.premium", mode: "blocklist", blocked_prefixes: ["1900", "0900", "09xx"] },
+  child: { label: "shell.pe.child", mode: "allowlist", allow_numbers: [] },
 };
 
 const parse = (s: string) => Array.from(new Set(s.split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean)));
 
 /** Admin editor for one user's outbound policy. Server validates again; this just gives early, readable errors. */
 export default function PolicyEditor({ userId, username }: { userId: number; username: string }) {
+  const t = useT();
   const base = `/api/users/${userId}/policy`;
   const [mode, setMode] = useState<OutboundPolicy["mode"]>("open");
   const [allow, setAllow] = useState("");
@@ -57,42 +59,42 @@ export default function PolicyEditor({ userId, username }: { userId: number; use
   }
 
   return (
-    <div className="mt-3 space-y-3 rounded-lg bg-surface-2 p-3" aria-label={`Call restrictions for ${username}`}>
-      <p className="text-sm font-medium">Outgoing call restrictions for {username}</p>
+    <div className="mt-3 space-y-3 rounded-lg bg-surface-2 p-3" aria-label={t("shell.pe.aria", { user: username })}>
+      <p className="text-sm font-medium">{t("shell.pe.title", { user: username })}</p>
       <div className="flex flex-wrap gap-2">
         {Object.entries(presets).map(([k, p]) => (
           <button key={k} type="button" className="btn-ghost min-h-9 px-3 text-sm" onClick={() => apply(p)}>
-            {p.label}
+            {p.label.startsWith("shell.pe.") ? t(p.label as MessageKey) : p.label}
           </button>
         ))}
       </div>
-      <select className="input" aria-label="Restriction mode" value={mode} onChange={(e) => setMode(e.target.value as OutboundPolicy["mode"])}>
-        <option value="open">No restrictions</option>
-        <option value="blocklist">Block numbers starting with…</option>
-        <option value="allowlist">Only allow these numbers</option>
+      <select className="input" aria-label={t("shell.pe.mode")} value={mode} onChange={(e) => setMode(e.target.value as OutboundPolicy["mode"])}>
+        <option value="open">{t("shell.pe.open")}</option>
+        <option value="blocklist">{t("shell.pe.blocklist")}</option>
+        <option value="allowlist">{t("shell.pe.allowlist")}</option>
       </select>
       {mode === "allowlist" && (
         <label className="block text-sm">
-          Allowed numbers
-          <input className="input mt-1 font-mono" aria-label="Allowed numbers" placeholder="1001, 1002, 15xx" value={allow} onChange={(e) => setAllow(e.target.value)} autoCapitalize="none" spellCheck={false} />
-          <span className="text-xs text-muted">Whole numbers as dialled. x matches any digit.</span>
+          {t("shell.pe.allowed")}
+          <input className="input mt-1 font-mono" aria-label={t("shell.pe.allowed")} placeholder="1001, 1002, 15xx" value={allow} onChange={(e) => setAllow(e.target.value)} autoCapitalize="none" spellCheck={false} />
+          <span className="text-xs text-muted">{t("shell.pe.allowedHint")}</span>
         </label>
       )}
       {mode === "blocklist" && (
         <label className="block text-sm">
-          Blocked prefixes
-          <input className="input mt-1 font-mono" aria-label="Blocked prefixes" placeholder="+, 00, 011, 1900" value={blocked} onChange={(e) => setBlocked(e.target.value)} autoCapitalize="none" spellCheck={false} />
-          <span className="text-xs text-muted">Checked on the number as dialled and after dial rules. x matches any digit.</span>
+          {t("shell.pe.blockedPrefixes")}
+          <input className="input mt-1 font-mono" aria-label={t("shell.pe.blockedPrefixes")} placeholder="+, 00, 011, 1900" value={blocked} onChange={(e) => setBlocked(e.target.value)} autoCapitalize="none" spellCheck={false} />
+          <span className="text-xs text-muted">{t("shell.pe.blockedHint")}</span>
         </label>
       )}
       <label className="block text-sm">
-        Emergency numbers (always allowed)
-        <input className="input mt-1 font-mono" aria-label="Emergency numbers" value={emerg} onChange={(e) => setEmerg(e.target.value)} inputMode="numeric" />
+        {t("shell.pe.emergency")}
+        <input className="input mt-1 font-mono" aria-label={t("shell.pe.emergencyAria")} value={emerg} onChange={(e) => setEmerg(e.target.value)} inputMode="numeric" />
       </label>
       {error && <p className="text-sm text-danger">{error}</p>}
       {msg && <p className="text-sm text-ok">{msg}</p>}
       <button className="btn-primary min-h-9 px-3 text-sm" onClick={save}>
-        Save restrictions
+        {t("shell.pe.save")}
       </button>
     </div>
   );

@@ -1,25 +1,15 @@
 import { Bell, Mic } from "lucide-react";
 import { useState } from "react";
+import { useT } from "../lib/i18n";
 
 export type PrimerKind = "mic" | "notifications";
 const COPY = {
-  mic: {
-    icon: Mic,
-    label: "Allow microphone",
-    title: "DialDeck needs your microphone",
-    body: [
-      "So the other person can hear you. DialDeck only listens during a call, never in the background.",
-      "Your browser will ask next. Choose Allow. You can change this later in the site settings (the lock icon in the address bar).",
-    ],
-  },
+  mic: { icon: Mic, label: "shell.primer.mic.label", title: "shell.primer.mic.title", body: ["shell.primer.mic.body1", "shell.primer.mic.body2"] },
   notifications: {
     icon: Bell,
-    label: "Allow notifications",
-    title: "Get notified about calls",
-    body: [
-      "Notifications tell you about incoming and missed calls when DialDeck is in the background.",
-      "Your browser will ask next. Choose Allow. We never send marketing.",
-    ],
+    label: "shell.primer.notifications.label",
+    title: "shell.primer.notifications.title",
+    body: ["shell.primer.notifications.body1", "shell.primer.notifications.body2"],
   },
 } as const;
 
@@ -41,21 +31,22 @@ const markPrimed = (k: PrimerKind) => {
 
 /** Explains a permission before the browser prompt. Calls onContinue (then run the real prompt) or onCancel. */
 export function PermissionPrimer({ kind, onContinue, onCancel }: { kind: PrimerKind; onContinue: () => void; onCancel: () => void }) {
+  const t = useT();
   const c = COPY[kind];
   const Icon = c.icon;
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-3 sm:items-center" role="dialog" aria-modal="true" aria-label={c.label}>
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-3 sm:items-center" role="dialog" aria-modal="true" aria-label={t(c.label)}>
       <div className="card w-full max-w-sm space-y-3 p-5">
         <Icon size={28} className="text-accent" />
-        <h2 className="text-lg font-semibold">{c.title}</h2>
-        {c.body.map((t) => (
-          <p key={t} className="text-sm text-muted">
-            {t}
+        <h2 className="text-lg font-semibold">{t(c.title)}</h2>
+        {c.body.map((b) => (
+          <p key={b} className="text-sm text-muted">
+            {t(b)}
           </p>
         ))}
         <div className="flex gap-3 pt-1">
           <button className="btn-ghost flex-1" onClick={onCancel}>
-            Not now
+            {t("shell.primer.notNow")}
           </button>
           <button
             className="btn-primary flex-1"
@@ -64,7 +55,7 @@ export function PermissionPrimer({ kind, onContinue, onCancel }: { kind: PrimerK
               onContinue();
             }}
           >
-            Continue
+            {t("shell.primer.continue")}
           </button>
         </div>
       </div>
