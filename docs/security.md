@@ -18,7 +18,7 @@ Passwords have no minimum length (by design). **Sign out other devices** (`POST 
 every other session and keeps the current one.
 
 `Permissions-Policy` allows only the microphone, camera and WebHID (own origin; WebHID is for headset call buttons) and denies geolocation, display capture, USB,
-serial, HID, Bluetooth, MIDI, payment, motion sensors and idle detection.
+serial, Bluetooth, MIDI, payment, motion sensors and idle detection.
 
 **Shared devices.** The browser keeps three kinds of things (classified in `frontend/src/lib/storage.ts`).
 *Per-user settings* (intercom and Alert-Info ringing choices, Do not disturb, favourite order, the ringtone cache, the
