@@ -1,1 +1,20 @@
-{}
+{
+  "push.call.unknown": "Unbekannter Anrufer",
+  "push.call.incoming": "Eingehender Anruf",
+  "push.call.tap": "Zum Annehmen tippen",
+  "push.call.answer": "Annehmen",
+  "push.call.decline": "Ablehnen",
+  "push.call.answeredElsewhere": "Auf einem anderen Gerät angenommen",
+  "push.missed.from": "Verpasster Anruf von {who}",
+  "push.missed.digest.one": "{count} verpasster Anruf{names}",
+  "push.missed.digest.other": "{count} verpasste Anrufe{names}",
+  "push.signin.title": "Neue Anmeldung",
+  "push.signin.body": "Neue Anmeldung: {device}",
+  "push.signin.generic": "Ein neues Gerät hat sich bei Ihrem DialDeck-Konto angemeldet.",
+  "push.note.title": "Notiz von {name}",
+  "push.note.fallback": "Neue Notiz",
+  "push.reminder.title": "{who} zurückrufen",
+  "push.reminder.fallback": "Zurückrufen",
+  "push.test.title": "DialDeck",
+  "push.test.body": "Benachrichtigungen funktionieren auf diesem Gerät."
+}
