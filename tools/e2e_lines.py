@@ -56,7 +56,7 @@ def checks(browser, alice, bob, h) -> None:
         # account form colour picker
         try:
             erin.get_by_role("button", name="Accounts", exact=True).click()
-            erin.get_by_role("button", name="Edit", exact=True).first.click()
+            erin.get_by_role("button", name=re.compile(r"^Edit ")).first.click()  # "Edit {account}" (unique names, #182)
             erin.get_by_role("radio", name="Purple line colour").click()
             expect(erin.get_by_role("radio", name="Purple line colour")).to_have_attribute("aria-checked", "true")
             erin.wait_for_timeout(800)
