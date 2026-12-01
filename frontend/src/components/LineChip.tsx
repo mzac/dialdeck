@@ -3,6 +3,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { COLOR_NAMES, LINE_COLORS, lineColorOf } from "../lib/lineColor";
 import { useApp } from "../store";
+import Sheet from "./Sheet";
 import { type MessageKey, useT } from "../lib/i18n";
 
 /** Dialer: the outgoing line as a colour chip. Tap to open a sheet and switch line. */
@@ -30,37 +31,35 @@ export function LineChip() {
         <ChevronDown size={16} className="shrink-0 text-muted" />
       </button>
       {open && (
-        <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/50 md:items-center" onClick={() => setOpen(false)}>
-          <div role="dialog" aria-label={t("shell.line.choose")} className="pb-safe w-full max-w-md rounded-t-2xl bg-surface p-4 md:rounded-2xl" onClick={(e) => e.stopPropagation()}>
-            <div className="mb-2 flex items-center justify-between">
-              <h2 className="font-semibold">{t("shell.line.callFrom")}</h2>
-              <button aria-label={t("common.close")} className="p-2 text-muted" onClick={() => setOpen(false)}>
-                <X size={18} />
-              </button>
-            </div>
-            <ul className="divide-y divide-border">
-              {usable.map((p) => (
-                <li key={p.id}>
-                  <button
-                    className="flex min-h-12 w-full items-center gap-3 py-2 text-start"
-                    aria-label={t("shell.line.line", { label: p.label })}
-                    onClick={() => {
-                      setActiveProfile(p.id);
-                      setOpen(false);
-                    }}
-                  >
-                    <span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 rounded-full" style={{ backgroundColor: p.color }} />
-                    <span className="min-w-0 flex-1 truncate">
-                      {p.label}
-                      {!(p as { shared?: boolean }).shared && ` · ${p.username}`}
-                    </span>
-                    {p.id === active.id && <Check size={18} className="text-accent" />}
-                  </button>
-                </li>
-              ))}
-            </ul>
+        <Sheet label={t("shell.line.choose")} onClose={() => setOpen(false)}>
+          <div className="mb-2 flex items-center justify-between">
+            <h2 className="font-semibold">{t("shell.line.callFrom")}</h2>
+            <button aria-label={t("common.close")} className="p-2 text-muted" onClick={() => setOpen(false)}>
+              <X size={18} />
+            </button>
           </div>
-        </div>
+          <ul className="divide-y divide-border">
+            {usable.map((p) => (
+              <li key={p.id}>
+                <button
+                  className="flex min-h-12 w-full items-center gap-3 py-2 text-start"
+                  aria-label={t("shell.line.line", { label: p.label })}
+                  onClick={() => {
+                    setActiveProfile(p.id);
+                    setOpen(false);
+                  }}
+                >
+                  <span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 rounded-full" style={{ backgroundColor: p.color }} />
+                  <span className="min-w-0 flex-1 truncate">
+                    {p.label}
+                    {!(p as { shared?: boolean }).shared && ` · ${p.username}`}
+                  </span>
+                  {p.id === active.id && <Check size={18} className="text-accent" />}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Sheet>
       )}
     </>
   );
