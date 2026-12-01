@@ -1326,7 +1326,7 @@ class PhoneEngine {
         patchCallId(e.id, { muted: true });
       }
     } catch (err) {
-      patchCallId(e.id, { endReason: `Couldn't answer: ${micMessage(err)}` });
+      patchCallId(e.id, { endReason: t("call.err.answerFailed", { reason: micMessage(err) }) });
     } finally {
       muteNextMic = false;
     }

@@ -2,8 +2,8 @@
   "recents.detail.followUpFor": "Follow up · {when}",
   "recents.detail.noteFor": "{action} · {when}",
   "recents.title": "Recents",
-  "recents.tab.recents": "recents",
-  "recents.tab.favorites": "favorites",
+  "recents.tab.recents": "Recents",
+  "recents.tab.favorites": "Favorites",
   "recents.today": "Today",
   "recents.yesterday": "Yesterday",
   "recents.dur.s": "{n}s",
@@ -45,5 +45,6 @@
   "recents.fav.addTitle": "Add favorite",
   "recents.fav.name": "Name",
   "recents.fav.number": "Number or extension",
-  "recents.fav.add": "Add"
+  "recents.fav.add": "Add",
+  "recents.tab.group": "Recents or favorites"
 }

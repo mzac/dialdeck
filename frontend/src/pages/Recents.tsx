@@ -48,9 +48,9 @@ export default function Recents() {
   const [tab, setTab] = useState<"recents" | "favorites">("recents");
   return (
     <div className="mx-auto max-w-2xl p-4">
-      <div className="mb-4 grid grid-cols-2 rounded-xl bg-surface-2 p-1 text-sm font-medium">
+      <div role="tablist" aria-label={t("recents.tab.group")} className="mb-4 grid grid-cols-2 rounded-xl bg-surface-2 p-1 text-sm font-medium">
         {(["recents", "favorites"] as const).map((k) => (
-          <button key={k} onClick={() => setTab(k)} className={`rounded-lg py-2 capitalize ${tab === k ? "bg-surface shadow-sm" : "text-muted"}`}>
+          <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`rounded-lg py-2 ${tab === k ? "bg-surface shadow-sm" : "text-muted"}`}>
             {k === "recents" ? t("recents.tab.recents") : t("recents.tab.favorites")}
           </button>
         ))}

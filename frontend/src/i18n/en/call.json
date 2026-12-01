@@ -123,5 +123,6 @@
   "call.lineSheet.label": "Choose line for this call",
   "call.lineSheet.title": "Call with…",
   "call.lineSheet.pick": "Call with {label}",
-  "call.addAccount": "Add account"
+  "call.addAccount": "Add account",
+  "call.err.answerFailed": "Couldn't answer: {reason}"
 }
