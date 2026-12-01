@@ -1,1 +1,18 @@
-{}
+{
+  "shares.badge": "Partagée avec vous",
+  "shares.hint": "Un admin partage cette ligne avec vous. Vous pouvez y appeler et y répondre ; seul son propriétaire peut la modifier.",
+  "shares.title": "Partage de ligne",
+  "shares.intro": "Permettez à un autre utilisateur de passer et de recevoir des appels sur une ligne qui ne lui appartient pas. Il voit son nom, sa couleur et son état, jamais le serveur ni le mot de passe. Le propriétaire garde la ligne.",
+  "shares.none": "Aucune ligne n'est partagée.",
+  "shares.line": "Ligne",
+  "shares.with": "Partager avec",
+  "shares.pickLine": "Choisir une ligne",
+  "shares.pickUser": "Choisir un utilisateur",
+  "shares.add": "Partager",
+  "shares.remove": "Arrêter le partage",
+  "shares.owner": "propriété de {name}",
+  "shares.policyWarn": "{user} a sa propre politique d'appels sortants. Une ligne partagée suit la politique du propriétaire : il pourrait donc composer des numéros que sa politique bloque.",
+  "shares.shareAnyway": "Partager quand même",
+  "shares.confirmAdd": "Partager {line} avec {user}",
+  "shares.confirmRemove": "Arrêter de partager {line} avec {user}. Ses appareils sont déconnectés de la ligne, et les autres appareils de la ligne se reconnectent."
+}
