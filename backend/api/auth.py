@@ -32,6 +32,7 @@ from ..auth import (
 from ..crypto import ctx_totp, decrypt, encrypt
 from ..database import get_db
 from ..deps import current_user, current_user_any, user_from_cookie
+from ..models_modes import RESTRICTED_MODES, UserMode
 from ..models import User
 from ..profiles import rotate_web_passwords
 from ..models_ops import OidcLink, UserTotp
@@ -42,6 +43,7 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 class LoginBody(LoginIn):
     totp: str | None = Field(default=None, max_length=16)
+    remember: bool = False  # "Keep me signed in"; honoured only while REMEMBER_ME_ENABLED
 
 
 @router.get("/hint")
@@ -53,6 +55,7 @@ async def login_hint(request: Request, db: AsyncSession = Depends(get_db)):
         "first_run": False,
         "oidc": {"enabled": config.OIDC_ENABLED, "label": config.OIDC_LABEL},
         "passkeys": webauthn.availability(request)[0],
+        "remember_me": {"enabled": config.REMEMBER_ME_ENABLED, "days": config.REMEMBER_ME_DAYS},
     }
     if config.ADMIN_PASSWORD:
         return out
@@ -99,7 +102,7 @@ async def login(body: LoginBody, request: Request, response: Response, db: Async
     throttle.reset(key)
     user.last_login_at = datetime.now(timezone.utc)
     await db.commit()
-    await issue_session(db, request, response, user)
+    await issue_session(db, request, response, user, remember=body.remember, method="password")
     return user
 
 
@@ -374,7 +377,9 @@ def _oidc_fail(code: str) -> RedirectResponse:
     return resp
 
 
-async def _oidc_redirect(request: Request, connect_user: int | None, reauth_next: str | None = None, prompt: str = ""):
+async def _oidc_redirect(
+    request: Request, connect_user: int | None, reauth_next: str | None = None, prompt: str = "", remember: bool = False
+):
     try:
         endpoint = (await sso.discovery())["authorization_endpoint"]
     except (sso.OIDCError, KeyError) as exc:
@@ -398,7 +403,7 @@ async def _oidc_redirect(request: Request, connect_user: int | None, reauth_next
     resp = RedirectResponse(endpoint + sep + urllib.parse.urlencode(params), status_code=302)
     resp.set_cookie(
         OIDC_COOKIE,
-        sso.pack_state(state, nonce, verifier, connect_user, reauth_next),
+        sso.pack_state(state, nonce, verifier, connect_user, reauth_next, remember),
         max_age=600,
         httponly=True,
         secure=cookie_secure(request),
@@ -409,10 +414,11 @@ async def _oidc_redirect(request: Request, connect_user: int | None, reauth_next
 
 
 @router.get("/oidc/start")
-async def oidc_start(request: Request):
+async def oidc_start(request: Request, remember: bool = False):
+    """`?remember=1` is the sign-in page's "Keep me signed in" box: the session then lasts at least REMEMBER_ME_DAYS."""
     if not config.OIDC_ENABLED:
         raise HTTPException(404, "OIDC is not configured")
-    return await _oidc_redirect(request, None)
+    return await _oidc_redirect(request, None, remember=remember)
 
 
 @router.get("/oidc/connect")
@@ -467,6 +473,9 @@ async def oidc_callback(
         me_user = await user_from_cookie(request.cookies.get(COOKIE_NAME), db)
         if not me_user or me_user.id != saved["c"]:
             return _oidc_fail("signin_required")
+        mode_row = await db.get(UserMode, me_user.id)
+        if me_user.role != "admin" and mode_row and mode_row.mode in RESTRICTED_MODES:
+            return _oidc_fail("not_allowed")  # a kiosk/guest account cannot add a way to sign in
         if link and link.user_id != me_user.id:
             return _oidc_fail("identity_taken")
         if not link:
@@ -541,6 +550,8 @@ async def oidc_callback(
         await db.rollback()
         return _oidc_fail("conflict")
     resp = RedirectResponse(config.under_base("/"), status_code=303)
-    await issue_session(db, request, resp, user, hours=config.OIDC_SESSION_HOURS, sso=True)
+    await issue_session(
+        db, request, resp, user, hours=config.OIDC_SESSION_HOURS, sso=True, remember=bool(saved.get("m")), method="oidc"
+    )
     resp.delete_cookie(OIDC_COOKIE, path=config.under_base("/api/auth/oidc"))
     return resp

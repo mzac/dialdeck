@@ -166,6 +166,7 @@ async def test_register_and_sign_in_without_a_password(app, admin, make_user, al
     assert (await c.get("/api/auth/me")).json()["username"] == "bob"  # a real session, set by the cookie
     stored = (await bob.get("/api/passkeys")).json()["items"][0]
     assert stored["last_used_at"] is not None
+    assert stored["created_at"].endswith("+00:00") and stored["last_used_at"].endswith("+00:00")
     await c.aclose()
 
 
@@ -446,6 +447,31 @@ async def test_registering_later_needs_the_password(app, admin, make_user):
     assert (await bob.post("/api/passkeys/register/begin", json={"password": "second-pass-1"})).status_code == 200
 
 
+async def test_a_qr_redeemed_session_is_not_young(app, admin, make_user):
+    """A stolen cookie can mint a QR for its own account without re-auth; the session it redeems must still need the
+    password to add a passkey."""
+    bob = await make_user("bob")
+    tok = (await bob.post("/api/provision/qr", json={})).json()["token"]
+    dev = await _client(app)
+    assert (await dev.post("/api/provision/redeem", json={"token": tok})).status_code == 200
+    r = await dev.post("/api/passkeys/register/begin", json={})
+    assert r.status_code == 401 and "password_required" in r.text
+    assert (await bob.post("/api/passkeys/register/begin", json={})).status_code == 200  # a real sign-in still counts
+    await dev.aclose()
+
+
+async def test_unlock_assertion_is_not_a_password_substitute(app, admin, make_user):
+    """Unlocking the app lock with a passkey proves presence only: it must not leave the two-minute fresh mark."""
+    bob = await make_user("bob")
+    auth = Authenticator()
+    item = await add_passkey(bob, auth)
+    opts = (await bob.post("/api/passkeys/reauth/begin")).json()
+    r = await bob.post("/api/passkeys/reauth/finish", json={**auth.get(opts), "purpose": "unlock"})
+    assert r.status_code == 200
+    assert (await bob.post(f"/api/passkeys/{item['id']}/delete", json={})).status_code == 401  # no mark was left
+    assert (await bob.post("/api/passkeys/reauth/finish", json={"credential": {}, "purpose": "x"})).status_code == 422
+
+
 # ---- relying party logic ------------------------------------------------------------------------------------------
 
 
@@ -630,3 +656,35 @@ def test_cose_bools_are_not_ints():
     bad[-1] = True
     with pytest.raises(webauthn.WebAuthnError):
         webauthn.load_public_key(enc(bad))
+
+
+# ---- "Keep me signed in" (#91): the passkey path; password and SSO are in test_remember_me.py ------------------------
+
+
+def _max_age(r) -> int:
+    import re
+
+    return int(re.search(r"dialdeck_session=[^,]*?max-age=(\d+)", r.headers["set-cookie"], re.I).group(1))
+
+
+async def test_passkey_sign_in_honours_remember_within_the_admin_cap(app, admin, make_user, monkeypatch):
+    monkeypatch.setattr(config, "SESSION_HOURS", 168)
+    monkeypatch.setattr(config, "REMEMBER_ME_ENABLED", True)
+    monkeypatch.setattr(config, "REMEMBER_ME_DAYS", 30)
+    bob = await make_user("bob")
+    auth = Authenticator(-7)
+    await add_passkey(bob, auth)
+    _, r = await passkey_login(app, auth)
+    assert _max_age(r) == 168 * 3600  # not remembered: SESSION_HOURS as before
+
+    async def finish(remember):
+        c = await _client(app)
+        body = auth.get((await c.post("/api/passkeys/login/begin")).json())
+        body["remember"] = remember
+        return await c.post("/api/passkeys/login/finish", json=body)
+
+    r = await finish(True)
+    assert r.status_code == 200 and _max_age(r) == 30 * 24 * 3600
+    monkeypatch.setattr(config, "REMEMBER_ME_ENABLED", False)  # the admin turned it off: the flag is ignored
+    r = await finish(True)
+    assert r.status_code == 200 and _max_age(r) == 168 * 3600

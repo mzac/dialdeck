@@ -80,9 +80,9 @@ export default function LineSharing() {
   }
 
   return (
-    <section className="card mt-6 space-y-3 p-4" aria-label={t("shares.title")}>
+    <section className="card space-y-3 p-4" aria-label={t("shares.title")}>
       {node}
-      <h2 className="flex items-center gap-2 text-lg font-semibold">
+      <h2 className="flex items-center gap-2 font-medium">
         <Users size={18} aria-hidden="true" /> {t("shares.title")}
       </h2>
       <p className="text-sm text-muted">{t("shares.intro")}</p>

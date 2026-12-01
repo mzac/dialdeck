@@ -37,6 +37,7 @@ export default function Sheet({
   className = "max-w-md",
   z = "z-40",
   returnFocus,
+  initialFocus,
 }: {
   label: string;
   onClose: () => void;
@@ -46,6 +47,8 @@ export default function Sheet({
   z?: string;
   /** Where focus goes on close when the opener is gone (a sheet opened from another sheet's button). */
   returnFocus?: () => HTMLElement | null;
+  /** Element to focus on open instead of the first focusable one (e.g. the confirm button of a confirmation). */
+  initialFocus?: React.RefObject<HTMLElement | null>;
 }) {
   const t = useT();
   const panel = useRef<HTMLDivElement & HTMLFormElement>(null);
@@ -59,11 +62,13 @@ export default function Sheet({
 
   useEffect(() => {
     const el = panel.current;
-    if (el && !el.contains(document.activeElement)) el.querySelector<HTMLElement>(FOCUSABLE)?.focus();
+    if (initialFocus?.current) initialFocus.current.focus();
+    else if (el && !el.contains(document.activeElement)) el.querySelector<HTMLElement>(FOCUSABLE)?.focus();
     return () => {
       if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus();
       else returnFocusRef.current?.()?.focus();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- initial focus only, on open
   }, [trigger]);
 
   const onKeyDown = (e: React.KeyboardEvent) => {

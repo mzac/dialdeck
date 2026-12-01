@@ -4,6 +4,7 @@ import { useAccount } from "../lib/account";
 import { useT } from "../lib/i18n";
 import { signOutNow } from "../lib/signOut";
 import { usePhone } from "../phone/engine";
+import { allowedPages, useMode, useModeStore } from "../lib/modes";
 import { type Page, useApp } from "../store";
 import UserAvatar from "./UserAvatar";
 
@@ -17,6 +18,8 @@ export default function AccountMenu({ go }: { go: (p: Page) => void }) {
   const user = useApp((s) => s.user);
   const display = useAccount((s) => s.info?.display_name);
   const inCall = !!usePhone((s) => s.call && s.call.state !== "ended");
+  // simple / guest / kiosk reach only some pages (Settings sits behind the mode gate): offer only those
+  const allowed = allowedPages(useMode(), useModeStore((s) => s.settingsUnlocked));
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -91,12 +94,16 @@ export default function AccountMenu({ go }: { go: (p: Page) => void }) {
             {name !== user.username && <div className="truncate text-xs text-muted">{user.username}</div>}
           </div>
           <div aria-hidden="true" className="border-t border-border" />
-          <button type="button" role="menuitem" className={itemCls} onClick={() => pick("account")}>
-            <User size={16} aria-hidden="true" className="text-muted" /> {t("account.title")}
-          </button>
-          <button type="button" role="menuitem" className={itemCls} onClick={() => pick("settings")}>
-            <Settings size={16} aria-hidden="true" className="text-muted" /> {t("nav.settings")}
-          </button>
+          {(!allowed || allowed.includes("account")) && (
+            <button type="button" role="menuitem" className={itemCls} onClick={() => pick("account")}>
+              <User size={16} aria-hidden="true" className="text-muted" /> {t("account.title")}
+            </button>
+          )}
+          {(!allowed || allowed.includes("settings")) && (
+            <button type="button" role="menuitem" className={itemCls} onClick={() => pick("settings")}>
+              <Settings size={16} aria-hidden="true" className="text-muted" /> {t("nav.settings")}
+            </button>
+          )}
           <button type="button" role="menuitem" className={`${itemCls} text-danger`} aria-label={t("settings.signOutAria")} onClick={signOut}>
             <LogOut size={16} aria-hidden="true" /> {t("settings.signOut")}
           </button>

@@ -6,7 +6,7 @@
  * Locked state survives a reload: `locked` is persisted, and `lastActive` lets a fresh page load lock itself when the
  * app was closed for longer than the timeout. While a call is up the idle timer does not run (the controls stay usable).
  */
-import { useEffect } from "react";
+import { useLayoutEffect } from "react";
 import { create } from "zustand";
 import { storageUser, uget, uset } from "./storage";
 
@@ -82,7 +82,8 @@ function touch() {
 
 /** Mount once while signed in (Layout): loads the setting, tracks idle / hidden time, locks when due. */
 export function useAppLockWatch(uid: number | undefined, inCall: () => boolean) {
-  useEffect(() => {
+  useLayoutEffect(() => {
+    // before the first paint: no content frame ahead of the lock
     if (uid === undefined || storageUser() !== uid) return;
     loadLock();
     const check = () => {

@@ -1,6 +1,7 @@
 import { Camera, Maximize2, Minimize2, PictureInPicture2, SwitchCamera, Video, VideoOff } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type Call, phone, usePhone } from "../phone/engine";
+import { useT } from "../lib/i18n";
 import { useCameras } from "../lib/videoDevices";
 
 /** The in-call root the stage lives in (also the full-screen target, so the controls stay reachable). */
@@ -25,6 +26,7 @@ type PipSession = MediaSession & { setActionHandler: (action: string, handler: (
 
 /** Remote video full-bleed behind the call screen, plus a draggable self-view. Renders nothing on audio-only calls. */
 export default function VideoStage({ call }: { call: Call }) {
+  const t = useT();
   const showRemote = !!call.remoteStream && (call.vstate === "waiting" || call.vstate === "flowing" || call.vstate === "stalled");
   const remoteRef = useStream(showRemote ? call.remoteStream : null);
 
@@ -55,23 +57,23 @@ export default function VideoStage({ call }: { call: Call }) {
     <>
       {showRemote && (
         <div className="absolute inset-0 z-0 bg-black">
-          <video ref={remoteRef} aria-label="Remote video" autoPlay playsInline muted className="h-full w-full object-cover" />
+          <video ref={remoteRef} aria-label={t("call.video.remote")} autoPlay playsInline muted className="h-full w-full object-cover" />
           {call.vstate !== "flowing" && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-slate-950/80 text-white/80">
               <Camera size={40} />
-              <span aria-live="polite">{call.vstate === "waiting" ? "Connecting video…" : "Their camera is off"}</span>
+              <span aria-live="polite">{call.vstate === "waiting" ? t("call.video.connecting") : t("call.video.theirOff")}</span>
             </div>
           )}
           {/* keeps the name and controls readable over bright video */}
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/50 via-transparent to-black/60" />
         </div>
       )}
-      {call.localStream && <SelfView stream={call.localStream} />}
+      {call.localStream && <SelfView stream={call.localStream} label={t("call.video.self")} />}
     </>
   );
 }
 
-function SelfView({ stream }: { stream: MediaStream }) {
+function SelfView({ stream, label }: { stream: MediaStream; label: string }) {
   const ref = useStream(stream);
   const box = useRef<HTMLDivElement>(null);
   const drag = useRef<{ dx: number; dy: number } | null>(null);
@@ -104,9 +106,9 @@ function SelfView({ stream }: { stream: MediaStream }) {
       onPointerUp={up}
       onPointerCancel={up}
       style={pos ? { left: pos.x, top: pos.y } : undefined}
-      className={`absolute z-20 aspect-[3/4] w-24 touch-none overflow-hidden rounded-xl bg-black shadow-lg ring-1 ring-white/30 ${pos ? "" : "top-20 right-3"}`}
+      className={`absolute z-20 aspect-[3/4] w-24 touch-none overflow-hidden rounded-xl bg-black shadow-lg ring-1 ring-white/30 ${pos ? "" : "top-20 end-3"}`}
     >
-      <video ref={ref} aria-label="Self view" autoPlay playsInline muted className="h-full w-full -scale-x-100 object-cover" />
+      <video ref={ref} aria-label={label} autoPlay playsInline muted className="h-full w-full -scale-x-100 object-cover" />
     </div>
   );
 }
@@ -127,6 +129,7 @@ function RoundBtn({ label, onClick, active, children }: { label: string; onClick
 
 /** Camera on/off (or "Start video" on an audio call), flip, full screen, picture in picture. */
 export function VideoControls({ call }: { call: Call }) {
+  const t = useT();
   const optedIn = usePhone((s) => !!s.videoByProfile[call.profileId]);
   const available = optedIn && phone.videoAvailable(call.profileId);
   const cams = useCameras();
@@ -165,24 +168,24 @@ export function VideoControls({ call }: { call: Call }) {
   }, []);
 
   if (call.state !== "active" || !available) return null;
-  const camLabel = call.camera ? "Camera off" : call.cameraUsed ? "Camera on" : "Start video";
+  const camLabel = call.camera ? t("call.video.camOff") : call.cameraUsed ? t("call.video.camOn") : t("call.video.start");
   return (
     <div className="mb-4 flex flex-wrap items-center justify-center gap-3">
       <RoundBtn label={camLabel} onClick={() => void phone.toggleCamera()}>
         {call.camera || !call.cameraUsed ? <Video size={22} /> : <VideoOff size={22} />}
       </RoundBtn>
       {call.camera && cams.length > 1 && (
-        <RoundBtn label="Flip camera" onClick={() => void phone.flipCamera()}>
+        <RoundBtn label={t("call.video.flip")} onClick={() => void phone.flipCamera()}>
           <SwitchCamera size={22} />
         </RoundBtn>
       )}
       {stage && pipOk && (
-        <RoundBtn label="Picture in picture" onClick={togglePip}>
+        <RoundBtn label={t("call.video.pip")} onClick={togglePip}>
           <PictureInPicture2 size={22} />
         </RoundBtn>
       )}
       {stage && (
-        <RoundBtn label="Full screen" onClick={toggleFull} active={full}>
+        <RoundBtn label={t("call.video.full")} onClick={toggleFull} active={full}>
           {full ? <Minimize2 size={22} /> : <Maximize2 size={22} />}
         </RoundBtn>
       )}

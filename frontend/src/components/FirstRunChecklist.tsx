@@ -111,7 +111,7 @@ export default function FirstRunChecklist() {
   const steps: Step[] = [
     {
       id: "account",
-      title: "Add your SIP account",
+      title: t("settings.checklist.account"),
       done: profiles.length > 0,
       help: profiles.length === 0 ? t("onboarding.demo.step") : undefined,
       action: (
@@ -122,14 +122,14 @@ export default function FirstRunChecklist() {
             </button>
           )}
           <button className="btn-primary min-h-9 px-3 text-sm" onClick={() => setPage("profiles")}>
-            Add
+            {t("settings.profile.add")}
           </button>
         </div>
       ),
     },
     {
       id: "mic",
-      title: "Allow the microphone",
+      title: t("settings.checklist.mic"),
       done: mic,
       action: (
         <button
@@ -142,39 +142,39 @@ export default function FirstRunChecklist() {
                 rememberMic();
                 setMic(true);
               } catch {
-                throw new Error("Microphone access is blocked. Allow it in your browser's site settings.");
+                throw new Error(t("settings.checklist.micBlocked"));
               }
             }))
           }
         >
-          Allow
+          {t("common.allow")}
         </button>
       ),
     },
     {
       id: "push",
-      title: "Turn on notifications",
+      title: t("settings.checklist.push"),
       done: push,
       help:
         support === "ios-install"
-          ? "On iPhone/iPad, install to the Home Screen first."
+          ? t("settings.checklist.pushIos")
           : support === "insecure"
-            ? "Needs HTTPS."
+            ? t("settings.checklist.pushHttps")
             : support === "unsupported"
-              ? "Not supported in this browser."
-              : "So you hear calls when the app is in the background.",
+              ? t("settings.checklist.pushUnsupported")
+              : t("settings.checklist.pushWhy"),
       action:
         support === "ok" ? (
           <button className="btn-ghost min-h-9 px-3 text-sm" onClick={() => ask("notifications", () => void run(enablePush))}>
-            Turn on
+            {t("auth.totp.turnOn")}
           </button>
         ) : undefined,
     },
     {
       id: "install",
-      title: "Install to Home Screen",
+      title: t("settings.checklist.install"),
       done: installed,
-      help: !canInstall && isIos() ? "Tap Share, then Add to Home Screen." : undefined,
+      help: !canInstall && isIos() ? t("settings.checklist.installIos") : undefined,
       action: canInstall ? (
         <button
           className="btn-ghost min-h-9 px-3 text-sm"
@@ -185,26 +185,26 @@ export default function FirstRunChecklist() {
             })
           }
         >
-          Install
+          {t("settings.checklist.installBtn")}
         </button>
       ) : undefined,
     },
-    { id: "call", title: "Make a test call", done: called, help: "Call a colleague or your mobile to check the audio both ways." },
+    { id: "call", title: t("settings.checklist.call"), done: called, help: t("settings.checklist.callHelp") },
   ];
 
   if (steps.every((s) => s.done)) return null;
   const left = steps.filter((s) => !s.done).length;
 
   return (
-    <section className="card space-y-3 p-4" aria-label="Getting started">
+    <section className="card space-y-3 p-4" aria-label={t("settings.checklist.aria")}>
       <div className="flex items-baseline justify-between">
-        <h2 className="font-semibold">Get started</h2>
-        <span className="text-xs text-muted">{left} to go</span>
+        <h2 className="font-semibold">{t("settings.checklist.title")}</h2>
+        <span className="text-xs text-muted">{t("settings.checklist.left", { n: left })}</span>
       </div>
       <ul className="space-y-3">
         {steps.map((s) => (
           <li key={s.id} className="flex items-center gap-3">
-            {s.done ? <Check size={18} className="shrink-0 text-ok" /> : <Circle size={18} className="shrink-0 text-muted" />}
+            {s.done ? <Check size={18} className="shrink-0 text-ok" aria-hidden="true" /> : <Circle size={18} className="shrink-0 text-muted" aria-hidden="true" />}
             <div className="min-w-0 flex-1">
               <div className={s.done ? "text-muted line-through" : "font-medium"}>{s.title}</div>
               {!s.done && s.help && <div className="text-xs text-muted">{s.help}</div>}
@@ -226,7 +226,7 @@ export default function FirstRunChecklist() {
           setGone(true);
         }}
       >
-        Hide checklist
+        {t("settings.checklist.hide")}
       </button>
     </section>
   );

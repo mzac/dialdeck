@@ -34,6 +34,14 @@ import type account from "../i18n/en/account.json";
 import type shares from "../i18n/en/shares.json";
 import type adminboard from "../i18n/en/adminboard.json";
 import type modes from "../i18n/en/modes.json";
+import type errors from "../i18n/en/errors.json";
+import type shell from "../i18n/en/shell.json";
+import type callNs from "../i18n/en/call.json";
+import type recents from "../i18n/en/recents.json";
+import type contacts from "../i18n/en/contacts.json";
+import type settingsNs from "../i18n/en/settings.json";
+import type adminNs from "../i18n/en/admin.json";
+import type authNs from "../i18n/en/auth.json";
 
 export type MessageKey =
   | keyof typeof core
@@ -52,17 +60,34 @@ export type MessageKey =
   | keyof typeof motion
   | keyof typeof onboarding
   | keyof typeof account
-  | keyof typeof onboarding
   | keyof typeof shares
   | keyof typeof adminboard
-  | keyof typeof modes;
+  | keyof typeof modes
+  | keyof typeof errors
+  | keyof typeof shell
+  | keyof typeof callNs
+  | keyof typeof recents
+  | keyof typeof contacts
+  | keyof typeof settingsNs
+  | keyof typeof adminNs
+  | keyof typeof authNs;
 
 export type Params = Record<string, string | number>;
 export type RichParams = Record<string, string | number | ReactNode>;
 
 export const PSEUDO = "en-XA";
 const RTL_BASE = new Set(["ar", "he", "fa", "ur"]);
-const NAMES: Record<string, string> = { en: "English", fr: "Français", es: "Español", de: "Deutsch", [PSEUDO]: "Pseudo (RTL test)" };
+/** Supported languages in picker order, with their own names. Every one except `en` is beta until a native review. */
+const NAMES: Record<string, string> = {
+  en: "English",
+  fr: "Français",
+  es: "Español",
+  de: "Deutsch",
+  "pt-BR": "Português (Brasil)",
+  ar: "العربية",
+  [PSEUDO]: "Pseudo (RTL test)",
+};
+const BETA = new Set(["fr", "es", "de", "pt-BR", "ar"]);
 const STORE_KEY = "dd.lang";
 
 type Dict = Record<string, string>;
@@ -72,12 +97,38 @@ const EN: Dict = Object.assign({}, ...Object.values(enModules));
 // Every other language is lazy: one chunk per file.
 const lazyModules = import.meta.glob<Dict>(["../i18n/*/*.json", "!../i18n/en/*.json"], { import: "default" });
 
-/** Languages offered in the picker: English, the pseudo locale, and any language directory that exists. */
-export const LANGUAGES: { code: string; name: string }[] = (() => {
-  const codes = new Set<string>(["en"]);
-  for (const path of Object.keys(lazyModules)) codes.add(path.split("/")[2]!);
-  codes.add(PSEUDO);
-  return [...codes].map((code) => ({ code, name: NAMES[code] ?? displayName(code) }));
+/**
+ * Languages offered in the picker: English, every supported language that has a catalog directory, and the pseudo
+ * locale. `name` is a getter so the "(beta)" marker is translated at render time; `beta` is there for custom pickers.
+ */
+export type LanguageOption = { code: string; name: string; beta: boolean };
+/** The pseudo locale is a developer tool: offered in dev builds, or when the page was opened with `?pseudo` (the flag
+ *  then lasts for the tab session, which is how tools/e2e_i18n.py reaches it). */
+function pseudoOffered(): boolean {
+  if (import.meta.env.DEV) return true;
+  try {
+    if (new URLSearchParams(location.search).has("pseudo")) sessionStorage.setItem("dialdeck.pseudo", "1");
+    return sessionStorage.getItem("dialdeck.pseudo") === "1";
+  } catch {
+    return false;
+  }
+}
+export const LANGUAGES: LanguageOption[] = (() => {
+  const dirs = new Set<string>(pseudoOffered() ? ["en", PSEUDO] : ["en"]);
+  for (const path of Object.keys(lazyModules)) dirs.add(path.split("/")[2]!);
+  const order = Object.keys(NAMES);
+  const codes = [...dirs].sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99));
+  return codes.map((code) => {
+    const beta = BETA.has(code);
+    const base = NAMES[code] ?? displayName(code);
+    return {
+      code,
+      beta,
+      get name() {
+        return beta ? `${base} (${t("lang.beta")})` : base;
+      },
+    };
+  });
 })();
 
 function displayName(code: string): string {
@@ -116,9 +167,20 @@ export const getLanguage = () => locale;
 export const getLanguagePref = () => pref;
 export const getFormatPrefs = () => fmtPrefs;
 
-/** Locale handed to `Intl`. The pseudo locale formats like Arabic (Latin digits) so format changes are visible. */
+/**
+ * Locale handed to `Intl` for `lang`. Decision: digits are always Latin (0-9), including in Arabic (`-u-nu-latn`):
+ * phone numbers, extensions and dial strings are dialled with Latin digits, and mixing numeral systems in one screen
+ * (a duration beside a number) is confusing. Month/day names, plural rules and date order still follow the language.
+ * The pseudo locale formats like Arabic so format changes are visible.
+ */
+export function intlLocale(lang: string): string {
+  if (lang === PSEUDO) return "ar-u-nu-latn";
+  return lang.split("-")[0] === "ar" && !/-u-/.test(lang) ? `${lang}-u-nu-latn` : lang;
+}
+
+/** Locale handed to `Intl` for the active language (see `intlLocale`). */
 export function formatLocale(): string {
-  return locale === PSEUDO ? "ar-u-nu-latn" : locale;
+  return intlLocale(locale);
 }
 
 export function setFormatPrefs(p: Partial<FormatPrefs>) {
@@ -126,14 +188,22 @@ export function setFormatPrefs(p: Partial<FormatPrefs>) {
   notify();
 }
 
+/**
+ * Languages whose catalog is complete enough to be chosen AUTOMATICALLY from the browser's language list. A beta
+ * language with an empty or partial catalog is only used when the user picks it in Settings, so nobody gets a
+ * half-English UI by default. The translation batch flips a language on by adding its code here (e.g. "fr").
+ */
+export const AUTO_LOCALES = new Set<string>([]);
+
 /** Pick the best supported language: exact match, then same base language, else `en`. */
 export function resolveLanguage(preference: string, browser: readonly string[] = typeof navigator === "undefined" ? [] : (navigator.languages ?? [navigator.language])): string {
   const have = LANGUAGES.map((l) => l.code);
   const lower = new Map(have.map((c) => [c.toLowerCase(), c]));
   for (const want of preference ? [preference] : browser) {
     const w = want.toLowerCase();
-    const hit = lower.get(w) ?? lower.get(w.split("-")[0]!);
-    if (hit && (preference || hit !== PSEUDO)) return hit;
+    const base = w.split("-")[0]!;
+    const hit = lower.get(w) ?? lower.get(base) ?? have.find((c) => c.toLowerCase().split("-")[0] === base && c !== PSEUDO);
+    if (hit && (preference || (hit !== PSEUDO && (hit === "en" || AUTO_LOCALES.has(hit))))) return hit;
   }
   return "en";
 }
@@ -270,8 +340,9 @@ export function formatMessage(msg: string, params: Params = {}, lang = "en", lit
       let h: string | undefined;
       if (kind === "plural") {
         const n = Number(v);
-        h = new Intl.NumberFormat(lang).format(n);
-        pick = (opts.find(([s]) => s === `=${n}`) ?? opts.find(([s]) => s === new Intl.PluralRules(lang).select(n)) ?? opts.find(([s]) => s === "other"))?.[1];
+        h = new Intl.NumberFormat(intlLocale(lang)).format(n);
+        // Categories: zero/one/two/few/many/other (Arabic uses all six); an exact `=n` always wins.
+        pick = (opts.find(([s]) => s === `=${n}`) ?? opts.find(([s]) => s === new Intl.PluralRules(intlLocale(lang)).select(n)) ?? opts.find(([s]) => s === "other"))?.[1];
       } else if (kind === "select") {
         pick = (opts.find(([s]) => s === String(v)) ?? opts.find(([s]) => s === "other"))?.[1];
       }

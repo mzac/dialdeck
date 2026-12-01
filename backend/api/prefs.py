@@ -15,7 +15,7 @@ from .ringtones import builtin_ids
 router = APIRouter(prefix="/api/me", tags=["prefs"])
 REGIONS = {"", "na", "uk", "eu", "au", "jp"}
 # UI languages the frontend can load. "" means "follow the browser". en-XA is the pseudo-RTL test locale.
-LANGUAGES = {"", "en", "fr", "es", "de", "en-XA"}
+LANGUAGES = {"", "en", "fr", "es", "de", "pt-BR", "ar", "en-XA"}
 HOUR_CYCLES = {"", "h12", "h23"}
 
 

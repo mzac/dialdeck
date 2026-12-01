@@ -28,6 +28,8 @@ from pathlib import Path
 
 from playwright.sync_api import Page, expect, sync_playwright
 
+from settings_nav import APPEARANCE, HELP, RINGING, open_settings
+
 BASE = os.getenv("BASE_URL", "http://localhost:8080").rstrip("/")
 SCALE = float(os.getenv("SCALE", "2"))
 ONLY = {x for x in os.getenv("ONLY", "").split(",") if x}
@@ -317,7 +319,11 @@ def alice_screens(page: Page) -> None:
     nav(page, "Accounts")
     shot(page, "05-accounts")
     nav(page, "Settings", exact=True)
-    shot(page, "17-settings")
+    shot(page, "17-settings")  # the grouped Settings menu
+    open_settings(page, APPEARANCE)
+    page.wait_for_timeout(500)
+    shot(page, "24-settings-group")  # one group page (accent colours, density, language ...)
+    open_settings(page, HELP)
     page.get_by_role("button", name="Connection status", exact=True).click()
     expect(page.get_by_role("heading", name="Connection status")).to_be_visible()
     page.wait_for_timeout(1500)
@@ -325,6 +331,7 @@ def alice_screens(page: Page) -> None:
     page.evaluate("window.scrollBy(0, -90)")
     shot(page, "16-status")
     page.get_by_role("button", name=re.compile(r"^Back")).first.click()
+    open_settings(page, RINGING)
     page.locator("#ic-who").select_option("listed")
     page.get_by_label("Numbers (one per line)").fill("1002")
     section(page, "Intercom and auto-answer")
@@ -333,11 +340,8 @@ def alice_screens(page: Page) -> None:
     pid = must(page, "GET", "/api/profiles")[0]["id"]
     btn = must(page, "POST", "/api/paging", {"profile_id": pid, "label": "Kitchen", "target": "1002"})
     nav(page, "Phone", exact=True)  # leave and re-enter Settings so it loads the new button
-    nav(page, "Settings", exact=True)
+    open_settings(page, RINGING)
     page.wait_for_timeout(1000)
-    if not page.get_by_role("heading", name="Settings", level=1, exact=True).count():  # still on a sub page
-        page.get_by_role("button", name=re.compile(r"^Back")).first.click()
-        page.wait_for_timeout(500)
     section(page, "Intercom / Page buttons")
     shot(page, "23-page-buttons")
     must(page, "DELETE", f"/api/paging/{btn['id']}")

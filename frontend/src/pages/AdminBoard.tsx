@@ -1,10 +1,11 @@
 import { RefreshCw } from "lucide-react";
+import { SubPageHeader } from "../components/settings/ui";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import Avatar from "../components/Avatar";
 import Sheet from "../components/Sheet";
 import StatusBadge from "../components/StatusBadge";
-import { useT } from "../lib/i18n";
+import { formatLocale, useT } from "../lib/i18n";
 
 type Row = {
   id: number;
@@ -45,13 +46,17 @@ export default function AdminBoard() {
 
   return (
     <div className="mx-auto max-w-2xl p-4">
-      <div className="mb-1 flex items-center gap-2">
-        <h1 className="flex-1 text-lg font-semibold">{t("board.title")}</h1>
-        <button type="button" className="btn-ghost min-h-11 min-w-11 p-2" aria-label={t("board.refresh")} onClick={() => void load()}>
-          <RefreshCw size={18} aria-hidden="true" />
-        </button>
+      <div className="mb-3">
+        <SubPageHeader
+          title={t("board.title")}
+          intro={t("board.intro")}
+          action={
+            <button type="button" className="btn-ghost min-h-11 min-w-11 p-2" aria-label={t("board.refresh")} onClick={() => void load()}>
+              <RefreshCw size={18} aria-hidden="true" />
+            </button>
+          }
+        />
       </div>
-      <p className="mb-3 text-sm text-muted">{t("board.intro")}</p>
       {error && <p className="text-sm text-danger">{error}</p>}
       {board && !board.asterisk && <p className="mb-2 text-sm text-warn">{t("board.noAsterisk")}</p>}
       {board && board.users.length === 0 && <p className="text-sm text-muted">{t("board.empty")}</p>}
@@ -75,7 +80,7 @@ export default function AdminBoard() {
                     </>
                   )}
                 </div>
-                <div className="text-xs text-muted">{u.last_seen ? t("board.lastSeen", { when: new Date(u.last_seen).toLocaleString() }) : u.hidden ? "" : t("board.never")}</div>
+                <div className="text-xs text-muted">{u.last_seen ? t("board.lastSeen", { when: new Date(u.last_seen).toLocaleString(formatLocale()) }) : u.hidden ? "" : t("board.never")}</div>
               </div>
               <button type="button" className="btn-ghost min-h-9 px-3 text-sm" onClick={() => void openMeta(u)}>
                 {t("board.history")}
@@ -97,7 +102,7 @@ export default function AdminBoard() {
               <ul className="max-h-[50vh] divide-y divide-border overflow-y-auto text-sm">
                 {meta.rows.map((r, i) => (
                   <li key={i} className="py-1.5">
-                    <div className="text-xs text-muted">{new Date(r.started_at).toLocaleString()}</div>
+                    <div className="text-xs text-muted">{new Date(r.started_at).toLocaleString(formatLocale())}</div>
                     {t("board.history.row", { direction: t(r.direction === "in" ? "board.dir.in" : "board.dir.out"), line: r.line || "-", secs: r.duration, outcome: r.disposition ?? "" })}
                   </li>
                 ))}

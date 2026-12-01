@@ -13,6 +13,7 @@ from ..database import get_db
 from ..deps import current_user
 from ..models import User, now
 from ..models_admin import CallbackNote
+from ..modes import aware
 from ..models_directory import DirectoryListing
 
 log = logging.getLogger("dialdeck.notes")
@@ -55,7 +56,7 @@ async def _inbox(db: AsyncSession, uid: int) -> list[dict]:
             "id": n.id,
             "from": _sender_name(u),
             "text": n.text,
-            "created_at": n.created_at.isoformat(),
+            "created_at": aware(n.created_at).isoformat(),
             "read": n.read_at is not None,
         }
         for n, u in rows
@@ -108,6 +109,8 @@ async def send(body: NoteIn, user: User = Depends(current_user), db: AsyncSessio
             {
                 "type": "note",
                 "title": f"Note from {_sender_name(user)}",
+                "tk": "push.note.title",
+                "tp": {"name": _sender_name(user)},
                 "body": body.text[:140],
                 "from": _sender_name(user),
             },

@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { formatDate, formatTime, weekdays } from "../../lib/format";
 import { getFormatPrefs, getLanguagePref, LANGUAGES, saveLocalePrefs, useT } from "../../lib/i18n";
+import { Languages } from "lucide-react";
+import { SaveStatus, SettingsCard } from "./ui";
 
 /** Settings > Language and formats: UI language, 12/24-hour clock and first day of the week (saved on the server). */
 export default function LanguageSection() {
@@ -13,10 +15,7 @@ export default function LanguageSection() {
   };
   const now = new Date();
   return (
-    <section className="card space-y-3 p-4" aria-labelledby="lang-title">
-      <h2 id="lang-title" className="font-medium">
-        {t("settings.language.title")}
-      </h2>
+    <SettingsCard title={t("settings.language.title")} icon={Languages}>
       <div>
         <label className="label" htmlFor="lang-select">
           {t("settings.language.language")}
@@ -58,7 +57,7 @@ export default function LanguageSection() {
       <p className="text-xs text-muted" data-testid="lang-preview">
         {t("settings.language.preview", { date: formatDate(now, "long"), time: formatTime(now) })}
       </p>
-      {err && <p className="text-sm text-danger">{err}</p>}
-    </section>
+      <SaveStatus msg={err ? { ok: false, text: err } : null} />
+    </SettingsCard>
   );
 }

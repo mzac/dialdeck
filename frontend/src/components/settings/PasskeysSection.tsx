@@ -1,7 +1,8 @@
 import { KeyRound, Pencil, Plus, Trash2 } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { api } from "../../api";
-import { useT } from "../../lib/i18n";
+import { formatLocale, useT } from "../../lib/i18n";
+import { refreshPasskeyUnlock } from "../../lib/unlock";
 import { toast } from "../../lib/toast";
 import { isCancelled, passkeyReauth, type PasskeyList, passkeysSupported, registerPasskey } from "../../lib/webauthn";
 
@@ -48,6 +49,7 @@ export default function PasskeysSection() {
       setNeedTotp(false);
       toast(t("account.passkeys.added"), { tone: "success" });
       await load();
+      void refreshPasskeyUnlock();
     } catch (e) {
       const msg = (e as Error).message;
       if (msg === "password_required") setGate({ kind: "add" });
@@ -69,6 +71,7 @@ export default function PasskeysSection() {
       setPw("");
       toast(t("account.passkeys.deleted"), { tone: "success" });
       await load();
+      void refreshPasskeyUnlock();
     } catch (e) {
       if ((e as Error).message === "password_required") return; // the gate is already open
       fail(e);
@@ -112,7 +115,7 @@ export default function PasskeysSection() {
     else void remove(gate.id, pw);
   }
 
-  const date = (iso: string) => new Date(iso).toLocaleDateString();
+  const date = (iso: string) => new Date(iso).toLocaleDateString(formatLocale());
   const unavailable = list && !list.available ? list.reason : "";
 
   return (

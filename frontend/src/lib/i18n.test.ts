@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { formatMessage, isRtl, resolveLanguage, setLanguage, t, tRich } from "./i18n";
+import arCore from "../i18n/ar/core.json";
+import { AUTO_LOCALES, formatLocale, formatMessage, intlLocale, isRtl, LANGUAGES, resolveLanguage, setLanguage, t, tRich } from "./i18n";
 
 describe("formatMessage (ICU-lite)", () => {
   it("interpolates params and leaves unknown ones visible", () => {
@@ -67,5 +68,50 @@ describe("language resolution", () => {
     expect(isRtl("he-IL")).toBe(true);
     expect(isRtl("en-XA")).toBe(true);
     expect(isRtl("fr")).toBe(false);
+  });
+});
+
+describe("languages", () => {
+  it("lists the five beta languages after English, each marked beta", () => {
+    expect(LANGUAGES.map((l) => l.code).slice(0, 6)).toEqual(["en", "fr", "es", "de", "pt-BR", "ar"]);
+    expect(LANGUAGES.filter((l) => l.beta).map((l) => l.code)).toEqual(["fr", "es", "de", "pt-BR", "ar"]);
+    expect(LANGUAGES.find((l) => l.code === "fr")!.name).toBe("Français (beta)");
+    expect(LANGUAGES[0]!.name).toBe("English");
+  });
+  it("maps regional browser languages onto the supported ones", () => {
+    AUTO_LOCALES.add("pt-BR").add("fr").add("ar");
+    try {
+      expect(resolveLanguage("", ["pt-PT"])).toBe("pt-BR");
+      expect(resolveLanguage("", ["pt"])).toBe("pt-BR");
+      expect(resolveLanguage("", ["fr-CA"])).toBe("fr");
+      expect(resolveLanguage("", ["ar-EG"])).toBe("ar");
+    } finally {
+      AUTO_LOCALES.clear();
+    }
+    expect(resolveLanguage("pt-BR", ["en"])).toBe("pt-BR");
+  });
+  it("does not auto-select a beta language whose catalog is not ready, but honours an explicit choice", () => {
+    expect(resolveLanguage("", ["fr-CA", "de"])).toBe("en");
+    expect(resolveLanguage("fr", ["en"])).toBe("fr");
+  });
+  it("sets lang and dir on <html>, and falls back to en per key for empty catalogs", async () => {
+    const g = globalThis as unknown as { document?: unknown };
+    g.document = { documentElement: { lang: "", dir: "" } }; // vitest runs without a DOM
+    const document = g.document as { documentElement: { lang: string; dir: string } };
+    await setLanguage("ar");
+    expect(document.documentElement.dir).toBe("rtl");
+    expect(document.documentElement.lang).toBe("ar");
+    expect(t("nav.phone")).toBe(arCore["nav.phone"]); // the Arabic catalog is loaded
+    expect(t("nav.phone")).not.toBe("Phone");
+    await setLanguage("de");
+    expect(document.documentElement.dir).toBe("ltr");
+    await setLanguage("en");
+    delete g.document;
+  });
+  it("always formats numbers with Latin digits, also in Arabic", () => {
+    expect(intlLocale("ar")).toBe("ar-u-nu-latn");
+    expect(new Intl.NumberFormat(intlLocale("ar")).format(1234)).toBe("1,234");
+    expect(formatMessage("{n, plural, other {# x}}", { n: 12 }, "ar")).toBe("12 x");
+    expect(formatLocale()).toBe("en");
   });
 });

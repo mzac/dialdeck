@@ -1,0 +1,23 @@
+{
+  "motion.loading": "جارٍ التحميل",
+  "motion.refreshing": "جارٍ التحديث",
+  "motion.sheet.drag": "اسحب للأسفل للإغلاق",
+  "motion.empty.recents": "لا توجد مكالمات بعد",
+  "motion.empty.recentsHint": "تظهر هنا المكالمات التي تجريها وتتلقاها.",
+  "motion.empty.recentsAction": "إجراء مكالمة",
+  "motion.empty.contacts": "لا توجد جهات اتصال بعد",
+  "motion.empty.contactsHint": "استورد ملف vCard أو CSV، أو اضغط + لإضافة جهة اتصال.",
+  "motion.empty.contactsAction": "استيراد",
+  "motion.empty.favorites": "لا توجد مفضلة بعد",
+  "motion.empty.favoritesHint": "أضف واحدة، أو اضغط النجمة على مكالمة أخيرة أو رقم كتبته.",
+  "motion.empty.favoritesAction": "إضافة مفضلة",
+  "motion.tabs.title": "التبويبات",
+  "motion.tabs.first": "فتح هذا التبويب أولًا",
+  "motion.tabs.firstHint": "ما يُفتح عند تشغيل DialDeck بدون رابط إلى صفحة.",
+  "motion.tabs.visible": "إظهار {name} في شريط التبويبات",
+  "motion.tabs.up": "تحريك {name} للأعلى",
+  "motion.tabs.down": "تحريك {name} للأسفل",
+  "motion.tabs.reset": "إعادة ضبط التبويبات",
+  "motion.keytones": "نغمات المفاتيح",
+  "motion.keytonesHint": "تشغيل نغمة عند الضغط على مفتاح في لوحة الأرقام."
+}

@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { api } from "../../api";
 import { useT } from "../../lib/i18n";
 import { useApp } from "../../store";
+import { Contact } from "lucide-react";
+import { SaveStatus, SettingsCard, SettingsCardSkeleton, Toggle } from "./ui";
 
 type Listing = { listed: boolean; display_name: string; extension: string; profile_id: number | null };
 
@@ -16,7 +18,14 @@ export default function DirectorySection() {
   useEffect(() => {
     api.get<Listing>("/api/me/directory").then(setL).catch((e) => setError((e as Error).message));
   }, []);
-  if (!l) return error ? <p className="text-sm text-danger">{error}</p> : null;
+  if (!l)
+    return error ? (
+      <SettingsCard title={t("directory.me.title")} icon={Contact}>
+        <SaveStatus msg={{ ok: false, text: error }} />
+      </SettingsCard>
+    ) : (
+      <SettingsCardSkeleton rows={3} title={t("directory.me.title")} />
+    );
 
   const edit = (p: Partial<Listing>) => {
     setMsg("");
@@ -33,15 +42,8 @@ export default function DirectorySection() {
   };
 
   return (
-    <section aria-label={t("directory.me.aria")} className="card space-y-3 p-4">
-      <h2 className="font-semibold">{t("directory.me.title")}</h2>
-      <p className="text-sm text-muted">
-        {t("directory.me.intro")}
-      </p>
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={l.listed} onChange={(e) => edit({ listed: e.target.checked })} />
-        {t("directory.me.list")}
-      </label>
+    <SettingsCard ariaLabel={t("directory.me.aria")} title={t("directory.me.title")} icon={Contact} help={t("directory.me.intro")}>
+      <Toggle label={t("directory.me.list")} checked={l.listed} onChange={(v) => edit({ listed: v })} />
       <div>
         <label className="label" htmlFor="dir-name">
           {t("directory.me.name")}
@@ -77,11 +79,10 @@ export default function DirectorySection() {
         </label>
         <input id="dir-ext" className="input" maxLength={32} value={l.extension} onChange={(e) => edit({ extension: e.target.value })} />
       </div>
-      {error && <p className="text-sm text-danger">{error}</p>}
-      {msg && <p className="text-sm text-ok">{msg}</p>}
       <button className="btn-primary" onClick={() => void save()}>
         {t("directory.save")}
       </button>
-    </section>
+      <SaveStatus msg={error ? { ok: false, text: error } : msg ? { ok: true, text: msg } : null} />
+    </SettingsCard>
   );
 }

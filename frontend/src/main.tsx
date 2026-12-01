@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import "./index.css";
+import "./fonts.css";
 import { initI18n } from "./lib/i18n";
 import { registerServiceWorker } from "./lib/push";
 import { unlockAudio } from "./phone/tones";

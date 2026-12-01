@@ -6,11 +6,13 @@ import { api } from "../api";
 import { displayName } from "../lib/contacts";
 import { openAddContact, useContacts } from "../lib/contactsStore";
 import { useDialer } from "../lib/dialer";
+import { useT } from "../lib/i18n";
 import { useLdapSearch } from "../lib/ldapApi";
 import { type HistoryCall, searchAll, type SearchHit, type VoicemailBox } from "../lib/search";
 import { phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
 import Avatar from "./Avatar";
+import Ltr from "./Ltr";
 
 const useSearchUI = create<{ open: boolean }>(() => ({ open: false }));
 
@@ -19,8 +21,9 @@ export const closeSearch = () => useSearchUI.setState({ open: false });
 
 /** Header button for the Phone page (or any header): opens the global search. */
 export function SearchButton({ className = "" }: { className?: string }) {
+  const t = useT();
   return (
-    <button type="button" aria-label="Search" title="Search (/)" onClick={openSearch} className={`btn-ghost min-h-10 px-3 ${className}`}>
+    <button type="button" aria-label={t("call.search.button")} title={t("call.search.shortcut")} onClick={openSearch} className={`btn-ghost min-h-10 px-3 ${className}`}>
       <Search size={20} />
     </button>
   );
@@ -53,8 +56,16 @@ export function SearchSheetHost() {
 
 type Row = Omit<SearchHit, "group"> & { group: SearchHit["group"] | "Directory" };
 const GROUPS: Row["group"][] = ["Contacts", "Favorites", "Recent calls", "Voicemail", "Directory"];
+const GROUP_KEY = {
+  Contacts: "call.search.group.Contacts",
+  Favorites: "call.search.group.Favorites",
+  "Recent calls": "call.search.group.RecentCalls",
+  Voicemail: "call.search.group.Voicemail",
+  Directory: "call.search.group.Directory",
+} as const;
 
 function SearchSheet() {
+  const t = useT();
   const contacts = useContacts((s) => s.contacts);
   const favorites = useApp((s) => s.favorites);
   const setPage = useApp((s) => s.setPage);
@@ -115,36 +126,36 @@ function SearchSheet() {
 
   let index = -1;
   return createPortal(
-    <div className="fixed inset-0 z-40 flex items-start justify-center bg-black/50 md:pt-[10vh]" onClick={(e) => e.target === e.currentTarget && closeSearch()} onKeyDown={onKeyDown}>
-      <div role="dialog" aria-modal="true" aria-label="Global search" className="pt-safe flex h-full w-full max-w-md flex-col bg-bg md:h-auto md:max-h-[70vh] md:rounded-2xl md:shadow-xl">
+    <div role="presentation" className="fixed inset-0 z-40 flex items-start justify-center bg-black/50 md:pt-[10vh]" onClick={(e) => e.target === e.currentTarget && closeSearch()} onKeyDown={onKeyDown}>
+      <div role="dialog" aria-modal="true" aria-label={t("call.search.dialog")} className="pt-safe flex h-full w-full max-w-md flex-col bg-bg md:h-auto md:max-h-[70vh] md:rounded-2xl md:shadow-xl">
         <div className="flex items-center gap-2 border-b border-border p-3">
           <Search size={18} className="shrink-0 text-muted" />
           <input
             ref={input}
             role="combobox"
-            aria-label="Search everything"
+            aria-label={t("call.search.input")}
             aria-expanded={hits.length > 0}
             aria-controls="global-search-results"
             aria-activedescendant={hits[active] ? `gs-${hits[active].key}` : undefined}
             className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted"
-            placeholder="Search contacts, favorites, recent calls"
+            placeholder={t("call.search.placeholder")}
             value={q}
             onChange={(e) => setQ(e.target.value)}
             autoComplete="off"
           />
-          <button type="button" aria-label="Close search" onClick={closeSearch} className="p-2 text-muted">
+          <button type="button" aria-label={t("call.search.close")} onClick={closeSearch} className="p-2 text-muted">
             <X size={20} />
           </button>
         </div>
-        <div id="global-search-results" role="listbox" aria-label="Search results" className="min-h-0 flex-1 overflow-y-auto p-2">
-          {q.trim() && hits.length === 0 && <p className="p-6 text-center text-sm text-muted">No matches</p>}
-          {!q.trim() && <p className="p-6 text-center text-sm text-muted">Type a name or number</p>}
+        <div id="global-search-results" role="listbox" aria-label={t("call.search.results")} className="min-h-0 flex-1 overflow-y-auto p-2">
+          {q.trim() && hits.length === 0 && <p className="p-6 text-center text-sm text-muted">{t("call.search.none")}</p>}
+          {!q.trim() && <p className="p-6 text-center text-sm text-muted">{t("call.search.hint")}</p>}
           {GROUPS.map((g) => {
             const rows = hits.filter((h) => h.group === g);
             if (!rows.length) return null;
             return (
-              <div key={g} role="group" aria-label={g} className="mb-2">
-                <div className="px-2 py-1 text-xs font-semibold tracking-wide text-muted uppercase">{g}</div>
+              <div key={g} role="group" aria-label={t(GROUP_KEY[g])} className="mb-2">
+                <div className="px-2 py-1 text-xs font-semibold tracking-wide text-muted uppercase">{t(GROUP_KEY[g])}</div>
                 {rows.map((h) => {
                   const i = ++index;
                   return (
@@ -155,25 +166,25 @@ function SearchSheet() {
                         role="option"
                         aria-selected={i === active}
                         tabIndex={-1}
-                        aria-label={`Result ${h.name} ${h.number}`}
+                        aria-label={t("call.search.result", { name: h.name, number: h.number })}
                         onClick={() => fill(h)}
-                        className={`flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-xl px-2 text-left ${i === active ? "bg-surface-2" : ""}`}
+                        className={`flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-xl px-2 text-start ${i === active ? "bg-surface-2" : ""}`}
                       >
                         <Avatar name={h.name} size={36} />
                         <span className="min-w-0 flex-1">
                           <span className="block truncate font-medium">{h.name}</span>
                           <span className="block truncate text-sm text-muted">
-                            {h.number}
+                            <Ltr>{h.number}</Ltr>
                             {h.detail ? ` · ${h.detail}` : ""}
                           </span>
                         </span>
                       </button>
                       {g === "Directory" && (
-                        <button type="button" aria-label={`Add ${h.name} to contacts`} onClick={() => { closeSearch(); openAddContact({ name: h.name, number: h.number }); }} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-muted">
+                        <button type="button" aria-label={t("call.search.addAria", { name: h.name, number: h.number })} onClick={() => { closeSearch(); openAddContact({ name: h.name, number: h.number }); }} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-muted">
                           <UserPlus size={20} />
                         </button>
                       )}
-                      <button type="button" aria-label={`Call ${h.name}`} disabled={reg !== "registered"} onClick={() => call(h)} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-ok disabled:opacity-40">
+                      <button type="button" aria-label={t("call.search.callAria", { name: h.name, number: h.number })} disabled={reg !== "registered"} onClick={() => call(h)} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-ok disabled:opacity-40">
                         <Phone size={20} />
                       </button>
                     </div>

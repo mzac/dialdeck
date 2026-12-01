@@ -123,15 +123,15 @@ export async function registerPasskey(label: string, password?: string, totp?: s
 }
 
 /** Sign in without typing anything. Pass `conditional` + a signal for the autofill (conditional UI) flavour. */
-export async function passkeySignIn<U>(opts?: { conditional?: boolean; signal?: AbortSignal }): Promise<U> {
+export async function passkeySignIn<U>(opts?: { conditional?: boolean; signal?: AbortSignal; remember?: () => boolean }): Promise<U> {
   const options = await api.post<RequestOptions>("/api/passkeys/login/begin");
   const credential = await getCredential(options, opts);
-  return api.post<U>("/api/passkeys/login/finish", { credential });
+  return api.post<U>("/api/passkeys/login/finish", { credential, ...(opts?.remember?.() ? { remember: true } : {}) });
 }
 
 /** Fresh assertion by one of the signed-in user's passkeys: good for one password-free confirmation (2 minutes). */
-export async function passkeyReauth(): Promise<void> {
+export async function passkeyReauth(purpose: "" | "unlock" = ""): Promise<void> {
   const options = await api.post<RequestOptions>("/api/passkeys/reauth/begin");
   const credential = await getCredential(options);
-  await api.post("/api/passkeys/reauth/finish", { credential });
+  await api.post("/api/passkeys/reauth/finish", purpose ? { credential, purpose } : { credential });
 }

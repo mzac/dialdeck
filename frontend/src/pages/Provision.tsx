@@ -1,3 +1,4 @@
+import { getLanguage, tRich, useT } from "../lib/i18n";
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { api, type User } from "../api";
 import Logo from "../components/Logo";
@@ -39,6 +40,7 @@ async function open<T>(path: string, body: unknown): Promise<T> {
 
 /** The page opened from a QR / invite link. Shown instead of the login form (and over the app when signed in). */
 export default function Provision({ token }: { token: string }) {
+  const t = useT();
   const setUser = useApp((s) => s.setUser);
   const signedIn = useApp((s) => s.user);
   const [info, setInfo] = useState<{ purpose: "qr" | "invite"; username: string; totp_required: boolean } | null>(null);
@@ -62,7 +64,7 @@ export default function Provision({ token }: { token: string }) {
 
   async function redeem(e?: FormEvent) {
     e?.preventDefault();
-    if (info?.purpose === "invite" && password !== confirm) return setError("The passwords don't match");
+    if (info?.purpose === "invite" && password !== confirm) return setError(t("auth.prov.mismatch"));
     setBusy(true);
     setError("");
     try {
@@ -93,27 +95,27 @@ export default function Provision({ token }: { token: string }) {
               {dead}
             </p>
             <button type="button" className="btn-primary w-full" onClick={leave}>
-              Go to sign in
+              {t("auth.prov.goLogin")}
             </button>
           </>
         ) : !info ? (
-          <p className="text-center text-sm text-muted">Checking link…</p>
+          <p className="text-center text-sm text-muted">{t("auth.prov.checking")}</p>
         ) : (
           <>
             <p className="text-sm">
               {info.purpose === "invite" ? (
                 <>
-                  Welcome, <b>{info.username}</b>. Choose a password to finish setting up your account.
+                  {tRich("auth.prov.welcome", { name: <b>{info.username}</b> })}
                 </>
               ) : (
                 <>
-                  Sign in as <b>{info.username}</b> on this device?
+                  {tRich("auth.prov.signInAs", { name: <b>{info.username}</b> })}
                 </>
               )}
             </p>
             {signedIn && signedIn.username !== info.username && (
               <p className="text-xs text-muted">
-                This replaces the current session (<b>{signedIn.username}</b>) on this device.
+                {tRich("auth.prov.replaces", { name: <b>{signedIn.username}</b> })}
               </p>
             )}
             <input type="text" autoComplete="username" hidden readOnly value={info.username} />
@@ -121,13 +123,13 @@ export default function Provision({ token }: { token: string }) {
               <>
                 <div>
                   <label className="label" htmlFor="pv-pw">
-                    New password
+                    {t("auth.pw.new")}
                   </label>
                   <input id="pv-pw" className="input" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
                 </div>
                 <div>
                   <label className="label" htmlFor="pv-pw2">
-                    Confirm new password
+                    {t("auth.pw.confirm")}
                   </label>
                   <input id="pv-pw2" className="input" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
                 </div>
@@ -136,7 +138,7 @@ export default function Provision({ token }: { token: string }) {
             {info.totp_required && (
               <div>
                 <label className="label" htmlFor="pv-totp">
-                  6-digit code from your authenticator app
+                  {t("auth.prov.code")}
                 </label>
                 <input id="pv-totp" className="input" inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} required />
               </div>
@@ -147,10 +149,10 @@ export default function Provision({ token }: { token: string }) {
               </p>
             )}
             <button className="btn-primary w-full" disabled={busy}>
-              {busy ? "Working…" : info.purpose === "invite" ? "Set password and sign in" : "Sign in on this device"}
+              {busy ? t("auth.prov.working") : info.purpose === "invite" ? t("auth.prov.setAndSign") : t("auth.prov.signHere")}
             </button>
             <button type="button" className="btn-ghost w-full" onClick={leave}>
-              Cancel
+              {t("shell.common.cancel")}
             </button>
           </>
         )}
@@ -160,11 +162,12 @@ export default function Provision({ token }: { token: string }) {
 }
 
 function QrSvg({ text }: { text: string }) {
+  const t = useT();
   const m = useMemo(() => qrMatrix(text), [text]);
   const n = m.length;
   const path = m.flatMap((row, y) => row.map((d, x) => (d ? `M${x + 4} ${y + 4}h1v1h-1z` : ""))).join("");
   return (
-    <svg role="img" aria-label="QR code" viewBox={`0 0 ${n + 8} ${n + 8}`} className="mx-auto w-56 max-w-full rounded-lg" shapeRendering="crispEdges">
+    <svg role="img" aria-label={t("auth.prov.qr")} viewBox={`0 0 ${n + 8} ${n + 8}`} className="mx-auto w-56 max-w-full rounded-lg" shapeRendering="crispEdges">
       <rect width="100%" height="100%" fill="#fff" />
       <path d={path} fill="#000" />
     </svg>
@@ -177,14 +180,15 @@ function useCountdown(iso: string | undefined): number {
     if (!iso) return;
     const tick = () => setLeft(Math.max(0, Math.round((Date.parse(iso) - Date.now()) / 1000)));
     tick();
-    const t = setInterval(tick, 1000);
-    return () => clearInterval(t);
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
   }, [iso]);
   return left;
 }
 
 /** "Sign in another device": a 10-minute QR + link for your own account (admins: pass `userId` for someone else). */
 export function SignInAnotherDevice({ userId }: { userId?: number }) {
+  const t = useT();
   const [tok, setTok] = useState<Token | null>(null);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
@@ -194,7 +198,7 @@ export function SignInAnotherDevice({ userId }: { userId?: number }) {
   async function create() {
     setError("");
     if (userId) {  // a code for someone else's account needs the admin's password
-      ask("Create a sign-in code for this user", async (c) => setTok(await api.post<Token>("/api/provision/qr", { user_id: userId, ...c })));
+      ask(t("auth.prov.createCodeAsk"), async (c) => setTok(await api.post<Token>("/api/provision/qr", { user_id: userId, ...c })));
       return;
     }
     try {
@@ -212,10 +216,10 @@ export function SignInAnotherDevice({ userId }: { userId?: number }) {
     return (
       <div className="space-y-2">
         {node}
-        {tok && <p className="text-sm text-muted">That code expired.</p>}
+        {tok && <p className="text-sm text-muted">{t("auth.prov.expired")}</p>}
         {error && <p className="text-sm text-danger">{error}</p>}
         <button className="btn-primary w-full" onClick={create}>
-          Sign in another device
+          {t("auth.prov.another")}
         </button>
       </div>
     );
@@ -224,8 +228,9 @@ export function SignInAnotherDevice({ userId }: { userId?: number }) {
   return (
     <div className="space-y-3 text-center">
       <p className="text-sm text-muted">
-        Scan with the other device's camera, or open the link there. It works once{tok.username ? ` (as ${tok.username})` : ""} and expires in{" "}
-        {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}.
+        {tok.username
+          ? t("auth.prov.scanAs", { name: tok.username, time: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` })
+          : t("auth.prov.scan", { time: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` })}
       </p>
       <QrSvg text={link} />
       <div className="flex gap-2">
@@ -235,10 +240,10 @@ export function SignInAnotherDevice({ userId }: { userId?: number }) {
             void navigator.clipboard?.writeText(link).then(() => setCopied(true));
           }}
         >
-          {copied ? "Copied" : "Copy link"}
+          {copied ? t("about.copied") : t("auth.prov.copyLink")}
         </button>
         <button className="btn-danger flex-1" onClick={cancel}>
-          Cancel code
+          {t("auth.prov.cancelCode")}
         </button>
       </div>
     </div>
@@ -247,6 +252,7 @@ export function SignInAnotherDevice({ userId }: { userId?: number }) {
 
 /** Admin: invite links (7 days) for a new or existing user, plus the list of outstanding links with revoke. */
 export function InviteLinks({ users }: { users?: { id: number; username: string }[] }) {
+  const t = useT();
   const [list, setList] = useState<Token[]>([]);
   const [username, setUsername] = useState("");
   const [existing, setExisting] = useState("");
@@ -263,7 +269,7 @@ export function InviteLinks({ users }: { users?: { id: number; username: string 
     e.preventDefault();
     setError("");
     const body = existing ? { user_id: Number(existing) } : { username };
-    ask("Create an invite link", async (c) => {
+    ask(t("auth.prov.createInviteAsk"), async (c) => {
       setFresh(await api.post<Token>("/api/provision/invite", { ...body, ...c }));
       setUsername("");
       void load();
@@ -275,11 +281,11 @@ export function InviteLinks({ users }: { users?: { id: number; username: string 
       {node}
       <form onSubmit={create} className="space-y-2">
         {!existing && (
-          <input className="input" aria-label="New username" placeholder="New username" autoCapitalize="none" value={username} onChange={(e) => setUsername(e.target.value)} required />
+          <input className="input" aria-label={t("auth.prov.newUser")} placeholder={t("auth.prov.newUser")} autoCapitalize="none" value={username} onChange={(e) => setUsername(e.target.value)} required />
         )}
         {users && (
-          <select className="input" aria-label="Invite existing user" value={existing} onChange={(e) => setExisting(e.target.value)}>
-            <option value="">A new user…</option>
+          <select className="input" aria-label={t("auth.prov.existing")} value={existing} onChange={(e) => setExisting(e.target.value)}>
+            <option value="">{t("auth.prov.aNewUser")}</option>
             {users.map((u) => (
               <option key={u.id} value={u.id}>
                 {u.username}
@@ -288,34 +294,34 @@ export function InviteLinks({ users }: { users?: { id: number; username: string 
           </select>
         )}
         {error && <p className="text-sm text-danger">{error}</p>}
-        <button className="btn-primary w-full">Create invite link</button>
+        <button className="btn-primary w-full">{t("auth.prov.createInvite")}</button>
       </form>
       {fresh && (
         <div className="rounded-xl border border-accent/40 bg-accent/10 p-3 text-sm">
           <p>
-            Invite for <b>{fresh.username}</b> (valid 7 days, one use). Shown only now:
+            {tRich("auth.prov.inviteFor", { name: <b>{fresh.username}</b> })}
           </p>
-          <p aria-label="Invite link" className="mt-1 break-all font-mono text-xs">
+          <p aria-label={t("auth.prov.inviteLink")} dir="ltr" className="mt-1 text-start break-all font-mono text-xs">
             {linkOf(fresh)}
           </p>
           <button className="mt-2 font-medium text-accent" onClick={() => void navigator.clipboard?.writeText(linkOf(fresh))}>
-            Copy link
+            {t("auth.prov.copyLink")}
           </button>
         </div>
       )}
       {list.length > 0 && (
         <ul className="divide-y divide-border text-sm">
-          {list.map((t) => (
-            <li key={t.id} className="flex items-center justify-between gap-2 py-2">
+          {list.map((tk) => (
+            <li key={tk.id} className="flex items-center justify-between gap-2 py-2">
               <span>
-                {t.username} <span className="text-muted">· {t.purpose === "qr" ? "QR" : "invite"} · until {new Date(t.expires_at).toLocaleString()}</span>
+                {tk.username} <span className="text-muted">· {tk.purpose === "qr" ? t("auth.prov.kindQr") : t("auth.prov.kindInvite")} · {t("auth.prov.until", { when: new Date(tk.expires_at).toLocaleString(getLanguage()) })}</span>
               </span>
               <button
                 className="text-danger"
-                aria-label={`Revoke ${t.purpose} for ${t.username}`}
-                onClick={() => void api.del(`/api/provision/${t.id}`).then(load)}
+                aria-label={t("auth.prov.revokeAria", { kind: tk.purpose === "qr" ? t("auth.prov.kindQr") : t("auth.prov.kindInvite"), name: tk.username })}
+                onClick={() => void api.del(`/api/provision/${tk.id}`).then(load)}
               >
-                Revoke
+                {t("auth.prov.revoke")}
               </button>
             </li>
           ))}

@@ -3,14 +3,14 @@
     {
       "version": "1.1.0",
       "items": [
-        "About, Help and Sign out now live in Settings.",
-        "Recents: tags, follow-ups, pins and a select mode for bulk actions.",
-        "Audio: echo and noise toggles, Music mode, Low bandwidth and call volume.",
-        "Headset buttons answer and hang up (Chromium).",
-        "Network test and a test recording to check your setup.",
-        "Appearance: accent colours, AMOLED black, high contrast and density.",
-        "Account page, with settings sync and export.",
-        "Demo mode: try the phone with fake calls, no account needed."
+        "shell.whatsnew.v1_1_0.1",
+        "shell.whatsnew.v1_1_0.2",
+        "shell.whatsnew.v1_1_0.3",
+        "shell.whatsnew.v1_1_0.4",
+        "shell.whatsnew.v1_1_0.5",
+        "shell.whatsnew.v1_1_0.6",
+        "shell.whatsnew.v1_1_0.7",
+        "shell.whatsnew.v1_1_0.8"
       ]
     }
   ]

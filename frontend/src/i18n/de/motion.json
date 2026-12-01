@@ -1,0 +1,23 @@
+{
+  "motion.loading": "Wird geladen",
+  "motion.refreshing": "Wird aktualisiert",
+  "motion.sheet.drag": "Zum Schließen nach unten ziehen",
+  "motion.empty.recents": "Noch keine Anrufe",
+  "motion.empty.recentsHint": "Anrufe, die Sie tätigen und erhalten, erscheinen hier.",
+  "motion.empty.recentsAction": "Anruf tätigen",
+  "motion.empty.contacts": "Noch keine Kontakte",
+  "motion.empty.contactsHint": "Importieren Sie eine vCard- oder CSV-Datei oder tippen Sie auf +, um einen Kontakt hinzuzufügen.",
+  "motion.empty.contactsAction": "Importieren",
+  "motion.empty.favorites": "Noch keine Favoriten",
+  "motion.empty.favoritesHint": "Fügen Sie einen hinzu oder tippen Sie bei einem letzten Anruf oder einer eingegebenen Nummer auf den Stern.",
+  "motion.empty.favoritesAction": "Favorit hinzufügen",
+  "motion.tabs.title": "Tabs",
+  "motion.tabs.first": "Diesen Tab zuerst öffnen",
+  "motion.tabs.firstHint": "Was sich öffnet, wenn Sie DialDeck ohne Link zu einer Seite starten.",
+  "motion.tabs.visible": "{name} in der Tab-Leiste anzeigen",
+  "motion.tabs.up": "{name} nach oben",
+  "motion.tabs.down": "{name} nach unten",
+  "motion.tabs.reset": "Tabs zurücksetzen",
+  "motion.keytones": "Tastentöne",
+  "motion.keytonesHint": "Beim Drücken einer Wähltaste einen Ton abspielen."
+}

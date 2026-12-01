@@ -2,7 +2,7 @@ import { Info } from "lucide-react";
 import { useState } from "react";
 import { forwardingCode, forwardingPresets, presetById } from "../lib/featurePresets";
 import { haptic } from "../lib/haptics";
-import { useT } from "../lib/i18n";
+import { formatLocale, useT } from "../lib/i18n";
 import { uget, uset } from "../lib/storage";
 import { toast } from "../lib/toast";
 import { phone, usePhone } from "../phone/engine";
@@ -101,8 +101,8 @@ export default function ForwardingGuide() {
       {last && (
         <p className="text-xs text-muted" aria-live="polite">
           {last.action === "on"
-            ? t("forwarding.last.on", { number: last.number, when: new Date(last.at).toLocaleString() })
-            : t("forwarding.last.off", { when: new Date(last.at).toLocaleString() })}
+            ? t("forwarding.last.on", { number: last.number, when: new Date(last.at).toLocaleString(formatLocale()) })
+            : t("forwarding.last.off", { when: new Date(last.at).toLocaleString(formatLocale()) })}
         </p>
       )}
     </section>

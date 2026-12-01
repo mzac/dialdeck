@@ -20,6 +20,7 @@ from ..database import get_db
 from ..deps import current_user, require_admin
 from ..models import CallRecord, SipProfile, User
 from ..models_admin import PrivacyPrefs
+from ..modes import aware
 from ..models_sessions import UserSession
 from ..models_shares import ProfileShare
 from ..profiles import upstream_states
@@ -95,7 +96,7 @@ async def board(_: User = Depends(require_admin), db: AsyncSession = Depends(get
             # calls on a shared line can't be attributed to one person: they are not shown on the owner's row
             row["on_call"] = any(p.id in busy and p.id not in shared_ids for p in mine)
             ts = seen.get(u.id)
-            row["last_seen"] = ts.isoformat() if ts else None
+            row["last_seen"] = aware(ts).isoformat() if ts else None
         out.append(row)
     return {"users": out, "asterisk": bool(config.ASTERISK_ENABLED)}
 
@@ -128,7 +129,7 @@ async def history_meta(
     labels = {p.id: p.label for p in mine}
     return [
         {
-            "started_at": r.started_at.isoformat(),
+            "started_at": aware(r.started_at).isoformat(),
             "direction": r.direction,
             "disposition": r.disposition,
             "duration": int((r.ended_at - r.answered_at).total_seconds()) if r.ended_at and r.answered_at else 0,

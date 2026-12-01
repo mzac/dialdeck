@@ -127,7 +127,7 @@ export default function DesktopPane() {
           <ul className="card divide-y divide-border overflow-hidden">
             {favorites.map((f) => (
               <li key={f.id}>
-                <button type="button" className="flex w-full items-center gap-3 row-h px-3 py-2 text-left hover:bg-surface-2" onClick={() => setNumber(f.number)}>
+                <button type="button" className="flex w-full items-center gap-3 row-h px-3 py-2 text-start hover:bg-surface-2" onClick={() => setNumber(f.number)}>
                   <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent/15 text-xs font-semibold text-accent">{initials(f.name)}</span>
                   <span className="min-w-0 flex-1 truncate text-sm font-medium">{f.name}</span>
                   <span className="shrink-0 text-xs text-muted">{f.number}</span>
@@ -157,7 +157,7 @@ export default function DesktopPane() {
                   <button
                     type="button"
                     disabled={!r.remote_number}
-                    className="flex w-full items-center gap-3 row-h px-3 py-2 text-left hover:bg-surface-2"
+                    className="flex w-full items-center gap-3 row-h px-3 py-2 text-start hover:bg-surface-2"
                     onClick={() => setNumber(r.remote_number)}
                   >
                     <Icon size={16} className={`shrink-0 ${missed ? "text-danger" : "text-muted"}`} />

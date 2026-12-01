@@ -14,6 +14,8 @@ alice's 1001, so tapping Call on carol's row rings alice (the demo PBX has no 10
 
 from playwright.sync_api import expect
 
+from settings_nav import ADMIN, open_settings
+
 
 def checks(browser, alice, bob, h) -> None:
     try:
@@ -97,11 +99,11 @@ def _checks(browser, alice, bob, h) -> None:
 
     # #85: the household directory page (opened from Settings) has a Back button that returns to Settings
     try:
-        alice.get_by_role("button", name="Settings", exact=True).first.click()
+        open_settings(alice, ADMIN)
         alice.get_by_role("button", name="Household directory").click()
         expect(alice.get_by_role("heading", name="Household directory")).to_be_visible(timeout=15000)
         alice.get_by_role("button", name="Back", exact=True).click()
-        expect(alice.get_by_role("heading", name="Settings")).to_be_visible(timeout=15000)
+        expect(alice.get_by_role("heading", level=1, name="Admin", exact=True)).to_be_visible(timeout=15000)
         check("household directory: Back returns to Settings", True)
     except Exception as e:  # noqa: BLE001
         check("household directory: Back returns to Settings", False, str(e).splitlines()[0])

@@ -192,6 +192,48 @@ textarea {
 @utility card {
   @apply rounded-2xl border border-border bg-surface;
 }
+/* On/off switch: an <input type="checkbox" class="switch">. Native semantics (role, keyboard, forms) stay; the look is ours
+   so it is the same in both themes. The knob moves with inset-inline-start, so RTL mirrors for free. */
+@utility switch {
+  appearance: none;
+  position: relative;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: 2.75rem;
+  height: 1.5rem;
+  border-radius: 9999px;
+  border: 1px solid var(--muted);
+  background: var(--surface-3);
+  cursor: pointer;
+  transition: background-color 0.15s;
+  &::before {
+    content: "";
+    position: absolute;
+    top: 2px;
+    inset-inline-start: 2px;
+    width: 1.125rem;
+    height: 1.125rem;
+    border-radius: 9999px;
+    background: var(--muted);
+    transition: inset-inline-start 0.15s;
+  }
+  &:checked {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  &:checked::before {
+    inset-inline-start: calc(100% - 1.125rem - 2px);
+    background: var(--accent-fg);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
 /* A list row: at least --row-h tall (density-aware). */
 @utility row-h {
   min-height: var(--row-h);

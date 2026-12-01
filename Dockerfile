@@ -48,7 +48,7 @@ COPY tools/license-texts /tmp/license-texts
 COPY LICENSE /tmp/LICENSE
 # Written next to static/, not in it: static/ is served without sign-in, the list is behind /api/about/components.
 RUN python /tmp/licenses.py build --requirements requirements.txt --npm /tmp/licenses-npm.json \
-        --version "${VERSION}" --license-file /tmp/LICENSE --ringtones static/ringtones --texts /tmp/license-texts \
+        --version "${VERSION}" --license-file /tmp/LICENSE --ringtones static/ringtones --fonts static/fonts --texts /tmp/license-texts \
         --out /app/licenses.json \
     && rm -rf /tmp/licenses.py /tmp/licenses-npm.json /tmp/license-texts /tmp/LICENSE
 COPY docker/ast docker/entrypoint.sh /usr/local/bin/

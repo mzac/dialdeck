@@ -3,6 +3,7 @@
 import { emitAuthLost } from "./events";
 import type { NumberLabel } from "./contactsStore";
 import { apiUrl } from "./base";
+import { t } from "./i18n";
 
 export type ImportNumber = { label: NumberLabel | string; number: string };
 export type ImportRow = { name: string; company: string; notes: string; numbers: ImportNumber[]; duplicate?: boolean };
@@ -31,7 +32,7 @@ async function fail(res: Response): Promise<never> {
 
 /** Upload a .vcf/.csv for parsing; nothing is stored. Rows come back with a `duplicate` flag. */
 export async function parseContactsFile(file: Blob, map?: Partial<Record<"name" | "number" | "label", number | null>>): Promise<ParseResult> {
-  if (file.size > MAX_FILE_BYTES) throw new Error("File is larger than 2 MB");
+  if (file.size > MAX_FILE_BYTES) throw new Error(t("shell.file.larger2mb"));
   const q = new URLSearchParams();
   if (map?.name != null) q.set("name_col", String(map.name));
   if (map?.number != null) q.set("number_col", String(map.number));

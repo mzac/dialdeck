@@ -127,6 +127,10 @@ async def delete_user(user_id: int, admin: User = Depends(require_admin), db: As
         raise HTTPException(404, "User not found")
     if user.id == admin.id:
         raise HTTPException(400, "You can't delete yourself")
+    # like the disable path: drop the user's live calls and rotate the browser-leg credentials (incl. shared lines) so a
+    # still-open device or a copied credential stops working
+    close_user_sockets(user.id)
+    await rotate_web_passwords(db, user.id, include_shared=True)
     own_ids = list(
         await db.scalars(select(SipProfile.id).where(SipProfile.owner_id == user.id))  # owner-only: admin user manager
     )  # owner-only: admin user manager: the deleted user's lines

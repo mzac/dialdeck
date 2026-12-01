@@ -68,19 +68,20 @@ function Banner({ tone = "danger", children }: { tone?: "danger" | "warn"; child
 
 /** #30: "Call with…": choose the line for this call only; the active line is not changed. */
 function CallLineSheet({ lines, activeId, onClose, onPick }: { lines: { id: number; label: string; username: string; color?: string }[]; activeId: number | null; onClose: () => void; onPick: (id: number) => void }) {
+  const t = useT();
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/50 md:items-center" onClick={onClose}>
-      <div role="dialog" aria-label="Choose line for this call" className="pb-safe w-full max-w-md rounded-t-2xl bg-surface p-4 md:rounded-2xl" onClick={(e) => e.stopPropagation()}>
+    <div role="presentation" className="fixed inset-0 z-40 flex items-end justify-center bg-black/50 md:items-center" onClick={(e) => e.target === e.currentTarget && onClose()} onKeyDown={(e) => e.key === "Escape" && onClose()}>
+      <div role="dialog" aria-modal="true" aria-label={t("call.lineSheet.label")} className="pb-safe w-full max-w-md rounded-t-2xl bg-surface p-4 md:rounded-2xl">
         <div className="mb-2 flex items-center justify-between">
-          <h2 className="font-semibold">Call with…</h2>
-          <button aria-label="Close" className="p-2 text-muted" onClick={onClose}>
+          <h2 className="font-semibold">{t("call.lineSheet.title")}</h2>
+          <button aria-label={t("common.close")} className="p-2 text-muted" onClick={onClose}>
             <X size={18} />
           </button>
         </div>
         <ul className="divide-y divide-border">
           {lines.map((p) => (
             <li key={p.id}>
-              <button className="flex min-h-12 w-full items-center gap-3 py-2 text-left" aria-label={`Call with ${p.label}`} onClick={() => onPick(p.id)}>
+              <button className="flex min-h-12 w-full items-center gap-3 py-2 text-start" aria-label={t("call.lineSheet.pick", { label: p.label })} onClick={() => onPick(p.id)}>
                 <span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 rounded-full" style={{ backgroundColor: p.color }} />
                 <span className="min-w-0 flex-1 truncate">
                   {p.label} · {p.username}
@@ -271,7 +272,7 @@ function Dialer() {
             setPage("profiles");
           }}
         >
-          Add account
+          {t("call.addAccount")}
         </button>
       </div>
     );
@@ -402,6 +403,7 @@ function Dialer() {
           </button>
           <input
             ref={inputRef}
+            data-dialer
             aria-label={t("dialer.number")}
             role="combobox"
             aria-expanded={suggestions.length > 0}

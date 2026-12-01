@@ -1,6 +1,7 @@
 import { Star } from "lucide-react";
 import { useRef, useState } from "react";
 import { passDialGate } from "../lib/dialer";
+import { t, useT } from "../lib/i18n";
 import { undoable } from "../lib/toast";
 import { cleanNumber, phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
@@ -22,7 +23,7 @@ export function useUndoableFavoriteRemove() {
   const remove = (f: Favorite) => {
     setHidden((h) => [...h, f.id]);
     undoable(
-      `Removed ${f.name} from favorites`,
+      t("contacts.fav.removed", { name: f.name }),
       () => removeFavorite(f.id).finally(() => setHidden((h) => h.filter((i) => i !== f.id))),
       () => setHidden((h) => h.filter((i) => i !== f.id)),
     );
@@ -32,6 +33,7 @@ export function useUndoableFavoriteRemove() {
 
 /** Speed-dial row on the phone screen. Tap a favorite to call it, long-press to edit it. */
 export default function FavoritesStrip() {
+  const t = useT();
   const all = useApp((s) => s.favorites);
   const { updateFavorite } = useApp();
   const { hidden, remove } = useUndoableFavoriteRemove();
@@ -48,7 +50,7 @@ export default function FavoritesStrip() {
   };
 
   return (
-    <div className="-mx-4 mb-1 flex gap-3 overflow-x-auto px-4 pb-1 [scrollbar-width:none] md:hidden" aria-label="Favorites">
+    <div className="-mx-4 mb-1 flex gap-3 overflow-x-auto px-4 pb-1 [scrollbar-width:none] md:hidden" aria-label={t("contacts.fav.list")}>
       {favorites.map((f) => (
         <button
           key={f.id}
@@ -76,8 +78,8 @@ export default function FavoritesStrip() {
             void passDialGate(f.number).then((ok) => { if (ok) void phone.dialConfirm(f.number); });
           }}
           className="flex w-16 shrink-0 touch-pan-x flex-col items-center gap-1 select-none disabled:opacity-50"
-          aria-label={`Call ${f.name}`}
-          title={`${f.name} · ${f.number} (hold to edit)`}
+          aria-label={t("contacts.fav.callAria", { name: f.name })}
+          title={t("contacts.fav.title", { name: f.name, number: f.number })}
         >
           <span className="flex h-12 w-12 items-center justify-center rounded-full bg-accent/15 text-sm font-semibold text-accent">{initials(f.name)}</span>
           <span className="w-full truncate text-center text-[11px] text-muted">{f.name}</span>
@@ -85,7 +87,7 @@ export default function FavoritesStrip() {
       ))}
       {editing && (
         <FavoriteSheet
-          title="Edit favorite"
+          title={t("contacts.fav.edit")}
           initialName={editing.name}
           initialNumber={editing.number}
           numberEditable
@@ -99,7 +101,8 @@ export default function FavoritesStrip() {
 }
 
 /** Star toggle for a number: add (asks for a name in a small sheet) or remove from favorites. */
-export function FavoriteStar({ number, name = "", className = "" }: { number: string; name?: string; className?: string }) {
+export function FavoriteStar({ number, name = "", who, className = "" }: { number: string; name?: string; who?: string; className?: string }) {
+  const t = useT();
   const { favorites, addFavorite } = useApp();
   const { hidden, remove } = useUndoableFavoriteRemove();
   const [open, setOpen] = useState(false);
@@ -110,7 +113,7 @@ export function FavoriteStar({ number, name = "", className = "" }: { number: st
     <>
       <button
         type="button"
-        aria-label={fav ? "Remove from favorites" : "Add to favorites"}
+        aria-label={who ? t(fav ? "contacts.fav.removeFor" : "contacts.fav.addFor", { who }) : fav ? t("contacts.fav.remove") : t("contacts.fav.add")}
         className={`p-2 ${fav ? "text-warn" : "text-muted"} ${className}`}
         onClick={(e) => {
           e.stopPropagation();
@@ -122,7 +125,7 @@ export function FavoriteStar({ number, name = "", className = "" }: { number: st
       </button>
       {open && (
         <FavoriteSheet
-          title="Add to favorites"
+          title={t("contacts.fav.add")}
           initialName={name}
           initialNumber={n}
           onSave={(label) => addFavorite(label, n)}

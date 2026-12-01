@@ -79,14 +79,17 @@ async def wants_digest(user_id: int) -> bool:
 
 
 def summary(count: int, callers: list[str]) -> str:
+    return f"{count} missed calls{_names(callers)}"
+
+
+def _names(callers: list[str]) -> str:
     seen: list[str] = []
     for c in callers:
         if c and c not in seen:
             seen.append(c)
     shown = seen[:DIGEST_NAMES]
     more = "…" if len(seen) > len(shown) else ""
-    names = f" ({', '.join(shown)}{more})" if shown else ""
-    return f"{count} missed calls{names}"
+    return f" ({', '.join(shown)}{more})" if shown else ""
 
 
 def add_missed(user_id: int, profile_id: int, label: str, caller: str, name: str) -> None:
@@ -124,6 +127,7 @@ async def flush(user_id: int) -> int:
         msg = {
             "type": "missed", "profile": d.profile_id, "label": d.label, "caller": "", "name": "", "count": d.count,
             "summary": summary(d.count, d.callers),
+            "tk": "push.missed.digest", "tn": d.count, "tp": {"names": _names(d.callers)},
         }  # fmt: skip
     msg["ts"] = int(time.time() * 1000)
     try:

@@ -1,8 +1,9 @@
-import { Pencil, Plus, Trash2, X } from "lucide-react";
+import { Grid3x3, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useT } from "../../lib/i18n";
 import { SLOT_DIGITS, useSpeedDial } from "../../lib/speedDial";
 import { toast } from "../../lib/toast";
+import { SaveStatus, SettingsCard } from "./ui";
 
 /** Bottom sheet to assign (or change) one speed-dial slot. Used by Settings and by the dialer's empty-slot long-press. */
 export function SpeedDialSheet({ digit, initialNumber = "", onClose }: { digit: number; initialNumber?: string; onClose: () => void }) {
@@ -98,14 +99,8 @@ export default function SpeedDialSection() {
   }, [load, t]);
 
   return (
-    <section className="card space-y-3 p-4" aria-labelledby="speed-dial-title">
-      <div>
-        <h2 id="speed-dial-title" className="font-medium">
-          {t("settings.speedDial.title")}
-        </h2>
-        <p className="mt-1 text-sm text-muted">{t("settings.speedDial.intro")}</p>
-      </div>
-      {err && <p className="text-sm text-danger">{err}</p>}
+    <SettingsCard title={t("settings.speedDial.title")} icon={Grid3x3} help={t("settings.speedDial.intro")}>
+      <SaveStatus msg={err ? { ok: false, text: err } : null} />
       <ul className="divide-y divide-border">
         {SLOT_DIGITS.map((digit) => {
           const s = slots[digit];
@@ -155,6 +150,6 @@ export default function SpeedDialSection() {
         })}
       </ul>
       {editing !== null && <SpeedDialSheet digit={editing} onClose={() => setEditing(null)} />}
-    </section>
+    </SettingsCard>
   );
 }

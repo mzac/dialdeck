@@ -18,6 +18,8 @@ from pathlib import Path
 
 from playwright.sync_api import Browser, Page, expect, sync_playwright
 
+from settings_nav import ACCOUNT, ADMIN, APPEARANCE, CALLS, CONTACTS, HELP, RINGING, open_settings  # noqa: F401
+
 BASE = os.getenv("BASE_URL", "http://localhost:8080")
 DD = os.getenv("DIALDECK_CONTAINER", "dialdeck-demo-dialdeck-1")
 PBX = os.getenv("PBX_CONTAINER", "dialdeck-demo-pbx-1")
@@ -41,10 +43,10 @@ ASSIGN = {
     # shard 2 (~170 s): video (CPU heavy: its own shard keeps the runner free for it) and network
     "e2e_video": 2, "e2e_lateoffer": 2, "e2e_network": 2, "e2e_ring": 2, "e2e_ux": 2, "e2e_search": 2, "e2e_audio": 2,
     # shard 3 (~160 s): call policy and PWA
-    "e2e_pwa": 3, "e2e_rotation": 3, "e2e_screening": 3, "e2e_policy": 3, "e2e_dialing": 3, "e2e_incall": 3, "e2e_features": 2, "inline_call": 3, "e2e_contacts": 3, "e2e_contacts2": 3, "e2e_recents2": 3, "e2e_about": 3, "e2e_motion": 3, "e2e_account": 1, "e2e_shares": 1, "e2e_admin2": 2, "e2e_modes": 2, "e2e_acctmenu": 4, "e2e_passkeys": 3,
+    "e2e_pwa": 3, "e2e_rotation": 3, "e2e_screening": 3, "e2e_policy": 3, "e2e_dialing": 3, "e2e_incall": 3, "e2e_features": 2, "inline_call": 3, "e2e_contacts": 3, "e2e_contacts2": 3, "e2e_recents2": 3, "e2e_about": 3, "e2e_remember": 3, "e2e_motion": 3, "e2e_account": 1, "e2e_shares": 1, "e2e_admin2": 2, "e2e_modes": 2, "e2e_acctmenu": 4, "e2e_passkeys": 3,
     # shard 4 (~165 s): the rest; e2e_i18n is last because it switches bob's locale and back
     "e2e_calls": 4, "e2e_directory": 4, "inline_tail": 4, "e2e_logs": 4, "e2e_provision": 4,
-    "e2e_dialer": 4, "e2e_incoming": 4, "e2e_alertinfo": 4, "e2e_intercom": 4, "e2e_i18n": 4, "e2e_appearance": 4, "e2e_onboarding": 4, "e2e_diag2": 2,
+    "e2e_dialer": 4, "e2e_incoming": 4, "e2e_alertinfo": 4, "e2e_intercom": 4, "e2e_i18n": 4, "e2e_keyboard": 4, "e2e_appearance": 4, "e2e_onboarding": 4, "e2e_diag2": 2,
 }
 timings: list[tuple[str, float]] = []
 _cur: tuple[str, float] | None = None
@@ -492,7 +494,7 @@ def main() -> int:
         expect(alice.get_by_label("Number")).to_be_visible(timeout=30000)
 
         # ---- 4. admin adds a second user ----------------------------------------------------------
-        alice.get_by_role("button", name="Settings", exact=True).click()
+        open_settings(alice, ADMIN)
         alice.get_by_role("button", name="Users").click()
         alice.get_by_role("button", name="Add", exact=True).click()
         alice.get_by_placeholder("Username", exact=True).fill("bob")
@@ -519,7 +521,7 @@ def main() -> int:
 
         # ---- 4b. admin settings (A1) ---------------------------------------------------------------
         try:
-            alice.get_by_role("button", name="Settings", exact=True).click()
+            open_settings(alice, ADMIN)
             alice.get_by_role("button", name="Server settings").click()
             sess = alice.get_by_label("Session length (hours)", exact=True)
             expect(sess).to_be_visible(timeout=15000)
@@ -549,12 +551,12 @@ def main() -> int:
 
         # ---- 5b. ringtones (A3): bob picks Marimba, uploads and deletes a custom one ----------------
         try:
-            bob.get_by_role("button", name="Settings", exact=True).click()
+            open_settings(bob, RINGING)
             group = bob.get_by_role("radiogroup", name="Ringtone")
             group.get_by_role("radio", name="Marimba").check()
             bob.reload()
             wait_ready(bob)
-            bob.get_by_role("button", name="Settings", exact=True).click()
+            open_settings(bob, RINGING)
             check("ringtone: Marimba choice survives reload", bob.get_by_role("radiogroup", name="Ringtone").get_by_role("radio", name="Marimba").is_checked())
             bob.get_by_label("Upload ringtone").set_input_files(files=[{"name": "tiny.mp3", "mimeType": "audio/mpeg", "buffer": b"ID3\x03\x00\x00\x00\x00\x00\x00" + b"\x00" * 512}])
             dele = bob.get_by_role("button", name=re.compile("Delete ringtone"))
@@ -771,11 +773,11 @@ def main() -> int:
             # transition overlay and is lost (the reload would then stay on #phone).
             expect(alice.get_by_label("Number", exact=True)).to_be_visible(timeout=15000)
             alice.get_by_role("button", name=re.compile(r"(^|\s)Recents$")).click()
-            expect(alice.get_by_role("button", name=re.compile(r"^favorites$", re.I))).to_be_visible(timeout=15000)
+            expect(alice.get_by_role("tab", name="Favorites", exact=True)).to_be_visible(timeout=15000)
             alice.reload()
             try:
                 # Exact: a plain "Favorites" also matches every row's "Add to favorites" star once history loads.
-                expect(alice.get_by_role("button", name=re.compile(r"^favorites$", re.I))).to_be_visible(timeout=60000)  # full reload: slow on CI
+                expect(alice.get_by_role("tab", name="Favorites", exact=True)).to_be_visible(timeout=60000)  # full reload: slow on CI
                 ok_reload = alice.url.endswith("#recents")
                 alice.go_back()
                 expect(alice.get_by_label("Number")).to_be_visible(timeout=30000)
@@ -843,6 +845,11 @@ def main() -> int:
 
             e2e_intercom.checks(browser, alice, bob, sys.modules[__name__])
 
+        if begin("e2e_keyboard"):
+            import e2e_keyboard  # #183: the whole call lifecycle with the keyboard only (a fresh admin session)
+
+            e2e_keyboard.checks(browser, alice, bob, sys.modules[__name__])
+
         if begin("e2e_i18n"):
             import e2e_i18n  # last: it switches bob to en-XA and back (restored in its own finally)
 
@@ -858,6 +865,7 @@ def main() -> int:
             shot(alice, "14-recents")
             alice.get_by_role("button", name="Settings", exact=True).click()
             shot(alice, "15-more")
+            open_settings(alice, HELP)
             alice.get_by_role("button", name="Connection status", exact=True).click()
             time.sleep(1)
             shot(alice, "16-status")
@@ -925,6 +933,11 @@ def main() -> int:
             import e2e_recents2
 
             e2e_recents2.checks(browser, alice, bob, sys.modules[__name__])
+
+        if begin("e2e_remember"):
+            import e2e_remember  # "Keep me signed in": checkbox, cookie lifetime, admin switch
+
+            e2e_remember.checks(browser, alice, bob, sys.modules[__name__])
 
         if begin("e2e_about"):
             import e2e_about  # last: it signs bob out

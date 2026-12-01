@@ -128,3 +128,31 @@ def test_tighten_fixes_modes_and_prunes(tmp_path):
     left = sorted(p.name for p in tmp_path.glob("dialdeck.db.bak-v*"))
     assert left == ["dialdeck.db.bak-v3", "dialdeck.db.bak-v4"]
     assert all(p.stat().st_mode & 0o777 == 0o600 for p in tmp_path.glob("dialdeck.db.bak-v*"))
+
+
+async def test_upgrade_from_a_pre_91_database_then_sign_in(tmp_path):
+    """#91 added user_sessions.remembered: a database stamped one version earlier must upgrade and accept a sign-in."""
+    from backend.main import app, lifespan
+
+    from .conftest import _client
+
+    path = tmp_path / "pre91.db"
+    await _run(path)
+    c = sqlite3.connect(path)
+    c.execute("ALTER TABLE user_sessions DROP COLUMN remembered")
+    c.execute("ALTER TABLE user_sessions DROP COLUMN method")
+    c.execute("UPDATE schema_version SET version = ?", (len(migrations.MIGRATIONS) - 2,))
+    c.commit()
+    assert "remembered" not in _cols(path, "user_sessions")
+    c.close()
+    assert migrations.MIGRATIONS[-2].__name__ == "m_s91_session_remembered"
+    assert migrations.MIGRATIONS[-1].__name__ == "m_s1f_session_method"
+
+    database.init_engine(f"sqlite+aiosqlite:///{path}")
+    async with lifespan(app):
+        client = await _client(app)
+        r = await client.post("/api/auth/login", json={"username": "admin", "password": "admin", "remember": True})
+        assert r.status_code == 200, r.text
+    await database.engine.dispose()
+    assert {"remembered", "method"} <= set(_cols(path, "user_sessions"))
+    assert _version(path) == len(migrations.MIGRATIONS)

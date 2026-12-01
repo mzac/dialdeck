@@ -88,3 +88,10 @@ def test_nested_npm_copies_at_other_versions_are_kept(tmp_path):
     assert problems == []
     assert sorted((c["name"], c["version"]) for c in out) == [("a", "1.0.0"), ("b", "1.0.0"), ("b", "2.0.0")]
     assert {c["purl"] for c in out if c["name"] == "b"} == {"pkg:npm/b@1.0.0", "pkg:npm/b@2.0.0"}
+
+
+def test_ofl_is_allowed_only_for_bundled_app_assets():
+    """The bundled Arabic font is OFL-1.1: fine as an app asset, but not as a server or web-app dependency."""
+    assert m.expr_ok("OFL-1.1", m.ALLOWED["app"])
+    assert not m.expr_ok("OFL-1.1", m.ALLOWED["server"])
+    assert not m.expr_ok("OFL-1.1", m.ALLOWED["web"])

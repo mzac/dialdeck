@@ -3,8 +3,10 @@ import { api, type User } from "../api";
 import Logo from "../components/Logo";
 import { phone } from "../phone/engine";
 import { useApp } from "../store";
+import { useT } from "../lib/i18n";
 
 export default function ChangePassword({ forced = false, onDone }: { forced?: boolean; onDone?: () => void }) {
+  const t = useT();
   const { setUser, logout } = useApp();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
@@ -14,7 +16,7 @@ export default function ChangePassword({ forced = false, onDone }: { forced?: bo
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (next !== confirm) return setError("The new passwords don't match");
+    if (next !== confirm) return setError(t("auth.pw.mismatch"));
     setBusy(true);
     setError("");
     try {
@@ -33,25 +35,25 @@ export default function ChangePassword({ forced = false, onDone }: { forced?: bo
       <input type="text" autoComplete="username" hidden readOnly value={useApp.getState().user?.username ?? ""} />
       <div>
         <label className="label" htmlFor="cur">
-          Current password
+          {t("auth.pw.current")}
         </label>
         <input id="cur" className="input" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
       </div>
       <div>
         <label className="label" htmlFor="new">
-          New password
+          {t("auth.pw.new")}
         </label>
         <input id="new" className="input" type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} required />
       </div>
       <div>
         <label className="label" htmlFor="confirm">
-          Confirm new password
+          {t("auth.pw.confirm")}
         </label>
         <input id="confirm" className="input" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
       </div>
       {error && <p className="text-sm text-danger">{error}</p>}
       <button className="btn-primary w-full" disabled={busy}>
-        {busy ? "Saving…" : "Change password"}
+        {busy ? t("settings.profile.saving") : t("settings.row.password")}
       </button>
     </form>
   );
@@ -63,10 +65,10 @@ export default function ChangePassword({ forced = false, onDone }: { forced?: bo
         <div className="flex justify-center">
           <Logo big />
         </div>
-        <p className="text-sm text-muted">Choose your own password before you continue.</p>
+        <p className="text-sm text-muted">{t("auth.pw.forced")}</p>
         {form}
         <button className="w-full text-sm text-muted" onClick={() => void logout()}>
-          Sign out
+          {t("settings.signOut")}
         </button>
       </div>
     </div>

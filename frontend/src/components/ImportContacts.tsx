@@ -2,10 +2,15 @@ import { Smartphone, X } from "lucide-react";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { useContacts } from "../lib/contactsStore";
+import { useT } from "../lib/i18n";
+import Ltr from "./Ltr";
 import { type ImportRow, type ParseResult, contactPickerSupported, importRows, parseContactsFile, pickPhoneContacts, previewRows } from "../lib/vcard";
+
+const COL_KEY = { name: "contacts.import.colName", number: "contacts.import.colNumber", label: "contacts.import.colLabel" } as const;
 
 /** Import sheet: pick a .vcf/.csv (or pick from the phone), review with duplicate badges, import the checked rows. */
 export default function ImportContacts({ onClose }: { onClose: () => void }) {
+  const t = useT();
   const [rows, setRows] = useState<ImportRow[] | null>(null);
   const [checked, setChecked] = useState<boolean[]>([]);
   const [parsed, setParsed] = useState<ParseResult | null>(null);
@@ -69,14 +74,15 @@ export default function ImportContacts({ onClose }: { onClose: () => void }) {
 
   return createPortal(
     <div
+      role="presentation"
       className="fixed inset-0 z-40 flex items-end justify-center bg-black/50 md:items-center"
       onClick={(e) => e.target === e.currentTarget && onClose()}
       onKeyDown={(e) => e.key === "Escape" && onClose()}
     >
-      <div role="dialog" aria-modal="true" aria-label="Import contacts" className="pb-safe flex max-h-[92dvh] w-full max-w-md flex-col gap-3 overflow-y-auto rounded-t-2xl bg-surface p-4 shadow-xl md:rounded-2xl">
+      <div role="dialog" aria-modal="true" aria-label={t("contacts.import.title")} className="pb-safe flex max-h-[92dvh] w-full max-w-md flex-col gap-3 overflow-y-auto rounded-t-2xl bg-surface p-4 shadow-xl md:rounded-2xl">
         <div className="flex items-center">
-          <div className="font-semibold">Import contacts</div>
-          <button aria-label="Close" className="ml-auto p-1 text-muted" onClick={onClose}>
+          <div className="font-semibold">{t("contacts.import.title")}</div>
+          <button aria-label={t("contacts.import.close")} className="ms-auto p-1 text-muted" onClick={onClose}>
             <X size={20} />
           </button>
         </div>
@@ -84,19 +90,19 @@ export default function ImportContacts({ onClose }: { onClose: () => void }) {
         {done !== null ? (
           <>
             <p role="status">
-              Imported {done} contact{done === 1 ? "" : "s"}.
+              {t("contacts.import.done", { n: done })}
             </p>
-            <button className="btn-primary ml-auto" onClick={onClose}>
-              Done
+            <button className="btn-primary ms-auto" onClick={onClose}>
+              {t("contacts.import.doneBtn")}
             </button>
           </>
         ) : (
           <>
             {!rows && (
               <>
-                <p className="text-sm text-muted">Choose a vCard (.vcf) or CSV file, up to 2 MB.</p>
+                <p className="text-sm text-muted">{t("contacts.import.choose")}</p>
                 <input
-                  aria-label="Contact file"
+                  aria-label={t("contacts.import.file")}
                   type="file"
                   accept=".vcf,.csv,text/vcard,text/x-vcard,text/csv,text/plain"
                   className="input"
@@ -104,8 +110,8 @@ export default function ImportContacts({ onClose }: { onClose: () => void }) {
                   onChange={(e) => void onFile(e.target.files?.[0])}
                 />
                 {contactPickerSupported() && (
-                  <button aria-label="Import from phone" className="btn-ghost flex items-center justify-center gap-2" disabled={busy} onClick={() => void fromPhone()}>
-                    <Smartphone size={18} /> Import from phone
+                  <button aria-label={t("contacts.import.fromPhone")} className="btn-ghost flex items-center justify-center gap-2" disabled={busy} onClick={() => void fromPhone()}>
+                    <Smartphone size={18} /> {t("contacts.import.fromPhone")}
                   </button>
                 )}
               </>
@@ -117,9 +123,9 @@ export default function ImportContacts({ onClose }: { onClose: () => void }) {
                   <div className="grid grid-cols-3 gap-2 text-xs">
                     {(["name", "number", "label"] as const).map((k) => (
                       <label key={k} className="space-y-1">
-                        <span className="label capitalize">{k} column</span>
-                        <select aria-label={`${k} column`} className="input" disabled={busy} value={info.mapping?.[k] ?? ""} onChange={(e) => col(k, e.target.value)}>
-                          <option value="">(none)</option>
+                        <span className="label capitalize">{t(COL_KEY[k])}</span>
+                        <select aria-label={t(COL_KEY[k])} className="input" disabled={busy} value={info.mapping?.[k] ?? ""} onChange={(e) => col(k, e.target.value)}>
+                          <option value="">{t("contacts.import.none")}</option>
                           {info.headers!.map((h, i) => (
                             <option key={i} value={i}>
                               {h}
@@ -131,31 +137,29 @@ export default function ImportContacts({ onClose }: { onClose: () => void }) {
                   </div>
                 )}
                 <p className="text-sm text-muted">
-                  {rows.length} contact{rows.length === 1 ? "" : "s"} found
-                  {dups > 0 && `, ${dups} already in contacts`}
-                  {parsed && parsed.skipped > 0 && `, ${parsed.skipped} skipped`}.
+                  {t("contacts.import.found", { n: rows.length, dups, skipped: parsed?.skipped ?? 0 })}
                 </p>
-                {rows.length === 0 && <p className="text-sm text-muted">Nothing importable in this file.</p>}
+                {rows.length === 0 && <p className="text-sm text-muted">{t("contacts.import.empty")}</p>}
                 <ul className="card max-h-[45dvh] divide-y divide-border overflow-y-auto">
                   {rows.map((r, i) => (
                     <li key={i}>
                       <label className="flex cursor-pointer items-center gap-3 px-3 py-2">
-                        <input type="checkbox" aria-label={`Select ${r.name}`} checked={checked[i] ?? false} onChange={(e) => setChecked((c) => c.map((v, j) => (j === i ? e.target.checked : v)))} />
+                        <input type="checkbox" aria-label={t("contacts.import.select", { name: r.name })} checked={checked[i] ?? false} onChange={(e) => setChecked((c) => c.map((v, j) => (j === i ? e.target.checked : v)))} />
                         <span className="min-w-0 flex-1">
                           <span className="block truncate font-medium">{r.name}</span>
-                          <span className="block truncate text-xs text-muted">{r.numbers.map((n) => n.number).join(", ")}</span>
+                          <Ltr className="block truncate text-xs text-muted">{r.numbers.map((n) => n.number).join(", ")}</Ltr>
                         </span>
-                        {r.duplicate && <span className="shrink-0 rounded bg-warn/15 px-1.5 py-0.5 text-xs text-warn">already in contacts</span>}
+                        {r.duplicate && <span className="shrink-0 rounded bg-warn/15 px-1.5 py-0.5 text-xs text-warn">{t("contacts.import.dup")}</span>}
                       </label>
                     </li>
                   ))}
                 </ul>
                 <div className="flex gap-2">
                   <button className="btn-ghost" onClick={() => setRows(null)}>
-                    Back
+                    {t("contacts.import.back")}
                   </button>
-                  <button aria-label="Import selected" className="btn-primary ml-auto" disabled={busy || sel === 0} onClick={() => void submit()}>
-                    Import {sel} selected
+                  <button aria-label={t("contacts.import.selectedAria")} className="btn-primary ms-auto" disabled={busy || sel === 0} onClick={() => void submit()}>
+                    {t("contacts.import.selected", { n: sel })}
                   </button>
                 </div>
               </>

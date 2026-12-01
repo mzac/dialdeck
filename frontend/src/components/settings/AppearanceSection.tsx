@@ -1,6 +1,7 @@
-import { Monitor, Moon, Smartphone, Sun } from "lucide-react";
+import { Monitor, Moon, Palette, Smartphone, Sun } from "lucide-react";
 import { type MessageKey, useT } from "../../lib/i18n";
 import { ACCENT_SWATCH, ACCENTS, setAppearance, useAppearance, type Accent, type Density, type ThemeMode } from "../../lib/theme";
+import { Segmented, SettingsCard, Toggle } from "./ui";
 
 const MODES: [ThemeMode, typeof Sun, MessageKey][] = [
   ["system", Monitor, "appearance.theme.system"],
@@ -25,27 +26,15 @@ const ACCENT_LABEL: Record<Accent, MessageKey> = {
 export default function AppearanceSection() {
   const t = useT();
   const a = useAppearance();
-  const on = "bg-accent text-accent-fg";
   return (
-    <section className="card space-y-4 p-4" aria-label={t("appearance.title")}>
-      <div>
-        <h2 className="mb-2 font-semibold">{t("appearance.title")}</h2>
-        <div className="label">{t("appearance.theme")}</div>
-        <div role="radiogroup" aria-label={t("appearance.theme")} className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {MODES.map(([id, Icon, key]) => (
-            <button
-              key={id}
-              type="button"
-              role="radio"
-              aria-checked={a.mode === id}
-              onClick={() => setAppearance({ mode: id })}
-              className={`btn px-2 text-sm ${a.mode === id ? on : "bg-surface-2"}`}
-            >
-              <Icon size={16} aria-hidden="true" /> {t(key)}
-            </button>
-          ))}
-        </div>
-      </div>
+    <SettingsCard ariaLabel={t("appearance.title")} title={t("appearance.title")} icon={Palette}>
+      <Segmented
+        label={t("appearance.theme")}
+        value={a.mode}
+        onChange={(mode) => setAppearance({ mode })}
+        options={MODES.map(([id, icon, key]) => ({ id, icon, label: t(key) }))}
+        className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+      />
 
       <div>
         <div className="label">{t("appearance.accent")}</div>
@@ -68,32 +57,10 @@ export default function AppearanceSection() {
         </div>
       </div>
 
-      <label className="flex items-start gap-3">
-        <input type="checkbox" className="mt-1 h-5 w-5 accent-accent" checked={a.highContrast} onChange={(e) => setAppearance({ highContrast: e.target.checked })} />
-        <span className="min-w-0">
-          <span className="block text-sm font-medium">{t("appearance.contrast")}</span>
-          <span className="block text-sm text-muted">{t("appearance.contrast.hint")}</span>
-        </span>
-      </label>
+      <Toggle label={t("appearance.contrast")} help={t("appearance.contrast.hint")} checked={a.highContrast} onChange={(highContrast) => setAppearance({ highContrast })} />
 
-      <div>
-        <div className="label">{t("appearance.density")}</div>
-        <div role="radiogroup" aria-label={t("appearance.density")} className="grid grid-cols-2 gap-2">
-          {DENSITIES.map(([id, key]) => (
-            <button
-              key={id}
-              type="button"
-              role="radio"
-              aria-checked={a.density === id}
-              onClick={() => setAppearance({ density: id })}
-              className={`btn px-2 text-sm ${a.density === id ? on : "bg-surface-2"}`}
-            >
-              {t(key)}
-            </button>
-          ))}
-        </div>
-      </div>
+      <Segmented label={t("appearance.density")} value={a.density} onChange={(density) => setAppearance({ density })} options={DENSITIES.map(([id, key]) => ({ id, label: t(key) }))} />
       <p className="text-xs text-muted">{t("appearance.device")}</p>
-    </section>
+    </SettingsCard>
   );
 }

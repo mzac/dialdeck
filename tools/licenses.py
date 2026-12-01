@@ -40,7 +40,8 @@ OS_EXTRA = {
     "Public-Domain", "SSH-OpenSSH", "X11", "Zlib", "blessing", "curl", "NCSA", "SGI-B-2.0", "TCL", "OFL-1.1",
     "Linux-syscall-note", "TU-Berlin-2.0", "AFL-2.1", "OpenSSL-Exception", "GCC-exception-3.1", "Bison-exception-2.2", "LicenseRef-Alpine-Public-Domain",
 }  # fmt: skip
-ALLOWED = {"app": PERMISSIVE, "server": PERMISSIVE, "web": PERMISSIVE, "os": PERMISSIVE | OS_EXTRA}
+# Bundled app assets may also use the SIL Open Font License (fonts shipped as-is, e.g. Noto Sans Arabic).
+ALLOWED = {"app": PERMISSIVE | {"OFL-1.1"}, "server": PERMISSIVE, "web": PERMISSIVE, "os": PERMISSIVE | OS_EXTRA}
 
 # Free-text licence strings seen in older package metadata -> SPDX.
 ALIASES = {
@@ -318,6 +319,12 @@ def fixed_components(version: str, asterisk_version: str, extras: dict | None = 
             "purl": f"pkg:generic/dialdeck-ringtones@{version}", "texts": [], "_texts": x.get("ringtones", []),
             "note": "Original sounds synthesized by tools/make_ringtones.py.",
         },
+        {
+            "type": "app", "name": "Noto Sans Arabic", "version": "2.012", "license": "OFL-1.1",
+            "url": "https://github.com/notofonts/arabic", "purl": "pkg:generic/noto-sans-arabic@2.012", "texts": [],
+            "_texts": x.get("fonts", []),
+            "note": "Bundled font (frontend/public/fonts), used for Arabic text only. Never fetched from a third party.",
+        },
     ]  # fmt: skip
 
 
@@ -381,6 +388,7 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--out", type=Path, required=True)
     b.add_argument("--license-file", type=Path, default=ROOT / "LICENSE", help="DialDeck's own licence text")
     b.add_argument("--ringtones", type=Path, help="directory holding the ringtones' LICENSE.txt")
+    b.add_argument("--fonts", type=Path, help="directory holding the bundled fonts and their OFL.txt")
     b.add_argument("--texts", type=Path, default=HERE / "license-texts", help="standard SPDX texts for OS packages")
     c = sub.add_parser("check")
     c.add_argument("--requirements", type=Path, required=True)
@@ -400,6 +408,7 @@ def main(argv: list[str] | None = None) -> int:
         "dialdeck": read_texts_file(a.license_file),
         "python": read_texts_file(Path(os.__file__).parent / "LICENSE.txt"),
         "ringtones": read_texts_file(a.ringtones / "LICENSE.txt") if a.ringtones else [],
+        "fonts": read_texts_file(a.fonts / "OFL.txt") if a.fonts else [],
     }
     comps = fixed_components(a.version, "unknown", extras)  # first: the apk entry for asterisk fills in its real version
     comps += python_components(a.requirements)

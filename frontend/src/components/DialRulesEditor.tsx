@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { applyDialRules, type DialRules, NO_RULES } from "../lib/dialRules";
+import { useT } from "../lib/i18n";
 
 type Settings = { voicemail_number: string; dial_rules: DialRules; sync_error?: string };
 
@@ -11,6 +12,7 @@ const digits = (v: string, max: number) => v.replace(/[^0-9]/g, "").slice(0, max
  * Props: profileId (an existing account) and, for an admin editing someone else's account, userId.
  */
 export default function DialRulesEditor({ profileId, userId }: { profileId: number; userId?: number }) {
+  const t = useT();
   const base = userId !== undefined ? `/api/users/${userId}/profiles/${profileId}/settings` : `/api/profiles/${profileId}/settings`;
   const [vm, setVm] = useState("");
   const [rules, setRules] = useState<DialRules>(NO_RULES);
@@ -35,8 +37,8 @@ export default function DialRulesEditor({ profileId, userId }: { profileId: numb
       const s = await api.put<Settings>(base, { voicemail_number: vm, dial_rules: rules });
       setVm(s.voicemail_number);
       setRules(s.dial_rules);
-      if (s.sync_error) setErr(`Saved, but the phone server did not accept it: ${s.sync_error}`);
-      else setMsg("Saved.");
+      if (s.sync_error) setErr(t("shell.dial.syncError", { error: s.sync_error }));
+      else setMsg(t("shell.dial.saved"));
     } catch (e) {
       setErr(String((e as Error).message ?? e));
     }
@@ -48,27 +50,28 @@ export default function DialRulesEditor({ profileId, userId }: { profileId: numb
   return (
     <div className="space-y-3">
       <label className="block text-sm">
-        Voicemail number
-        <input className="input mt-1 w-full" inputMode="tel" placeholder="e.g. *97" value={vm} onChange={(e) => setVm(e.target.value.replace(/[^0-9*#+]/g, "").slice(0, 20))} />
+        {t("shell.dial.vm")}
+        <input dir="ltr" className="input mt-1 w-full" inputMode="tel" placeholder={t("shell.dial.vmPlaceholder")} value={vm} onChange={(e) => setVm(e.target.value.replace(/[^0-9*#+]/g, "").slice(0, 20))} />
       </label>
 
-      <h3 className="pt-1 text-sm font-medium text-muted">Dialing rules</h3>
+      <h3 className="pt-1 text-sm font-medium text-muted">{t("shell.dial.rules")}</h3>
       <div className="grid grid-cols-2 gap-3">
         <label className="block text-sm">
-          Replace "+" with
-          <input className="input mt-1 w-full" inputMode="numeric" placeholder="011 or 00" value={rules.plus_replacement} onChange={(e) => set({ plus_replacement: digits(e.target.value, 6) })} />
+          {t("shell.dial.plus")}
+          <input dir="ltr" className="input mt-1 w-full" inputMode="numeric" placeholder={t("shell.dial.plusPlaceholder")} value={rules.plus_replacement} onChange={(e) => set({ plus_replacement: digits(e.target.value, 6) })} />
         </label>
         <label className="block text-sm">
-          Drop country code
-          <input className="input mt-1 w-full" inputMode="numeric" placeholder="1" value={rules.strip_country_code} onChange={(e) => set({ strip_country_code: digits(e.target.value, 4) })} />
+          {t("shell.dial.country")}
+          <input dir="ltr" className="input mt-1 w-full" inputMode="numeric" placeholder="1" value={rules.strip_country_code} onChange={(e) => set({ strip_country_code: digits(e.target.value, 4) })} />
         </label>
         <label className="block text-sm">
-          Outside line prefix
-          <input className="input mt-1 w-full" inputMode="numeric" placeholder="9" value={rules.outside_line_prefix} onChange={(e) => set({ outside_line_prefix: digits(e.target.value, 4) })} />
+          {t("shell.dial.outside")}
+          <input dir="ltr" className="input mt-1 w-full" inputMode="numeric" placeholder="9" value={rules.outside_line_prefix} onChange={(e) => set({ outside_line_prefix: digits(e.target.value, 4) })} />
         </label>
         <label className="block text-sm">
-          Prefix numbers of at least
+          {t("shell.dial.minLen")}
           <input
+            dir="ltr"
             className="input mt-1 w-full"
             inputMode="numeric"
             value={rules.min_length_for_prefix}
@@ -79,20 +82,20 @@ export default function DialRulesEditor({ profileId, userId }: { profileId: numb
 
       <div className="rounded-lg bg-surface-2 p-3 text-sm">
         <label className="block text-xs text-muted">
-          Try a number
-          <input className="input mt-1 w-full" value={sample} onChange={(e) => setSample(e.target.value.slice(0, 40))} />
+          {t("shell.dial.try")}
+          <input dir="ltr" className="input mt-1 w-full" value={sample} onChange={(e) => setSample(e.target.value.slice(0, 40))} />
         </label>
         <p className="mt-2 break-all">
           <span className="text-muted">{sample || "…"}</span> → <b>{applyDialRules(sample, rules) || "…"}</b>
-          {shown && applyDialRules(sample, rules) === shown && <span className="ml-2 text-xs text-muted">(unchanged)</span>}
+          {shown && applyDialRules(sample, rules) === shown && <span className="ms-2 text-xs text-muted">{t("shell.dial.unchanged")}</span>}
         </p>
-        <p className="mt-1 text-xs text-muted">Applies to every call from this account, including tel: links and favorites. Digits only; numbers like *97 are never prefixed.</p>
+        <p className="mt-1 text-xs text-muted">{t("shell.dial.note")}</p>
       </div>
 
       {err && <p className="text-sm text-danger">{err}</p>}
       {msg && <p className="text-sm text-ok">{msg}</p>}
       <button className="btn-primary w-full" onClick={save}>
-        Save
+        {t("shell.common.save")}
       </button>
     </div>
   );

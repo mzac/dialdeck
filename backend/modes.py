@@ -41,6 +41,7 @@ DENIED_READS = [
     re.compile(r"^/api/provision"),
     re.compile(r"^/api/shares"),
     re.compile(r"^/api/auth/totp"),
+    re.compile(r"^/api/auth/oidc/(connect|reauth)"),  # linking an SSO identity changes who can sign in to the account
 ]
 MAX_GUEST_DAYS = 90
 
@@ -103,8 +104,32 @@ async def _finish_expiry(user_id: int) -> None:
     close_user_sockets(user_id)
 
 
-async def expire_if_due(db: AsyncSession, user: User, row: UserMode | None = None) -> bool:
-    """A guest past `expires_at` is disabled and signed out everywhere. True when the guest is expired (now or before)."""
+_expiring: dict[int, asyncio.Task] = (
+    {}
+)  # user id -> the clean-up running for it (single flight; also keeps a reference)
+
+
+def _start_expiry(user_id: int) -> asyncio.Task:
+    task = _expiring.get(user_id)
+    if task is None or task.done():
+        task = asyncio.ensure_future(_finish_expiry(user_id))
+        _expiring[user_id] = task
+
+        def _done(t: asyncio.Task, uid: int = user_id) -> None:
+            if _expiring.get(uid) is t:
+                del _expiring[uid]
+            if not t.cancelled() and t.exception():
+                log.error("guest expiry clean-up of user %s failed", uid, exc_info=t.exception())
+
+        task.add_done_callback(_done)
+    return task
+
+
+async def expire_if_due(db: AsyncSession, user: User, row: UserMode | None = None, wait: bool = False) -> bool:
+    """A guest past `expires_at` is disabled and signed out everywhere. True when the guest is expired (now or before).
+    The account is disabled right here with the caller's session. The rest of the clean-up (its own DB session) runs as
+    one background task per user: a request must not wait for it while holding a pooled connection (a burst of requests
+    from an expired guest would exhaust the pool). `wait` (the sweeper) awaits it."""
     if user.role == "admin":  # kiosk/guest never apply to an admin (a user promoted after being made a guest)
         return False
     row = row or await db.get(UserMode, user.id)
@@ -112,8 +137,15 @@ async def expire_if_due(db: AsyncSession, user: User, row: UserMode | None = Non
         return False
     if row.cleaned and user.is_disabled:
         return True
-    # shielded: the websocket task that noticed the expiry is cancelled when the sockets close, the clean-up must not be
-    await asyncio.shield(asyncio.ensure_future(_finish_expiry(user.id)))
+    # a task, not an await: the websocket task that noticed the expiry is cancelled when the sockets close, the clean-up
+    # must not be
+    task = _start_expiry(user.id)
+    if not user.is_disabled:
+        user.is_disabled = True  # from here no request or socket revalidation accepts this account
+        user.token_version += 1
+        await db.commit()
+    if wait:
+        await asyncio.shield(task)
     return True
 
 
@@ -128,7 +160,7 @@ async def sweep_expired_guests(db: AsyncSession) -> int:
     n = 0
     for row in rows:
         user = await db.get(User, row.user_id)
-        if user and await expire_if_due(db, user, row):
+        if user and await expire_if_due(db, user, row, wait=True):
             n += 1
     return n
 

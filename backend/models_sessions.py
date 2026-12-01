@@ -30,6 +30,11 @@ class UserSession(Base):
     user_agent: Mapped[str] = mapped_column(String(200), default="")
     label: Mapped[str] = mapped_column(String(64), default="")
     revoked: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Signed in with "Keep me signed in" (#91): the cookie and token last REMEMBER_ME_DAYS instead of SESSION_HOURS.
+    remembered: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    # How the login happened: password / passkey / oidc / proxy / provision ("" for sessions from before this column).
+    # Only the first three count as a fresh sign-in for adding a passkey (a QR link is minted without re-auth).
+    method: Mapped[str] = mapped_column(String(16), default="", server_default="")
     # Sign-in banner bookkeeping: sessions created after this moment are "new" to this device.
     alerts_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     # Set when the push service said this device's subscription is gone (404/410).

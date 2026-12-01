@@ -2,9 +2,8 @@ import { useRef } from "react";
 import { haptic } from "../lib/haptics";
 import { keyBeep, unlockAudio } from "../phone/tones";
 import { keyTonesOn } from "../lib/tabs";
+import { useT } from "../lib/i18n";
 
-const SPOKEN: Record<string, string> = { "*": "star", "#": "pound", "0": "0 plus" };
-const spoken = (k: string, letters: string) => SPOKEN[k] ?? (letters ? `${k} ${letters}` : k);
 
 const KEYS: [string, string][] = [
   ["1", ""], ["2", "ABC"], ["3", "DEF"],
@@ -29,6 +28,9 @@ export default function Dialpad({
   longPress?: Partial<Record<string, () => void>>;
   holdTone?: (k: string, pressMs: number) => void;
 }) {
+  const t = useT();
+  const spoken = (k: string, letters: string) =>
+    k === "*" ? t("call.key.star") : k === "#" ? t("call.key.pound") : k === "0" ? t("call.key.zero") : letters ? t("call.key.letters", { key: k, letters }) : k;
   const timer = useRef<number | null>(null);
   const handled = useRef(true); // true once this press has produced its key
   const pressing = useRef(false); // a pointer press is in flight (between pointerdown and its up/cancel/leave)
