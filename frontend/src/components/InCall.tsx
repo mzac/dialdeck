@@ -9,6 +9,7 @@ import { PopOutButton } from "./MiniCallWindow";
 import AudioUx from "./MuteReminder"; // D3: mic meter, push-to-talk chip, muted reminder
 import VideoStage, { INCALL_ROOT_ID, VideoControls } from "./VideoStage";
 import InCallContactCard from "./InCallContactCard";
+import Ltr from "./Ltr";
 import { displayName } from "../lib/contacts";
 import { toneMs } from "../phone/dtmf";
 import { type Call, cleanNumber, phone, usePhone } from "../phone/engine";
@@ -134,7 +135,7 @@ export default function InCall({ call }: { call: Call }) {
         ) : (
           <div className="truncate text-3xl font-light">{name}</div>
         )}
-        {name && name !== call.remote && <div className="mt-1 text-white/60">{call.remote}</div>}
+        {name && name !== call.remote && <Ltr className="mt-1 block text-white/60">{call.remote}</Ltr>}
         {multi && call.line && (
           <div className="mt-1 text-sm text-white/50">
             {call.direction === "in" ? t("call.lineTo") : t("call.lineVia")} {call.line}
@@ -177,17 +178,17 @@ export default function InCall({ call }: { call: Call }) {
             onClick={() => setPage("diag")}
             className="mx-auto mt-3 flex items-center gap-2 rounded-xl bg-amber-400/20 px-3 py-2 text-sm text-amber-200"
           >
-            <VolumeX size={16} /> No audio from the other side. Tap for diagnostics
+            <VolumeX size={16} /> {t("call.noAudioHint")}
           </button>
         )}
         {!failed && !pad && <AudioUx call={call} />}{/* D3 hook */}
         {call.postDialWait && !failed && (
           <button
-            aria-label={`Send tones ${call.postDialWait}`}
+            aria-label={t("call.sendTonesAria", { tones: call.postDialWait })}
             onClick={() => phone.confirmPostDial(call.id)}
             className="mx-auto mt-3 block rounded-xl bg-white/15 px-4 py-2 text-sm font-semibold active:bg-white/25"
           >
-            Send {call.postDialWait}
+            {t("call.sendTones", { tones: call.postDialWait })}
           </button>
         )}
         {call.state === "active" && !failed && !pad && (
@@ -213,7 +214,7 @@ export default function InCall({ call }: { call: Call }) {
           </div>
         )}
         {pad && (
-          <div aria-label="Sent tones" role="status" className="mt-2 h-7 truncate font-mono text-xl tracking-widest">
+          <div dir="ltr" aria-label={t("call.sentTones")} role="status" className="mt-2 h-7 truncate font-mono text-xl tracking-widest">
             {digits}
           </div>
         )}
@@ -243,7 +244,7 @@ export default function InCall({ call }: { call: Call }) {
             </Ctl>
             {!demo && (
               <Ctl label={t("call.transfer")} onClick={() => setXfer(true)} disabled={call.state !== "active" || merged}>
-                <PhoneForwarded />
+                <PhoneForwarded className="rtl:-scale-x-100" />
               </Ctl>
             )}
             <Ctl label={t("incall.audio")} onClick={() => setSpeaker(true)}>
@@ -356,6 +357,7 @@ export function Ctl({
 
 /** "Add call": the current call is on hold; dial a second one (same line by default). Cancel resumes the held call. */
 function AddCallSheet({ call, onCancel, onPlaced }: { call: Call; onCancel: () => void; onPlaced: () => void }) {
+  const t = useT();
   const allProfiles = useApp((s) => s.profiles);
   const profiles = useMemo(() => allProfiles.filter((p) => p.is_enabled), [allProfiles]);
   const favorites = useApp((s) => s.favorites);
@@ -369,17 +371,17 @@ function AddCallSheet({ call, onCancel, onPlaced }: { call: Call; onCancel: () =
     void phone.dial(n, line);
   };
   return (
-    <div className="fixed inset-0 z-40 flex flex-col overflow-y-auto bg-slate-950 px-6 pt-8 pb-6 text-white" role="dialog" aria-modal="true" aria-label="Add call">
+    <div className="fixed inset-0 z-40 flex flex-col overflow-y-auto bg-slate-950 px-6 pt-8 pb-6 text-white" role="dialog" aria-modal="true" aria-label={t("call.add.title")}>
       <div className="flex items-center justify-between">
         <div className="min-w-0 text-sm text-white/70">
-          On hold: <span className="font-medium text-white">{name}</span>
+          {t("call.add.onHold")} <span className="font-medium text-white">{name}</span>
         </div>
-        <button aria-label="Cancel add call" className="p-2 text-white/70" onClick={onCancel}>
+        <button aria-label={t("call.add.cancel")} className="p-2 text-white/70" onClick={onCancel}>
           <X size={22} />
         </button>
       </div>
       {profiles.length > 1 && (
-        <select aria-label="Call from" className="mt-3 rounded-xl bg-white/10 px-3 py-2 text-sm text-white" value={line} onChange={(e) => setLine(Number(e.target.value))}>
+        <select aria-label={t("call.add.from")} className="mt-3 rounded-xl bg-white/10 px-3 py-2 text-sm text-white" value={line} onChange={(e) => setLine(Number(e.target.value))}>
           {profiles.map((p) => (
             <option key={p.id} value={p.id} className="text-black">
               {p.label} · {p.username}
@@ -388,11 +390,11 @@ function AddCallSheet({ call, onCancel, onPlaced }: { call: Call; onCancel: () =
         </select>
       )}
       <input
-        aria-label="Add call number"
+        aria-label={t("call.add.number")}
         type="tel"
         inputMode="tel"
         autoFocus
-        placeholder="Number to call"
+        placeholder={t("call.add.placeholder")}
         value={number}
         onChange={(e) => setNumber(e.target.value)}
         onKeyDown={(e) => e.key === "Enter" && go(number)}
@@ -410,7 +412,7 @@ function AddCallSheet({ call, onCancel, onPlaced }: { call: Call; onCancel: () =
       <div className="flex flex-1 items-center justify-center py-3">
         <Dialpad dark onKey={(k) => setNumber((n) => n + k)} />
       </div>
-      <button aria-label="Place second call" disabled={!cleanNumber(number)} onClick={() => go(number)} className="mx-auto flex h-[4.75rem] w-[4.75rem] items-center justify-center rounded-full bg-green-500 shadow-lg transition active:scale-95 disabled:opacity-40">
+      <button aria-label={t("call.add.place")} disabled={!cleanNumber(number)} onClick={() => go(number)} className="mx-auto flex h-[4.75rem] w-[4.75rem] items-center justify-center rounded-full bg-green-500 shadow-lg transition active:scale-95 disabled:opacity-40">
         <Phone size={30} fill="currentColor" />
       </button>
     </div>

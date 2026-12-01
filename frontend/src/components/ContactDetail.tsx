@@ -6,11 +6,13 @@ import { contactHasNumber, findDuplicates } from "../lib/contacts";
 import { toast } from "../lib/toast";
 import MergeSheet from "./MergeSheet";
 import { badgeLabel } from "../lib/badgeLabel";
-import { useT } from "../lib/i18n";
+import { formatLocale, useT } from "../lib/i18n";
 import { type Contact, openEditContact, useContacts } from "../lib/contactsStore";
 import { phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
 import Avatar from "./Avatar";
+import { numberLabel } from "./contactLabel";
+import Ltr from "./Ltr";
 import { FavoriteStar } from "./FavoritesStrip";
 
 type Call = { id: number; direction: "in" | "out"; remote_number: string; started_at: number; seconds: number; disposition: string | null };
@@ -56,7 +58,7 @@ export default function ContactDetail({ contact, onBack }: { contact: Contact; o
     return () => {
       live = false;
     };
-  }, [contact]);
+  }, [contact, ro]);
 
   const line = profiles.find((p) => p.id === contact.preferred_profile_id);
   const call = (number: string) => {
@@ -66,20 +68,20 @@ export default function ContactDetail({ contact, onBack }: { contact: Contact; o
   return (
     <div className="mx-auto max-w-2xl p-4">
       <div className="mb-3 flex items-center">
-        <button aria-label="Back to contacts" className="-ml-2 p-2 text-muted" onClick={onBack}>
-          <ArrowLeft size={22} />
+        <button aria-label={t("contacts.detail.back")} className="-ms-2 p-2 text-muted" onClick={onBack}>
+          <ArrowLeft size={22} className="rtl:-scale-x-100" />
         </button>
-        <div className="ml-auto flex gap-1">
+        <div className="ms-auto flex gap-1">
           {ro ? (
             <button aria-label={t("directory.detail.copy")} className="btn-ghost flex items-center gap-1 text-sm" onClick={() => void copy()}>
               <Copy size={18} /> {t("directory.detail.copy")}
             </button>
           ) : (
             <>
-              <button aria-label="Edit contact" className="p-2 text-muted" onClick={() => openEditContact(contact)}>
+              <button aria-label={t("contacts.detail.edit")} className="p-2 text-muted" onClick={() => openEditContact(contact)}>
                 <Pencil size={20} />
               </button>
-              <button aria-label="Delete contact" className="p-2 text-danger" onClick={() => setConfirming(true)}>
+              <button aria-label={t("contacts.detail.delete")} className="p-2 text-danger" onClick={() => setConfirming(true)}>
                 <Trash2 size={20} />
               </button>
             </>
@@ -98,14 +100,14 @@ export default function ContactDetail({ contact, onBack }: { contact: Contact; o
           </button>
         )}
         {merging && <MergeSheet a={merging[0]} b={merging[1]} onClose={() => (setMerging(null), onBack())} />}
-        {line && <div className="text-xs text-muted">Calls go out on {line.label}</div>}
+        {line && <div className="text-xs text-muted">{t("contacts.detail.line", { line: line.label })}</div>}
       </div>
 
       {confirming && (
-        <div role="alertdialog" aria-label="Confirm delete" className="card mb-4 flex items-center gap-2 p-3 text-sm">
-          <span className="flex-1">Delete {contact.name}?</span>
+        <div role="alertdialog" aria-label={t("contacts.detail.confirm")} className="card mb-4 flex items-center gap-2 p-3 text-sm">
+          <span className="flex-1">{t("contacts.detail.confirmText", { name: contact.name })}</span>
           <button className="btn-ghost" onClick={() => setConfirming(false)}>
-            Cancel
+            {t("contacts.detail.cancel")}
           </button>
           <button
             className="btn-danger"
@@ -115,28 +117,28 @@ export default function ContactDetail({ contact, onBack }: { contact: Contact; o
                 .catch((e) => setError((e as Error).message))
             }
           >
-            Delete
+            {t("contacts.detail.deleteYes")}
           </button>
         </div>
       )}
       {error && <p className="mb-3 text-sm text-danger">{error}</p>}
 
-      {contact.numbers.length === 0 && <p className="py-4 text-center text-muted">No numbers. Tap the pencil to add one.</p>}
+      {contact.numbers.length === 0 && <p className="py-4 text-center text-muted">{t("contacts.detail.noNumbers")}</p>}
       <ul className="card mb-4 divide-y divide-border overflow-hidden">
         {contact.numbers.map((n, i) => (
           <li key={i} className="flex items-center gap-1 px-3 py-2">
             <div className="min-w-0 flex-1">
-              <div className="text-xs text-muted capitalize">{n.label}</div>
-              <div className="truncate">{n.number}</div>
+              <div className="text-xs text-muted capitalize">{numberLabel(n.label)}</div>
+              <Ltr as="div" className="truncate">{n.number}</Ltr>
             </div>
-            <FavoriteStar number={n.number} name={contact.name} />
+            <FavoriteStar number={n.number} name={contact.name} who={`${contact.name} ${n.number}`} />
             {!ro && (
-              <button aria-label={`Block ${n.number}`} title={t("directory.detail.block")} className="p-2 text-muted" onClick={() => void blockNumber(n.number, contact.name)}>
+              <button aria-label={t("contacts.detail.blockAria", { number: n.number })} title={t("directory.detail.block")} className="p-2 text-muted" onClick={() => void blockNumber(n.number, contact.name)}>
                 <ShieldOff size={18} />
               </button>
             )}
             <button
-              aria-label={`Call ${n.label} ${n.number}`}
+              aria-label={t("contacts.detail.callAria", { label: numberLabel(n.label), number: n.number })}
               disabled={reg !== "registered"}
               className="rounded-full bg-ok/15 p-2.5 text-ok disabled:opacity-40"
               onClick={() => call(n.number)}
@@ -149,7 +151,7 @@ export default function ContactDetail({ contact, onBack }: { contact: Contact; o
 
       {contact.notes && (
         <div className="card mb-4 p-3">
-          <div className="text-xs text-muted">Notes</div>
+          <div className="text-xs text-muted">{t("contacts.detail.notes")}</div>
           <p className="text-sm whitespace-pre-wrap">{contact.notes}</p>
         </div>
       )}
@@ -157,7 +159,7 @@ export default function ContactDetail({ contact, onBack }: { contact: Contact; o
       {calls.length > 0 && (
         <>
           <div className="mb-1 flex items-center justify-between">
-            <h2 className="text-xs font-medium text-muted uppercase">Recent calls</h2>
+            <h2 className="text-xs font-medium text-muted uppercase">{t("contacts.detail.recent")}</h2>
             <button className="text-xs text-accent" onClick={() => openCallDetail(calls[0]!.remote_number, contact.name)}>
               {t("history.contact.viewAll")}
             </button>
@@ -168,8 +170,8 @@ export default function ContactDetail({ contact, onBack }: { contact: Contact; o
               return (
                 <li key={c.id} className="flex items-center gap-2 px-3 py-2">
                   <Icon size={16} className={c.disposition === "missed" ? "text-danger" : "text-muted"} />
-                  <span className="flex-1 truncate">{c.remote_number}</span>
-                  <span className="text-muted">{new Date(c.started_at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
+                  <Ltr className="flex-1 truncate">{c.remote_number}</Ltr>
+                  <span className="text-muted">{new Date(c.started_at).toLocaleString(formatLocale(), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
                 </li>
               );
             })}

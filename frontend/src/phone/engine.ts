@@ -40,6 +40,7 @@ import { emitAuthLost } from "../lib/events";
 import { closeCallNotifications, showCallNotification } from "../lib/push";
 import { toast } from "../lib/toast";
 import { humanSipError } from "../lib/sipErrors";
+import { t } from "../lib/i18n";
 import { clearMediaSession, holdWake, releaseWake, setMediaSession } from "../lib/wake";
 import { uget, uset, userKey } from "../lib/storage";
 import { callerMatches } from "../lib/phoneFormat";
@@ -238,13 +239,13 @@ export function cleanNumber(input: string): string {
   return s.replace(/[\s().\- ]/g, "").replace(/[^0-9a-zA-Z+*#]/g, "");
 }
 
-const noVideoNotice = "The other side doesn't support video";
+const noVideoNotice = () => t("call.msg.noVideoRemote");
 const isRecv = (d: RTCRtpTransceiverDirection | null | undefined) => d === "sendrecv" || d === "recvonly";
 const isSend = (d: RTCRtpTransceiverDirection | null | undefined) => d === "sendrecv" || d === "sendonly";
 
 const micMessage = (e: unknown) => {
   const msg = (e as Error).message || "";
-  return /permission|NotAllowed/i.test(msg) ? "Microphone blocked. Allow it in your browser settings." : msg;
+  return /permission|NotAllowed/i.test(msg) ? t("call.msg.micBlocked") : msg;
 };
 
 /** The default SIP.js media handler, with video SDPs trimmed to fit Asterisk's 4000-byte WebSocket message limit. */
@@ -534,7 +535,7 @@ class PhoneEngine {
   /** Reconnecting failed: end the call locally and offer "Call back". */
   private dropCall(e: Entry) {
     logEvent("call dropped: network did not recover");
-    patchCallId(e.id, { reconnecting: false, dropped: true, endReason: "Call dropped", endHint: "The network connection was lost." });
+    patchCallId(e.id, { reconnecting: false, dropped: true, endReason: t("call.dropped.reason"), endHint: t("call.dropped.hint") });
     e.localEnd = true;
     void e.session.bye().catch(() => {});
     window.setTimeout(() => {
@@ -619,7 +620,7 @@ class PhoneEngine {
     try {
       leg.creds = await api.get<WebRtcSession>(`/api/profiles/${profileId}/webrtc`);
     } catch (e) {
-      if (!leg.stopped) this.setLeg(profileId, "failed", `Couldn't start the phone: ${(e as Error).message}`);
+      if (!leg.stopped) this.setLeg(profileId, "failed", t("call.reg.startFailed", { error: (e as Error).message }));
       return;
     }
     if (leg.stopped || this.gens.get(profileId) !== gen) return;
@@ -642,7 +643,7 @@ class PhoneEngine {
         onInvite: (inv) => this.onInvite(inv, leg),
         onDisconnect: (err) => {
           if (leg.stopped || leg.forcing) return;
-          this.setLeg(profileId, "connecting", err ? "Connection lost, reconnecting…" : "");
+          this.setLeg(profileId, "connecting", err ? t("call.reg.lost") : "");
           if (this.legBusy(profileId)) this.recover("socket closed during a call");
           void this.retryOrLogout(leg, !!err);
         },
@@ -675,7 +676,7 @@ class PhoneEngine {
       await this.register(leg);
     } catch (e) {
       if (leg.stopped) return;
-      this.setLeg(profileId, "failed", `Can't reach the phone server: ${(e as Error).message}`);
+      this.setLeg(profileId, "failed", t("call.reg.unreachable", { error: (e as Error).message }));
       void this.retryOrLogout(leg, true);
     }
   }
@@ -707,12 +708,12 @@ class PhoneEngine {
                 if (n <= 4) {
                   logEvent(`registration refused again, retry ${n}`);
                   window.setTimeout(() => !leg.stopped && void this.register(leg), 1500 * n);
-                } else this.setLeg(leg.profileId, "failed", "The phone server refused this browser. Reload the page.");
+                } else this.setLeg(leg.profileId, "failed", t("call.reg.refused"));
               })
               .finally(() => (leg.rejecting = false));
             return;
           }
-          this.setLeg(leg.profileId, "failed", `Registration failed: ${code} ${res.message.reasonPhrase}`);
+          this.setLeg(leg.profileId, "failed", t("call.reg.failed", { code: code ?? 0, reason: res.message.reasonPhrase ?? "" }));
         },
       },
     }).catch(() => answered());
@@ -889,12 +890,12 @@ class PhoneEngine {
   async consult(target: string) {
     const a = this.focused;
     const n = cleanNumber(target);
-    if (!a || !this.isUp(a) || !n) throw new Error("No call to transfer");
+    if (!a || !this.isUp(a) || !n) throw new Error(t("call.err.noTransferCall"));
     if (this.conf) await this.split();
-    if (!this.canAddCall()) throw new Error("Can't place another call right now");
+    if (!this.canAddCall()) throw new Error(t("call.err.cantAddCall"));
     await this.dial(n, a.profileId);
     const b = this.focused;
-    if (!b || b.id === a.id) throw new Error("Couldn't place the consult call");
+    if (!b || b.id === a.id) throw new Error(t("call.err.consultFailed"));
     usePhone.setState({ consult: { heldId: a.id, consultId: b.id } });
     logEvent(`consult call to ${n}`);
   }
@@ -902,8 +903,8 @@ class PhoneEngine {
   /** Why the two live calls cannot be transferred into each other (null: they can). */
   transferBlocker(): string | null {
     const ups = [...this.entries.values()].filter((e) => this.isUp(e));
-    if (ups.length !== 2) return "Needs two calls that are both connected";
-    if (ups[0]!.profileId !== ups[1]!.profileId) return "Both calls must be on the same line to transfer";
+    if (ups.length !== 2) return t("call.err.needTwoConnected");
+    if (ups[0]!.profileId !== ups[1]!.profileId) return t("call.err.sameLine");
     return null;
   }
 
@@ -912,7 +913,7 @@ class PhoneEngine {
     const a = this.entries.get(fromId);
     const b = this.entries.get(toId);
     const why = this.transferBlocker();
-    if (!a || !b || why) throw new Error(why ?? "Calls are no longer up");
+    if (!a || !b || why) throw new Error(why ?? t("call.err.callsNotUp"));
     if (this.conf) await this.split();
     logEvent("attended transfer");
     a.localEnd = b.localEnd = true;
@@ -956,13 +957,13 @@ class PhoneEngine {
         this.stopCamerasOf(e); // video is off while merged
         patchCallId(e.id, { camera: false });
       }
-      if (getCall(e.id)?.held && !(await this.setHold(e, false))) throw new Error("Couldn't resume both calls");
+      if (getCall(e.id)?.held && !(await this.setHold(e, false))) throw new Error(t("call.err.resumeBoth"));
     }
     const leg = (e: Entry) => {
       const pc = this.pcOf(e)!;
       const remote = pc.getReceivers().find((r) => r.track.kind === "audio")?.track;
       const mic = pc.getSenders().find((s) => s.track?.kind === "audio")?.track ?? null;
-      if (!remote) throw new Error("No audio to mix");
+      if (!remote) throw new Error(t("call.err.noMix"));
       return { pc, remote, mic };
     };
     const muted = getCall(focusId ?? a.id)?.muted ?? false;
@@ -1073,7 +1074,7 @@ class PhoneEngine {
     if (video) {
       const bad = await this.probeCamera();
       if (bad) {
-        this.notify(`${bad} Calling with audio only.`);
+        this.notify(t("call.msg.audioOnlyCall", { reason: bad }));
         video = false;
       }
       if (this.entries.size) return; // another call started while the permission prompt was open
@@ -1213,7 +1214,7 @@ class PhoneEngine {
       // A third call, or we're mid-dial/mid-ring: tell the caller we're busy, but don't lose track of it.
       void inv.reject({ statusCode: 486 });
       this.addRecent({ ...missed, note: "Busy on another call" });
-      this.notify(`Missed call from ${who()} while you were on a call`);
+      this.notify(t("call.msg.missedWhileBusy", { who: who() }));
       return;
     }
     if (usePhone.getState().dnd) {
@@ -1276,7 +1277,7 @@ class PhoneEngine {
     if (document.visibilityState !== "visible") {
       const c = getCall(e.id);
       const w = c ? displayName(c.remote, c.remoteName) : "";
-      void showCallNotification(w || c?.remote || "Incoming call", `${waiting ? "Call waiting" : "Incoming call"}${w && c && w !== c.remote ? ` · ${c.remote}` : ""}. Tap to answer`);
+      void showCallNotification(w || c?.remote || t("call.msg.notifyIncoming"), t("call.msg.notifyTap", { kind: waiting ? t("call.msg.notifyWaiting") : t("call.msg.notifyIncoming"), from: w && c && w !== c.remote ? ` · ${c.remote}` : "" }));
     }
   }
 
@@ -1296,7 +1297,7 @@ class PhoneEngine {
     if (video) {
       const bad = await this.probeCamera();
       if (bad) {
-        this.notify(`${bad} Answering with audio only.`);
+        this.notify(t("call.msg.audioOnlyAnswer", { reason: bad }));
         video = false;
       }
     }
@@ -1483,7 +1484,7 @@ class PhoneEngine {
       // The consult call ended on its own (busy, declined, the other side hung up): take the held call back.
       const held = this.entries.get(cs.heldId);
       if (held && !held.localEnd && this.isUp(held)) {
-        toast("Consult call ended. Back to your first call.", { tone: "info" });
+        toast(t("call.msg.consultEnded"), { tone: "info" });
         this.focus(held.id);
         void this.setHold(held, false);
       }
@@ -1507,7 +1508,7 @@ class PhoneEngine {
     if (retry) {
       // The video INVITE was refused (488/415): try once more as a plain audio call.
       removeCall(e.id);
-      this.notify("Video isn't available for this call. Calling with audio only.");
+      this.notify(t("call.msg.videoUnavailable"));
       void this.dial(retry.number, retry.profileId, { video: false, postDial: retry.postDial });
       return;
     }
@@ -1534,7 +1535,7 @@ class PhoneEngine {
     if (others) {
       // Another call is still live: drop this one at once and go back to it. A failure is reported, not left on screen.
       removeCall(e.id);
-      if (call.endReason) this.notify(`${call.remote || "Call"}: ${call.endReason}${call.endHint ? `. ${call.endHint}` : ""}`);
+      if (call.endReason) this.notify(call.endHint ? t("call.msg.callEndedHint", { who: call.remote || t("call.msg.callFallback"), reason: call.endReason, hint: call.endHint }) : t("call.msg.callEnded", { who: call.remote || t("call.msg.callFallback"), reason: call.endReason }));
       if (wasFocus) this.pickFocus();
       return;
     }
@@ -1652,7 +1653,7 @@ class PhoneEngine {
       if (r !== "ok") {
         this.applyHoldMedia(e, true); // keep it muted and deaf here
         patchCallId(e.id, { held: true });
-        toast(held ? "Couldn't confirm the hold. The call is muted on this device." : "Couldn't resume the call. It stays on hold.", { tone: "warn" });
+        toast(held ? t("call.msg.holdUnconfirmed") : t("call.msg.resumeFailed"), { tone: "warn" });
         return false;
       }
       this.applyHoldMedia(e, held);
@@ -1884,7 +1885,7 @@ class PhoneEngine {
       // We offered video and the answer refused it (port 0): release the camera and say so, keep the audio call.
       this.wantedVideo = false;
       this.stopCameras();
-      this.notify(noVideoNotice);
+      this.notify(noVideoNotice());
     }
     let remoteStream: MediaStream | null = null;
     if (remoteVideo && vt) {
@@ -2018,7 +2019,7 @@ class PhoneEngine {
     const cur = usePhone.getState().call;
     if (cur && cur.vstate !== v) {
       patchCall({ vstate: v });
-      if (v === "none" && cur.camera) this.notify("No video from the other side. Staying on audio.");
+      if (v === "none" && cur.camera) this.notify(t("call.msg.noVideoStay"));
     }
   }
 
@@ -2173,7 +2174,7 @@ class PhoneEngine {
     const call = usePhone.getState().call;
     if (!s || !call || s.state !== SessionState.Established || call.held) return;
     if (!this.videoAvailable(this.sessionLeg)) {
-      this.notify("Video calls are off for this account. Turn them on under Accounts.");
+      this.notify(t("call.msg.videoOff"));
       return;
     }
     const bad = await this.probeCamera();
@@ -2185,7 +2186,7 @@ class PhoneEngine {
     const dropVideo = () => {
       this.wantedVideo = false;
       this.stopCameras();
-      this.notify(noVideoNotice);
+      this.notify(noVideoNotice());
       this.refreshVideo();
     };
     try {

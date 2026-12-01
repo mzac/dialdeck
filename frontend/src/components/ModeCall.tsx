@@ -34,7 +34,7 @@ function Live({ call, big }: { call: Call; big: boolean }) {
     <section aria-label={t("modes.call.inProgress")} className={`flex w-full flex-col items-center gap-4 ${big ? "py-10" : "py-2"}`}>
       <div className="text-sm text-muted">{t("modes.call.inProgress")}</div>
       <div className="max-w-full truncate text-3xl font-light" dir="auto">
-        {name}
+        <bdi>{name}</bdi>
       </div>
       <div className="text-lg text-muted tabular-nums" dir="ltr">
         {timer}
@@ -65,7 +65,7 @@ function Ringing({ call }: { call: Call }) {
     <section role="alert" aria-label={t("modes.call.incoming")} className="flex w-full flex-col items-center gap-4 py-2">
       <div className="text-sm text-muted">{t("modes.call.incoming")}</div>
       <div className="max-w-full truncate text-3xl font-light" dir="auto">
-        {name || call.remote || t("modes.call.unknown")}
+        <bdi>{name || call.remote || t("modes.call.unknown")}</bdi>
       </div>
       <div className="flex items-center gap-10">
         <button type="button" aria-label={t("incoming.decline")} onClick={() => phone.decline(call.id, 603)} className="flex flex-col items-center gap-1 text-sm">

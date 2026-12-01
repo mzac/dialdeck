@@ -1,7 +1,7 @@
 // Ringtone, ringback and keypad beeps synthesised with WebAudio (no audio files).
 import { apiUrl } from "../lib/base";
 import { effectiveMode, ESCALATE_MS, escalationGain, getRingStyle, parsePattern, type RingCall, ringOverrideFor } from "../lib/ringStyle";
-import { formatLocale } from "../lib/i18n";
+import { formatLocale, t } from "../lib/i18n";
 import { primeGraphContext } from "../lib/audioGraph";
 import { canPickOutput, getDevice, onDeviceChange, sinkTo } from "../lib/audioDevices";
 
@@ -78,11 +78,11 @@ export type Region = "na" | "uk" | "eu" | "au" | "jp";
 
 /** Ringback (what the caller hears) per region: frequencies and on/off cadence in seconds. */
 export const REGIONS: Record<Region, { label: string; freqs: number[]; cadence: number[] }> = {
-  na: { label: "North America", freqs: [440, 480], cadence: [2, 4] },
-  uk: { label: "UK & Ireland", freqs: [400, 450], cadence: [0.4, 0.2, 0.4, 2] },
-  eu: { label: "Europe (most countries)", freqs: [425], cadence: [1, 4] },
-  au: { label: "Australia & New Zealand", freqs: [400, 425], cadence: [0.4, 0.2, 0.4, 2] },
-  jp: { label: "Japan", freqs: [400], cadence: [1, 2] },
+  na: { get label() { return t("call.region.na"); }, freqs: [440, 480], cadence: [2, 4] },
+  uk: { get label() { return t("call.region.uk"); }, freqs: [400, 450], cadence: [0.4, 0.2, 0.4, 2] },
+  eu: { get label() { return t("call.region.eu"); }, freqs: [425], cadence: [1, 4] },
+  au: { get label() { return t("call.region.au"); }, freqs: [400, 425], cadence: [0.4, 0.2, 0.4, 2] },
+  jp: { get label() { return t("call.region.jp"); }, freqs: [400], cadence: [1, 2] },
 };
 
 export function guessRegion(): Region {
@@ -375,7 +375,7 @@ export async function togglePreview(id: string, key: string = id) {
     });
   } catch {
     if (previewing === key) setPreviewing("");
-    throw new Error("Couldn't play that sound");
+    throw new Error(t("call.err.playFailed"));
   }
 }
 

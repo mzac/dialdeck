@@ -21,37 +21,37 @@ import Sheet from "../components/Sheet";
 import TagEditor from "../components/TagEditor";
 import VirtualList, { type VItem } from "../components/VirtualList";
 import StatsCard from "../components/StatsCard";
-import { useT } from "../lib/i18n";
+import { formatLocale, t as tr, useT } from "../lib/i18n";
+import { formatTime } from "../lib/format";
+import Ltr from "../components/Ltr";
 import { uset } from "../lib/storage";
 
-function when(ts: number) {
-  const d = new Date(ts);
-  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-}
+const when = (ts: number) => formatTime(ts);
 
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 
 /** Section header: Today, Yesterday, weekday within the last week, then a locale date. */
 export function dayLabel(ts: number, now = new Date()): string {
   const days = Math.round((startOfDay(now) - startOfDay(new Date(ts))) / 86400000);
-  if (days <= 0) return "Today";
-  if (days === 1) return "Yesterday";
-  if (days < 7) return new Intl.DateTimeFormat(undefined, { weekday: "long" }).format(ts);
-  return new Intl.DateTimeFormat(undefined, { weekday: "short", year: "numeric", month: "short", day: "numeric" }).format(ts);
+  if (days <= 0) return tr("recents.today");
+  if (days === 1) return tr("recents.yesterday");
+  if (days < 7) return new Intl.DateTimeFormat(formatLocale(), { weekday: "long" }).format(ts);
+  return new Intl.DateTimeFormat(formatLocale(), { weekday: "short", year: "numeric", month: "short", day: "numeric" }).format(ts);
 }
 
 function dur(s: number) {
-  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
+  return s < 60 ? tr("recents.dur.s", { n: s }) : tr("recents.dur.ms", { m: Math.floor(s / 60), s: s % 60 });
 }
 
 export default function Recents() {
+  const t = useT();
   const [tab, setTab] = useState<"recents" | "favorites">("recents");
   return (
     <div className="mx-auto max-w-2xl p-4">
       <div className="mb-4 grid grid-cols-2 rounded-xl bg-surface-2 p-1 text-sm font-medium">
-        {(["recents", "favorites"] as const).map((t) => (
-          <button key={t} onClick={() => setTab(t)} className={`rounded-lg py-2 capitalize ${tab === t ? "bg-surface shadow-sm" : "text-muted"}`}>
-            {t}
+        {(["recents", "favorites"] as const).map((k) => (
+          <button key={k} onClick={() => setTab(k)} className={`rounded-lg py-2 capitalize ${tab === k ? "bg-surface shadow-sm" : "text-muted"}`}>
+            {k === "recents" ? t("recents.tab.recents") : t("recents.tab.favorites")}
           </button>
         ))}
       </div>
@@ -95,25 +95,25 @@ function Favorites() {
             <li key={f.id}>
               <div className="flex items-center gap-2 px-3 py-2">
                 <div className="flex flex-col">
-                  <button aria-label={`Move ${f.name} up`} disabled={i === 0} onClick={() => void moveFavorite(f.id, -1)} className="p-0.5 text-muted disabled:opacity-30">
+                  <button aria-label={t("recents.fav.moveUp", { name: f.name })} disabled={i === 0} onClick={() => void moveFavorite(f.id, -1)} className="p-0.5 text-muted disabled:opacity-30">
                     <ChevronUp size={16} />
                   </button>
-                  <button aria-label={`Move ${f.name} down`} disabled={i === favorites.length - 1} onClick={() => void moveFavorite(f.id, 1)} className="p-0.5 text-muted disabled:opacity-30">
+                  <button aria-label={t("recents.fav.moveDown", { name: f.name })} disabled={i === favorites.length - 1} onClick={() => void moveFavorite(f.id, 1)} className="p-0.5 text-muted disabled:opacity-30">
                     <ChevronDown size={16} />
                   </button>
                 </div>
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent/15 text-sm font-semibold text-accent">{initials(f.name)}</span>
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-medium">{f.name}</div>
-                  <div className="truncate text-xs text-muted">{f.number}</div>
+                  <Ltr as="div" className="truncate text-xs text-muted">{f.number}</Ltr>
                 </div>
-                <button aria-label={`Call ${f.name}`} disabled={reg !== "registered"} onClick={() => void phone.dialConfirm(f.number)} className="p-2 text-ok disabled:opacity-40">
+                <button aria-label={t("recents.fav.call", { name: f.name })} disabled={reg !== "registered"} onClick={() => void phone.dialConfirm(f.number)} className="p-2 text-ok disabled:opacity-40">
                   <Phone size={20} />
                 </button>
-                <button aria-label={`Edit ${f.name}`} onClick={() => setEditing(f)} className="p-2 text-muted">
+                <button aria-label={t("recents.fav.edit", { name: f.name })} onClick={() => setEditing(f)} className="p-2 text-muted">
                   <Pencil size={18} />
                 </button>
-                <button aria-label={`Remove ${f.name}`} onClick={() => remove(f)} className="p-2 text-muted">
+                <button aria-label={t("recents.fav.remove", { name: f.name })} onClick={() => remove(f)} className="p-2 text-muted">
                   <Trash2 size={18} />
                 </button>
               </div>
@@ -123,7 +123,7 @@ function Favorites() {
       )}
       {editing && (
         <FavoriteSheet
-          title="Edit favorite"
+          title={t("recents.fav.editTitle")}
           initialName={editing.name}
           initialNumber={editing.number}
           numberEditable
@@ -138,7 +138,7 @@ function Favorites() {
           setError("");
           try {
             await addFavorite(name, number);
-            toast("Favorite added", { tone: "success" });
+            toast(t("recents.fav.added"), { tone: "success" });
             setName("");
             setNumber("");
           } catch (err) {
@@ -146,12 +146,12 @@ function Favorites() {
           }
         }}
       >
-        <div className="text-sm font-medium text-muted">Add favorite</div>
-        <input id="fav-add-name" className="input" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} required />
-        <input className="input" placeholder="Number or extension" type="tel" inputMode="tel" value={number} onChange={(e) => setNumber(e.target.value)} required />
+        <div className="text-sm font-medium text-muted">{t("recents.fav.addTitle")}</div>
+        <input id="fav-add-name" className="input" placeholder={t("recents.fav.name")} aria-label={t("recents.fav.name")} value={name} onChange={(e) => setName(e.target.value)} required />
+        <input className="input" placeholder={t("recents.fav.number")} aria-label={t("recents.fav.number")} type="tel" dir="ltr" inputMode="tel" value={number} onChange={(e) => setNumber(e.target.value)} required />
         {error && <p className="text-sm whitespace-pre-line text-danger">{error}</p>}
         <button className="btn-primary w-full">
-          <Plus size={18} /> Add
+          <Plus size={18} /> {t("recents.fav.add")}
         </button>
       </form>
     </>
@@ -191,23 +191,23 @@ function status(c: Call): { text: string; bad: boolean } {
     case "answered":
       return { text: dur(c.seconds), bad: false };
     case "missed":
-      return { text: "Missed", bad: true };
+      return { text: tr("recents.status.missed"), bad: true };
     case "answered_elsewhere":
-      return { text: "Answered on another device", bad: false };
+      return { text: tr("recents.status.answeredElsewhere"), bad: false };
     case "busy":
-      return { text: "Busy", bad: false };
+      return { text: tr("history.disposition.busy"), bad: false };
     case "failed":
-      return { text: "Failed", bad: false };
+      return { text: tr("history.disposition.failed"), bad: false };
     case "blocked":
-      return { text: "Blocked", bad: false };
+      return { text: tr("history.disposition.blocked"), bad: false };
     case "screened":
-      return { text: "Screened (anonymous)", bad: false };
+      return { text: tr("recents.status.screened"), bad: false };
     case "quiet":
-      return { text: "Quiet hours", bad: false };
+      return { text: tr("history.disposition.quiet"), bad: false };
     case "cancelled":
-      return { text: "Cancelled", bad: false };
+      return { text: tr("history.disposition.cancelled"), bad: false };
     default:
-      return { text: "In progress", bad: false };
+      return { text: tr("history.disposition.open"), bad: false };
   }
 }
 
@@ -218,7 +218,7 @@ function Chip({ label, on, onClick }: { label: string; on: boolean; onClick: () 
   return (
     <button
       type="button"
-      aria-label={`Filter ${label}`}
+      aria-label={tr("recents.filter.aria", { label })}
       aria-pressed={on}
       onClick={onClick}
       className={`shrink-0 rounded-full px-3 py-1.5 text-sm font-medium ${on ? "bg-accent text-accent-fg" : "bg-surface-2 text-muted"}`}
@@ -395,9 +395,9 @@ function RecentList() {
     const ok = r.profile_id != null && profiles.some((p) => p.id === r.profile_id);
     if (ok) useApp.getState().setActiveProfile(r.profile_id!);
     if (reg === "registered" && r.remote_number) void phone.dialConfirm(stripPostDial(r.remote_number), ok ? r.profile_id! : undefined);
-    else toast("Not registered: can't place the call yet", { tone: "warn" });
+    else toast(t("recents.notRegistered"), { tone: "warn" });
   };
-  const nameOf = (c: { remote_number: string; remote_name: string }) => displayName(c.remote_number, c.remote_name) || c.remote_number || "Unknown";
+  const nameOf = (c: { remote_number: string; remote_name: string }) => displayName(c.remote_number, c.remote_name) || c.remote_number || t("recents.unknown");
 
   const selectedCalls = (): number[] => entries.flatMap((e) => (e.kind === "row" && sel.includes(e.g.first.id) ? e.g.calls.map((c) => c.id) : []));
   const endSelect = () => {
@@ -460,7 +460,7 @@ function RecentList() {
     const tags = r.tags ?? [];
     return (
       <div className="h-16 overflow-hidden bg-surface">
-        <SwipeRow onDelete={() => remove(ids, `Deleted call with ${name}`)} onCall={() => callBack(r)}>
+        <SwipeRow onDelete={() => remove(ids, t("recents.deletedWith", { name }))} onCall={() => callBack(r)}>
           <div className="flex h-16 items-center pe-1">
             {selecting && (
               <input type="checkbox" aria-label={t("history.recents.selectRow", { who: name })} checked={checked} onChange={() => setSel((s) => (checked ? s.filter((i) => i !== r.id) : [...s, r.id]))} className="ms-4 h-5 w-5 shrink-0 accent-[var(--color-accent)]" />
@@ -478,9 +478,9 @@ function RecentList() {
               <div className="min-w-0 flex-1">
                 <div className={`truncate font-medium ${missed ? "text-danger" : ""}`}>
                   {isPinned && <Pin size={12} className="me-1 inline text-accent" aria-hidden />}
-                  {name}
+                  <bdi>{name}</bdi>
                   {g.calls.length > 1 && <span className="font-normal text-muted"> ({g.calls.length})</span>}
-                  {unseen(r) && <span aria-label="New" className="ms-2 inline-block h-2 w-2 rounded-full bg-accent align-middle" />}
+                  {unseen(r) && <span role="img" aria-label={t("recents.new")} className="ms-2 inline-block h-2 w-2 rounded-full bg-accent align-middle" />}
                 </div>
                 <div className="truncate text-xs text-muted">
                   <span className={st.bad ? "text-danger" : ""}>{st.text}</span>
@@ -501,9 +501,9 @@ function RecentList() {
               </div>
               <span className="shrink-0 text-sm text-muted">{when(r.started_at)}</span>
             </button>
-            {!selecting && <FavoriteStar number={r.remote_number} name={r.remote_name} />}
+            {!selecting && <FavoriteStar number={r.remote_number} name={r.remote_name} who={name} />}
             {!selecting && (
-              <button aria-label={`More actions for ${name}`} aria-expanded={menu?.first.id === r.id} className="p-2 text-muted" onClick={() => setMenu(g)}>
+              <button aria-label={t("recents.moreActions", { name })} aria-expanded={menu?.first.id === r.id} className="p-2 text-muted" onClick={() => setMenu(g)}>
                 <MoreVertical size={18} />
               </button>
             )}
@@ -533,7 +533,7 @@ function RecentList() {
           <div className="mb-2 truncate text-sm font-medium text-muted">{name}</div>
           <div className="flex flex-wrap gap-2 text-sm">
             <button className="btn-ghost" disabled={reg !== "registered" || !r.remote_number} onClick={act(() => callBack(r))}>
-              <Phone size={16} /> Call
+              <Phone size={16} /> {t("recents.callBtn")}
             </button>
             <button className="btn-ghost" onClick={act(() => void patch(r.id, { pinned: !r.pinned }))}>
               <Pin size={16} /> {r.pinned ? t("history.recents.unpin") : t("history.recents.pin")}
@@ -541,7 +541,7 @@ function RecentList() {
             <button className="btn-ghost" onClick={act(() => void patch(r.id, { follow_up: !r.follow_up }))}>
               <Flag size={16} /> {r.follow_up ? t("history.recents.clearFollowUp") : t("history.recents.followUp")}
             </button>
-            <button className="btn-ghost" onClick={act(() => setTagging({ ids: [r.id], initial: r.tags ?? [], bulk: false, opener: `More actions for ${name}` }))}>
+            <button className="btn-ghost" onClick={act(() => setTagging({ ids: [r.id], initial: r.tags ?? [], bulk: false, opener: t("recents.moreActions", { name }) }))}>
               <Tag size={16} /> {t("history.recents.tags")}
             </button>
             <button className="btn-ghost" onClick={act(copy)}>
@@ -559,21 +559,21 @@ function RecentList() {
             )}
             {unknown && (
               <button className="btn-ghost" onClick={act(() => openAddContact({ number: r.remote_number, name: r.remote_name || "" }))}>
-                <UserPlus size={16} /> Add to contacts
+                <UserPlus size={16} /> {t("recents.addContact")}
               </button>
             )}
             {r.remote_number && (
               <button className="btn-ghost" onClick={act(() => void blockNumber(r.remote_number, r.remote_name || ""))}>
-                <ShieldOff size={16} /> Block number
+                <ShieldOff size={16} /> {t("recents.block")}
               </button>
             )}
             {missed && (
               <button className="btn-ghost" onClick={act(() => openRingCheck(r.remote_number))}>
-                <PhoneMissed size={16} /> Why didn't it ring?
+                <PhoneMissed size={16} /> {t("recents.whyNoRing")}
               </button>
             )}
-            <button className="btn-ghost text-danger" onClick={() => remove(ids, `Deleted call with ${name}`)}>
-              <Trash2 size={16} /> Delete{g.calls.length > 1 ? ` (${g.calls.length})` : ""}
+            <button className="btn-ghost text-danger" onClick={() => remove(ids, t("recents.deletedWith", { name }))}>
+              <Trash2 size={16} /> {g.calls.length > 1 ? t("recents.deleteCount", { n: g.calls.length }) : t("recents.deleteBtn")}
             </button>
           </div>
           <button className="mt-3 w-full py-2 text-sm text-muted" onClick={() => setMenu(null)}>
@@ -587,7 +587,7 @@ function RecentList() {
   return (
     <PullToRefresh onRefresh={load}>
       <div className="mb-3 flex items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">Recents</h1>
+        <h1 className="text-xl font-semibold">{t("recents.title")}</h1>
         <div className="flex items-center gap-3">
           <button className="flex items-center gap-1 text-sm text-muted" aria-expanded={showStats} onClick={() => setShowStats((v) => !v)}>
             <BarChart3 size={16} /> {t("history.recents.stats")}
@@ -598,10 +598,10 @@ function RecentList() {
               onClick={() => {
                 useApp.getState().markRecentsSeen();
                 setSeenAll(true);
-                toast("All calls marked as seen", { tone: "success" });
+                toast(t("recents.allSeen"), { tone: "success" });
               }}
             >
-              <CheckCheck size={16} /> Mark all as seen
+              <CheckCheck size={16} /> {t("recents.markAllSeen")}
             </button>
           )}
           {rowCount > 0 && (
@@ -610,8 +610,8 @@ function RecentList() {
             </button>
           )}
           {visible.length > 0 && !selecting && !tag && (
-            <button className="text-sm text-muted" onClick={() => remove(visible.map((c) => c.id), "Cleared all recent calls", true)}>
-              Clear
+            <button className="text-sm text-muted" onClick={() => remove(visible.map((c) => c.id), t("recents.clearedAll"), true)}>
+              {t("recents.clear")}
             </button>
           )}
         </div>
@@ -643,11 +643,11 @@ function RecentList() {
         onDone={(c) => void patch(c.id, { follow_up: false })}
       />
       {calls && (calls.length > 0 || tag) && (
-        <div className="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]" role="group" aria-label="Filter calls">
-          <Chip label="All" on={filter === "all"} onClick={() => setFilter("all")} />
-          <Chip label="Missed" on={filter === "missed"} onClick={() => setFilter("missed")} />
-          <Chip label="Incoming" on={filter === "in"} onClick={() => setFilter("in")} />
-          <Chip label="Outgoing" on={filter === "out"} onClick={() => setFilter("out")} />
+        <div className="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]" role="group" aria-label={t("recents.filter.group")}>
+          <Chip label={t("recents.filter.all")} on={filter === "all"} onClick={() => setFilter("all")} />
+          <Chip label={t("recents.filter.missed")} on={filter === "missed"} onClick={() => setFilter("missed")} />
+          <Chip label={t("recents.filter.in")} on={filter === "in"} onClick={() => setFilter("in")} />
+          <Chip label={t("recents.filter.out")} on={filter === "out"} onClick={() => setFilter("out")} />
           {showAccount && profiles.map((p) => <Chip key={p.id} label={p.label} on={filter === `line:${p.id}`} onClick={() => setFilter(`line:${p.id}`)} />)}
           {knownTags.map((x) => (
             <Chip key={`tag:${x}`} label={t("history.recents.tagFilter", { tag: x })} on={tag === x} onClick={() => {
@@ -665,7 +665,7 @@ function RecentList() {
           <SkeletonList />
         ) : visible.length > 0 || tag ? (
           <div className="py-16 text-center text-muted">
-            <p>No calls match this filter.</p>
+            <p>{t("recents.noMatch")}</p>
           </div>
         ) : (
           <div className="text-center">
@@ -676,14 +676,14 @@ function RecentList() {
               action={{ label: t("motion.empty.recentsAction"), onClick: () => setPage("phone") }}
             />
             <button className="text-sm text-accent underline" onClick={() => openRingCheck()}>
-              Expecting a call that never rang? Check why
+              {t("recents.expecting")}
             </button>
           </div>
         )
       ) : (
         <VirtualList
           className="card h-[60dvh] min-h-64 overflow-hidden"
-          label="Recent calls"
+          label={t("recents.listLabel")}
           items={vitems}
           onEnd={() => void more()}
           render={(i) => {
