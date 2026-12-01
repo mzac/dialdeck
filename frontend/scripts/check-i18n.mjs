@@ -37,9 +37,27 @@ for (const file of walk(root).filter((f) => /\.(tsx?|jsx?)$/.test(f) && !f.endsW
   }
 }
 
+// Keys kept in JSON data files (whatsnew.json: "shell.whatsnew.v1_1_0.1"): used, and checked like the ones in code.
+for (const m of readFileSync(join(root, "whatsnew.json"), "utf8").matchAll(/"([a-z][A-Za-z0-9]*(?:\.[A-Za-z0-9_]+)+)"/g)) {
+  if (KEY.test(m[1]) && namespaces.has(m[1].split(".")[0]) && !used.has(m[1])) used.set(m[1], "whatsnew.json");
+}
+
+// Keys built at run time (t(`err.sip.${code}.title`), t(prefix + ".x")): the static part counts as a prefix that marks
+// every defined key below it as used, instead of reporting an undefined key.
+const prefixed = (k) => {
+  const i = k.indexOf("${");
+  if (i === 0) return true; // fully dynamic: nothing to check
+  const base = i > 0 ? k.slice(0, i) : k;
+  const dot = base.endsWith(".") ? base : base + ".";
+  const hits = [...defined].filter((d) => d.startsWith(dot));
+  if (i < 0 && !hits.length) return false;
+  if (i > 0 || hits.length) for (const d of hits) used.set(d, used.get(d) ?? used.get(k));
+  return i > 0 || hits.length > 0;
+};
+
 let bad = 0;
-for (const [k, f] of used) {
-  if (!defined.has(k)) {
+for (const [k, f] of [...used]) {
+  if (!defined.has(k) && !prefixed(k)) {
     console.error(`undefined key  ${k}  (${f})`);
     bad++;
   }
@@ -48,18 +66,28 @@ const unused = [...defined].filter((k) => !used.has(k));
 for (const k of unused) console.warn(`unused key     ${k}`);
 if (strict) bad += unused.length;
 
-// Other languages: same placeholder names as English (missing keys are fine: they fall back to en).
+// Other languages: (a) a key that is not in en FAILS, (b) placeholder names (and plural/select selectors) must match
+// en and FAIL otherwise, (c) missing keys are only counted (they fall back to en at runtime).
 const ph = (s) => [...s.matchAll(/\{\s*([A-Za-z0-9_]+)/g)].map((m) => m[1]).sort().join(",");
+const report = [];
 for (const lang of readdirSync(join(root, "i18n")).filter((d) => d !== "en")) {
   const dict = load(lang);
+  let extra = 0;
+  let mismatch = 0;
   for (const [k, v] of Object.entries(dict)) {
-    if (!defined.has(k)) console.warn(`${lang}: extra key ${k}`);
-    else if (ph(v) !== ph(en[k])) {
+    if (!defined.has(k)) {
+      console.error(`${lang}: key not in en: ${k}`);
+      extra++;
+    } else if (ph(v) !== ph(en[k])) {
       console.error(`${lang}: placeholders differ for ${k}`);
-      bad++;
+      mismatch++;
     }
   }
+  bad += extra + mismatch;
+  const missing = [...defined].filter((k) => !(k in dict)).length;
+  report.push(`${lang}: ${missing} missing`);
 }
+if (report.length) console.warn(`translation coverage (warning only): ${report.join(", ")}`);
 
 console.log(`${defined.size} keys defined, ${used.size} used, ${unused.length} unused, ${bad} problem(s)`);
 process.exit(bad ? 1 : 0);

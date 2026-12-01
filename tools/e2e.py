@@ -44,7 +44,7 @@ ASSIGN = {
     "e2e_pwa": 3, "e2e_rotation": 3, "e2e_screening": 3, "e2e_policy": 3, "e2e_dialing": 3, "e2e_incall": 3, "e2e_features": 2, "inline_call": 3, "e2e_contacts": 3, "e2e_contacts2": 3, "e2e_recents2": 3, "e2e_about": 3, "e2e_motion": 3, "e2e_account": 1, "e2e_shares": 1, "e2e_admin2": 2, "e2e_modes": 2, "e2e_acctmenu": 4, "e2e_passkeys": 3,
     # shard 4 (~165 s): the rest; e2e_i18n is last because it switches bob's locale and back
     "e2e_calls": 4, "e2e_directory": 4, "inline_tail": 4, "e2e_logs": 4, "e2e_provision": 4,
-    "e2e_dialer": 4, "e2e_incoming": 4, "e2e_alertinfo": 4, "e2e_intercom": 4, "e2e_i18n": 4, "e2e_appearance": 4, "e2e_onboarding": 4, "e2e_diag2": 2,
+    "e2e_dialer": 4, "e2e_incoming": 4, "e2e_alertinfo": 4, "e2e_intercom": 4, "e2e_i18n": 4, "e2e_keyboard": 4, "e2e_appearance": 4, "e2e_onboarding": 4, "e2e_diag2": 2,
 }
 timings: list[tuple[str, float]] = []
 _cur: tuple[str, float] | None = None
@@ -842,6 +842,11 @@ def main() -> int:
             import e2e_intercom
 
             e2e_intercom.checks(browser, alice, bob, sys.modules[__name__])
+
+        if begin("e2e_keyboard"):
+            import e2e_keyboard  # #183: the whole call lifecycle with the keyboard only (a fresh admin session)
+
+            e2e_keyboard.checks(browser, alice, bob, sys.modules[__name__])
 
         if begin("e2e_i18n"):
             import e2e_i18n  # last: it switches bob to en-XA and back (restored in its own finally)

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { t } from "./i18n";
 
 export type MicStatus = "ok" | "blocked" | "insecure" | "unknown";
 
@@ -36,7 +37,7 @@ export function useMicCheck(enabled: boolean) {
       setStatus("ok");
     } catch (e) {
       setStatus("blocked");
-      setError((e as Error).name === "NotFoundError" ? "No microphone found." : "Still blocked. Use the lock icon in the address bar.");
+      setError((e as Error).name === "NotFoundError" ? t("shell.mic.none") : t("shell.mic.stillBlocked"));
     }
   }, []);
 

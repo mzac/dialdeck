@@ -5,6 +5,7 @@ import { splitPostDial } from "../phone/dtmf";
 import { phone, usePhone } from "../phone/engine";
 import { toast } from "./toast";
 import { useApp } from "../store";
+import { t } from "./i18n";
 
 /** Like a phone's field-test code: dial this and press call to open diagnostics. */
 export const DIAG_CODE = "*3001#12345#*";
@@ -81,7 +82,7 @@ export async function dialVoicemail() {
   const pid = useApp.getState().activeProfileId;
   const n = await voicemailNumberFor(pid);
   if (!n) {
-    toast("No voicemail number set for this line", { tone: "info" });
+    toast(t("shell.dialer.noVoicemail"), { tone: "info" });
     return;
   }
   void phone.dialConfirm(n, pid ?? undefined);

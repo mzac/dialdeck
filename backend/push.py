@@ -25,6 +25,8 @@ from sqlalchemy import delete, select, update
 
 from . import config, database, netguard, settings
 from .models import PushSubscription, SipProfile
+from .i18n import localize
+from .models_prefs import UserPrefs
 from .models_sessions import PushHealth, UserSession, ua_summary
 
 log = logging.getLogger("dialdeck.push")
@@ -199,7 +201,8 @@ async def send_to_user(user_id: int, message: dict, ttl: int = 30, exclude_sessi
         bound = select(PushHealth.subscription_id).where(PushHealth.session_id.is_not(None))
         q = q.where(PushSubscription.id.not_in(bound) | PushSubscription.id.in_(live))
         subs = (await db.scalars(q)).all()
-        body = json.dumps(message).encode()
+        prefs = await db.get(UserPrefs, user_id)
+        body = json.dumps(localize(message, prefs.language if prefs else ""), ensure_ascii=False).encode()
         delivered = 0
         for sub in subs:
             ok, _ = await _deliver(db, sub, body, ttl)
@@ -218,7 +221,9 @@ async def send_to_session(user_id: int, sid: str, message: dict, ttl: int = 60) 
         )
         if sub is None:
             return None
-        result = await _deliver(db, sub, json.dumps(message).encode(), ttl)
+        prefs = await db.get(UserPrefs, user_id)
+        body = json.dumps(localize(message, prefs.language if prefs else ""), ensure_ascii=False).encode()
+        result = await _deliver(db, sub, body, ttl)
         await db.commit()
         return result
 
@@ -233,6 +238,9 @@ async def notify_signin(user_id: int, new_sid: str, user_agent: str) -> None:
                 "device": ua_summary(user_agent),
                 "title": "New sign-in",
                 "body": f"New sign-in: {ua_summary(user_agent)}",
+                "tk": "push.signin.title",
+                "bk": "push.signin.body",
+                "bp": {"device": ua_summary(user_agent)},
                 "ts": int(time.time() * 1000),
             },
             ttl=3600,

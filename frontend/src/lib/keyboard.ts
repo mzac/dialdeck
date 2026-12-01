@@ -27,12 +27,21 @@ export const SHORTCUTS: { keys: string[]; label: MessageKey }[] = [
   { keys: ["Ctrl/Cmd", "V"], label: "help.key.paste" },
 ];
 
+/** The dialer's number field (marked `data-dialer`, so it is found in every language: the aria-label is translated). */
+const isDialer = (el: Element | null | undefined) => !!el?.hasAttribute?.("data-dialer");
+/** Focus is on something that Space activates itself (button, link, form control, ARIA widget). */
+const isInteractive = (t: EventTarget | null) => {
+  const el = t as HTMLElement | null;
+  if (!el?.tagName) return false;
+  return /^(BUTTON|A|INPUT|SELECT|TEXTAREA|SUMMARY)$/.test(el.tagName) || /^(button|menuitem|switch|checkbox|radio|tab|option|link)$/.test(el.getAttribute("role") ?? "");
+};
+
 const typingElsewhere = (t: EventTarget | null) => {
   const el = t as HTMLElement | null;
   if (!el?.tagName) return false;
   if (el.isContentEditable) return true;
   if (!/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return false;
-  return el.getAttribute("aria-label") !== "Number"; // the dialer field handles itself
+  return !isDialer(el); // the dialer field handles itself
 };
 
 export function useKeyboard(enabled: boolean) {
@@ -44,7 +53,7 @@ export function useKeyboard(enabled: boolean) {
       if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
       const target = e.target as HTMLElement | null;
       if (typingElsewhere(target)) return;
-      const inNumber = target?.getAttribute?.("aria-label") === "Number";
+      const inNumber = isDialer(target);
       const onButton = !!target && /^(BUTTON|A)$/.test(target.tagName);
       const { call } = usePhone.getState();
       const page = useApp.getState().page;
@@ -85,8 +94,9 @@ export function useKeyboard(enabled: boolean) {
           if (e.key === "Escape") phone.dismissCall();
           return;
         }
-        if (e.key === " " && canPtt()) {
-          e.preventDefault(); // push-to-talk: hold Space while muted (also stops Space "clicking" a focused button)
+        // push-to-talk: hold Space while muted. Not when focus is on a button or control: Space must activate it (a11y).
+        if (e.key === " " && canPtt() && !isInteractive(e.target)) {
+          e.preventDefault();
           if (!e.repeat) pttStart();
           return;
         }
@@ -121,15 +131,17 @@ export function useKeyboard(enabled: boolean) {
 
     const onKeyUp = (e: KeyboardEvent) => {
       if (e.key !== " ") return;
-      if (usePtt.getState().talking) e.preventDefault();
-      pttStop();
+      if (usePtt.getState().talking) {
+        if (!isInteractive(e.target)) e.preventDefault();
+        pttStop();
+      }
     };
     const onBlur = () => pttStop();
 
     const onPaste = (e: ClipboardEvent) => {
       if (isAppLocked() || useApp.getState().page !== "phone" || usePhone.getState().call) return;
       if (typingElsewhere(e.target)) return;
-      if ((e.target as HTMLElement | null)?.getAttribute?.("aria-label") === "Number") return; // handled on the field
+      if (isDialer(e.target as HTMLElement | null)) return; // handled on the field
       const text = e.clipboardData?.getData("text") ?? "";
       const n = cleanNumber(text);
       if (!n) return;
