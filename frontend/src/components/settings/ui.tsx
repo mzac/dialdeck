@@ -20,8 +20,8 @@ function escapeIsBusy(e: KeyboardEvent): boolean {
 /** Header of every Settings sub-page: back button (mirrors in RTL), title, optional right-hand action, Esc goes back. */
 export function SubPageHeader({ title, onBack, action, intro }: { title: string; onBack?: () => void; action?: ReactNode; intro?: ReactNode }) {
   const t = useT();
-  const setPage = useApp((s) => s.setPage);
-  const back = onBack ?? (() => setPage("settings"));
+  const backToSettings = useApp((s) => s.backToSettings);
+  const back = onBack ?? backToSettings;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || escapeIsBusy(e)) return;
@@ -108,27 +108,34 @@ export function SettingsCard({
   );
 }
 
-export type NavRowSpec = { key: string; icon: LucideIcon; label: string; onClick: () => void; expanded?: boolean; panel?: ReactNode; hidden?: boolean };
+export type NavRowSpec = { key: string; icon: LucideIcon; label: string; summary?: string; badge?: ReactNode; onClick: () => void; expanded?: boolean; panel?: ReactNode; hidden?: boolean };
 
-export function NavRow({ icon: Icon, label, onClick, expanded }: Omit<NavRowSpec, "key" | "panel" | "hidden">) {
+export function NavRow({ icon: Icon, label, summary, badge, onClick, expanded }: Omit<NavRowSpec, "key" | "panel" | "hidden">) {
   const Chevron = expanded === undefined ? ChevronRight : expanded ? ChevronDown : ChevronRight;
   return (
     <button onClick={onClick} aria-expanded={expanded} className="row-h flex w-full items-center gap-3 px-4 text-start active:bg-surface-2">
       <Icon size={18} className="text-muted" aria-hidden="true" />
-      <span className="flex-1">{label}</span>
+      <span className="min-w-0 flex-1 py-2">
+        <span className="flex items-center gap-2">
+          {label}
+          {badge}
+        </span>
+        {summary && <span className="block text-xs text-muted">{summary}</span>}
+      </span>
       <Chevron size={18} className={`text-muted ${expanded === undefined ? "rtl:-scale-x-100" : ""}`} aria-hidden="true" />
     </button>
   );
 }
 
-/** A card of nav rows, sorted by label in the UI language (new rows land in place automatically). */
-export function NavList({ rows }: { rows: NavRowSpec[] }) {
-  const visible = rows.filter((r) => !r.hidden).sort((a, b) => a.label.localeCompare(b.label, getLanguage(), { sensitivity: "base" }));
+/** A card of nav rows, sorted by label in the UI language unless `ordered` (new rows land in place automatically). */
+export function NavList({ rows, ordered }: { rows: NavRowSpec[]; ordered?: boolean }) {
+  const shown = rows.filter((r) => !r.hidden);
+  const visible = ordered ? shown : shown.sort((a, b) => a.label.localeCompare(b.label, getLanguage(), { sensitivity: "base" }));
   return (
     <div className="card divide-y divide-border overflow-hidden">
       {visible.map((r) => (
         <Fragment key={r.key}>
-          <NavRow icon={r.icon} label={r.label} onClick={r.onClick} expanded={r.expanded} />
+          <NavRow icon={r.icon} label={r.label} summary={r.summary} badge={r.badge} onClick={r.onClick} expanded={r.expanded} />
           {r.panel}
         </Fragment>
       ))}

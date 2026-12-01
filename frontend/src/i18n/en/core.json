@@ -132,5 +132,12 @@
   "settings.muteReminder.help": "Offer to unmute when you speak while muted. Analysed on this device only.",
   "settings.dnd.title": "Do not disturb",
   "settings.dnd.help": "Reject incoming calls (the caller hears busy). They show up as missed.",
-  "settings.invite.title": "Invite links"
+  "settings.invite.title": "Invite links",
+  "settings.sum.account": "Password, two-step sign-in, devices",
+  "settings.sum.calls": "Screening, Do not disturb, audio, in-call, history",
+  "settings.sum.ringing": "Notifications, ringtone, intercom, paging",
+  "settings.sum.contacts": "Address books and your directory listing",
+  "settings.sum.appearance": "Theme, tabs, language, simple mode, app lock",
+  "settings.sum.help": "About, help, status, diagnostics",
+  "settings.sum.admin": "Users, server, logs, backup"
 }

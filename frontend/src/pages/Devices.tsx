@@ -3,7 +3,7 @@ import { AlertTriangle, BellRing, Laptop, MonitorSmartphone, Pencil, ShieldAlert
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { SaveStatus, SettingsCard, SettingsCardSkeleton } from "../components/settings/ui";
-import { useApp } from "../store";
+import { openSettingsAt, SETTINGS_DEVICES } from "../lib/settingsAnchor";
 
 type PushState = {
   status: "ok" | "failing" | "expired" | "none";
@@ -185,7 +185,6 @@ export default function Devices({ footer }: { footer?: ReactNode }) {
 
 /** "New sign-in" banner: other devices that signed in since this one last dismissed it. Mount once, in Layout. */
 export function SignInBanner() {
-  const { setPage } = useApp();
   const [items, setItems] = useState<{ id: string; name: string; created_at: string }[]>([]);
 
   // A check in flight when the banner is dismissed (focus fires on the click) must not bring it back with stale data:
@@ -233,7 +232,7 @@ export function SignInBanner() {
             className="inline-flex items-center gap-1 font-medium text-accent"
             onClick={() => {
               dismiss();
-              setPage("settings");
+              openSettingsAt(SETTINGS_DEVICES);
             }}
           >
             <BellRing size={14} /> Review devices

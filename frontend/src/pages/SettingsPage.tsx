@@ -1,11 +1,11 @@
-import { Activity, Ban, Bell, BellOff, BookUser, Download, Hash, Info, KeyRound, LayoutDashboard, LifeBuoy, LogOut, Mic, Music, Play, ScrollText, Settings as SettingsIcon, Stethoscope, Users as UsersIcon, User as UserIcon, Vibrate } from "lucide-react";
+import { Activity, Ban, Bell, BellOff, BookUser, Download, Hash, Info, KeyRound, BellRing, LayoutDashboard, LifeBuoy, LogOut, Mic, Music, Palette, PhoneCall, Play, ShieldCheck, ScrollText, Settings as SettingsIcon, Stethoscope, Users as UsersIcon, User as UserIcon, Vibrate } from "lucide-react";
 import AppearanceSection from "../components/settings/AppearanceSection";
 import TabsSection from "../components/settings/TabsSection";
 import AppLockSection from "../components/settings/AppLockSection";
 import ModeSection from "../components/settings/ModeSection";
 import HeadsetSection from "../components/settings/HeadsetSection";
 import AudioProcessingSection from "../components/settings/AudioProcessingSection";
-import { type FormEvent, lazy, Suspense, useEffect, useState } from "react";
+import { type FormEvent, lazy, type ReactNode, Suspense, useEffect, useState } from "react";
 import { api } from "../api";
 import { haptic, hapticsEnabled, hapticsSupported, setHapticsEnabled } from "../lib/haptics";
 import { canPickOutput, type DeviceKind, getDevice, micConstraints, setDevice } from "../lib/audioDevices";
@@ -33,26 +33,35 @@ import SpeedDialSection from "../components/settings/SpeedDialSection";
 import IntercomSection from "../components/settings/IntercomSection";
 import PagingSection from "../components/settings/PagingSection";
 import DirectorySection from "../components/settings/DirectorySection";
-import { useT } from "../lib/i18n";
+import { type MessageKey, useT } from "../lib/i18n";
 import { consumeSettingsAnchor } from "../lib/settingsAnchor";
 import { signOutNow } from "../lib/signOut";
 import { prefersReducedMotion } from "../components/Sheet";
 import UserAvatar from "../components/UserAvatar";
-import { NavList, SaveStatus, SettingsCard, SettingsCardSkeleton, SettingsGroup, Toggle } from "../components/settings/ui";
+import { AdminBadge, NavList, SaveStatus, SettingsCard, SettingsCardSkeleton, SubPageHeader, Toggle } from "../components/settings/ui";
 
 const Screening = lazy(() => import("./Screening"));
 const About = lazy(() => import("./About"));
 const Help = lazy(() => import("./Help"));
 
+type Group = "account" | "calls" | "ringing" | "contacts" | "appearance" | "help" | "admin";
+const GROUP_KEY: Record<Group, MessageKey> = {
+  account: "settings.group.account",
+  calls: "settings.group.calls",
+  ringing: "settings.group.ringing",
+  contacts: "settings.group.contacts",
+  appearance: "settings.group.appearance",
+  help: "settings.group.help",
+  admin: "settings.group.admin",
+};
+const GROUPS: Group[] = ["account", "calls", "ringing", "contacts", "appearance", "help", "admin"];
+
 export default function SettingsPage() {
   const t = useT();
-  const { user, setPage } = useApp();
-  const [pw, setPw] = useState(false);
-  const [pwDone, setPwDone] = useState(false);
-  const [screening, setScreening] = useState(false);
-  const [view, setView] = useState<"about" | "help" | null>(null);
+  const { user, setPage, openSub, settingsSub } = useApp();
   const [confirmOut, setConfirmOut] = useState(false);
   const inCall = !!usePhone((s) => s.call && s.call.state !== "ended");
+  const isAdmin = user?.role === "admin";
 
   /** One tap when idle; while a call is active, ask first (signing out hangs up). */
   async function signOut() {
@@ -64,11 +73,11 @@ export default function SettingsPage() {
     await signOutNow(inCall);
   }
 
-  // Deep link from the Account page (2FA / Devices): scroll to the section and focus it once Settings has rendered.
+  // Deep link from the Account page / new-sign-in banner (2FA, Devices): scroll to the card and focus it once it exists.
   useEffect(() => {
     const id = consumeSettingsAnchor();
     if (!id) return;
-    // Some sections (Devices) render nothing until their data loads: retry for up to ~2 s.
+    // The Devices card renders a skeleton until its data loads: retry for up to ~2 s.
     let tries = 0;
     let timer = 0;
     const seek = () => {
@@ -82,18 +91,51 @@ export default function SettingsPage() {
     return () => clearTimeout(timer);
   }, []);
 
-  if (view) {
-    const Sub = view === "about" ? About : Help;
+  const toMenu = () => setPage("settings");
+  const toGroup = (g: Group) => () => openSub(g);
+  const sub = settingsSub;
+
+  if (sub === "about" || sub === "guide") {
+    const Sub = sub === "about" ? About : Help;
     return (
       <Suspense fallback={<p className="p-4 text-sm text-muted">{t("settings.loading")}</p>}>
-        <Sub onBack={() => setView(null)} />
+        <Sub onBack={toGroup("help")} />
       </Suspense>
     );
   }
+  if (sub === "password") return <PasswordPage onBack={toGroup("account")} />;
+  if (sub === "screening") {
+    return (
+      <Page>
+        <SubPageHeader title={t("settings.row.screening")} onBack={toGroup("calls")} />
+        <Suspense fallback={<SettingsCardSkeleton rows={3} />}>
+          <Screening />
+        </Suspense>
+      </Page>
+    );
+  }
+  if (sub && (GROUPS as string[]).includes(sub) && (sub !== "admin" || isAdmin)) {
+    const g = sub as Group;
+    return (
+      <Page>
+        <SubPageHeader title={t(GROUP_KEY[g])} onBack={toMenu} />
+        <GroupBody group={g} />
+      </Page>
+    );
+  }
 
-  const isAdmin = user?.role === "admin";
+  const summaries: Record<Group, string> = {
+    account: t("settings.sum.account"),
+    calls: t("settings.sum.calls"),
+    ringing: t("settings.sum.ringing"),
+    contacts: t("settings.sum.contacts"),
+    appearance: t("settings.sum.appearance"),
+    help: t("settings.sum.help"),
+    admin: t("settings.sum.admin"),
+  };
+  const icons: Record<Group, typeof UserIcon> = { account: ShieldCheck, calls: PhoneCall, ringing: BellRing, contacts: BookUser, appearance: Palette, help: LifeBuoy, admin: SettingsIcon };
   return (
-    <div className="mx-auto max-w-2xl space-y-4 p-4">
+    <Page>
       <h1 className="text-xl font-semibold">{t("settings.title")}</h1>
 
       <section className="card divide-y divide-border">
@@ -127,107 +169,129 @@ export default function SettingsPage() {
 
       <PolicyNotice />
 
-      <SettingsGroup id="settings-account" title={t("settings.group.account")}>
+      <NavList
+        ordered
+        rows={GROUPS.map((g) => ({
+          key: g,
+          icon: icons[g],
+          label: t(GROUP_KEY[g]),
+          summary: summaries[g],
+          badge: g === "admin" ? <AdminBadge /> : undefined,
+          hidden: g === "admin" && !isAdmin,
+          onClick: () => openSub(g),
+        }))}
+      />
+
+      <button className="btn-ghost w-full text-danger" onClick={() => void signOut()}>
+        <LogOut size={18} /> {t("settings.signOut")}
+      </button>
+      <p className="text-center text-xs text-muted">{t("settings.tip")}</p>
+    </Page>
+  );
+}
+
+function Page({ children }: { children: ReactNode }) {
+  return <div className="mx-auto max-w-2xl space-y-4 p-4 pb-10">{children}</div>;
+}
+
+function PasswordPage({ onBack }: { onBack: () => void }) {
+  const t = useT();
+  const [done, setDone] = useState(false);
+  return (
+    <Page>
+      <SubPageHeader title={t("settings.row.password")} onBack={onBack} />
+      <SettingsCard title={t("settings.row.password")} icon={KeyRound}>
+        {done ? <SaveStatus msg={{ ok: true, text: t("settings.passwordChanged") }} /> : <ChangePassword onDone={() => setDone(true)} />}
+      </SettingsCard>
+    </Page>
+  );
+}
+
+/** The cards and rows of one Settings group. Rows open full pages; cards apply instantly. */
+function GroupBody({ group }: { group: Group }) {
+  const t = useT();
+  const { setPage, openSub } = useApp();
+  switch (group) {
+    case "account":
+      return (
+        <>
+          <NavList
+            rows={[
+              { key: "password", icon: KeyRound, label: t("settings.row.password"), onClick: () => openSub("password") },
+              { key: "account", icon: UserIcon, label: t("account.title"), onClick: () => setPage("account") },
+            ]}
+          />
+          <TotpSetup />
+          <Devices
+            footer={
+              <>
+                <SignInAnotherDevice />
+                <AccountActions />
+              </>
+            }
+          />
+        </>
+      );
+    case "calls":
+      return (
+        <>
+          <NavList
+            rows={[
+              { key: "screening", icon: Ban, label: t("settings.row.screening"), onClick: () => openSub("screening") },
+              { key: "features", icon: Hash, label: t("features.title"), onClick: () => setPage("features") },
+            ]}
+          />
+          <DoNotDisturb />
+          <AudioDevices />
+          <AudioProcessingSection />
+          <HeadsetSection />
+          <InCallSection />
+          <SpeedDialSection />
+          <HistorySection />
+        </>
+      );
+    case "ringing":
+      return (
+        <>
+          <Notifications />
+          <RingtoneSection />
+          <RingingSection />
+          <IntercomSection />
+          <PagingSection />
+          {hapticsSupported() && <HapticsToggle />}
+        </>
+      );
+    case "contacts":
+      return (
+        <>
+          <AddressBooksSection />
+          <DirectorySection />
+        </>
+      );
+    case "appearance":
+      return (
+        <>
+          <AppearanceSection />
+          <TabsSection />
+          <LanguageSection />
+          <ModeSection />
+          <AppLockSection />
+        </>
+      );
+    case "help":
+      return (
         <NavList
           rows={[
-            {
-              key: "password",
-              icon: KeyRound,
-              label: t("settings.row.password"),
-              expanded: pw,
-              onClick: () => setPw(!pw),
-              panel: (
-                <>
-                  {pw && (
-                    <div className="p-4">
-                      <ChangePassword
-                        onDone={() => {
-                          setPw(false);
-                          setPwDone(true);
-                        }}
-                      />
-                    </div>
-                  )}
-                  {pwDone && <SavedLine text={t("settings.passwordChanged")} />}
-                </>
-              ),
-            },
-            { key: "account", icon: UserIcon, label: t("account.title"), onClick: () => setPage("account") },
-          ]}
-        />
-        <TotpSetup />
-        <Devices
-          footer={
-            <>
-              <SignInAnotherDevice />
-              <AccountActions />
-            </>
-          }
-        />
-      </SettingsGroup>
-
-      <SettingsGroup id="settings-calls" title={t("settings.group.calls")}>
-        <NavList
-          rows={[
-            {
-              key: "screening",
-              icon: Ban,
-              label: t("settings.row.screening"),
-              expanded: screening,
-              onClick: () => setScreening(!screening),
-              panel: screening && (
-                <Suspense fallback={<div className="p-4"><SettingsCardSkeleton rows={2} /></div>}>
-                  <Screening />
-                </Suspense>
-              ),
-            },
-            { key: "features", icon: Hash, label: t("features.title"), onClick: () => setPage("features") },
-          ]}
-        />
-        <DoNotDisturb />
-        <AudioDevices />
-        <AudioProcessingSection />
-        <HeadsetSection />
-        <InCallSection />
-        <SpeedDialSection />
-        <HistorySection />
-      </SettingsGroup>
-
-      <SettingsGroup id="settings-ringing" title={t("settings.group.ringing")}>
-        <Notifications />
-        <RingtoneSection />
-        <RingingSection />
-        <IntercomSection />
-        <PagingSection />
-        {hapticsSupported() && <HapticsToggle />}
-      </SettingsGroup>
-
-      <SettingsGroup id="settings-contacts" title={t("settings.group.contacts")}>
-        <AddressBooksSection />
-        <DirectorySection />
-      </SettingsGroup>
-
-      <SettingsGroup id="settings-appearance" title={t("settings.group.appearance")}>
-        <AppearanceSection />
-        <TabsSection />
-        <LanguageSection />
-        <ModeSection />
-        <AppLockSection />
-      </SettingsGroup>
-
-      <SettingsGroup id="settings-help" title={t("settings.group.help")}>
-        <NavList
-          rows={[
-            { key: "about", icon: Info, label: t("about.title"), onClick: () => setView("about") },
+            { key: "about", icon: Info, label: t("about.title"), onClick: () => openSub("about") },
             { key: "status", icon: Activity, label: t("settings.row.status"), onClick: () => setPage("status") },
             { key: "diag", icon: Stethoscope, label: t("settings.row.diag"), onClick: () => setPage("diag") },
-            { key: "help", icon: LifeBuoy, label: t("help.title"), onClick: () => setView("help") },
+            { key: "help", icon: LifeBuoy, label: t("help.title"), onClick: () => openSub("guide") },
           ]}
         />
-      </SettingsGroup>
-
-      {isAdmin && (
-        <SettingsGroup id="settings-admin" title={t("settings.group.admin")} admin>
+      );
+    case "admin":
+      return (
+        <>
           <NavList
             rows={[
               { key: "directory", icon: BookUser, label: t("directory.admin.title"), onClick: () => setPage("directory") },
@@ -238,23 +302,9 @@ export default function SettingsPage() {
             ]}
           />
           <Backup />
-        </SettingsGroup>
-      )}
-
-      <button className="btn-ghost w-full text-danger" onClick={() => void signOut()}>
-        <LogOut size={18} /> {t("settings.signOut")}
-      </button>
-      <p className="text-center text-xs text-muted">{t("settings.tip")}</p>
-    </div>
-  );
-}
-
-function SavedLine({ text }: { text: string }) {
-  return (
-    <div className="px-4 py-2">
-      <SaveStatus msg={{ ok: true, text }} />
-    </div>
-  );
+        </>
+      );
+  }
 }
 
 function AccountActions() {
