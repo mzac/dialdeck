@@ -630,3 +630,35 @@ def test_cose_bools_are_not_ints():
     bad[-1] = True
     with pytest.raises(webauthn.WebAuthnError):
         webauthn.load_public_key(enc(bad))
+
+
+# ---- "Keep me signed in" (#91): the passkey path; password and SSO are in test_remember_me.py ------------------------
+
+
+def _max_age(r) -> int:
+    import re
+
+    return int(re.search(r"dialdeck_session=[^,]*?max-age=(\d+)", r.headers["set-cookie"], re.I).group(1))
+
+
+async def test_passkey_sign_in_honours_remember_within_the_admin_cap(app, admin, make_user, monkeypatch):
+    monkeypatch.setattr(config, "SESSION_HOURS", 168)
+    monkeypatch.setattr(config, "REMEMBER_ME_ENABLED", True)
+    monkeypatch.setattr(config, "REMEMBER_ME_DAYS", 30)
+    bob = await make_user("bob")
+    auth = Authenticator(-7)
+    await add_passkey(bob, auth)
+    _, r = await passkey_login(app, auth)
+    assert _max_age(r) == 168 * 3600  # not remembered: SESSION_HOURS as before
+
+    async def finish(remember):
+        c = await _client(app)
+        body = auth.get((await c.post("/api/passkeys/login/begin")).json())
+        body["remember"] = remember
+        return await c.post("/api/passkeys/login/finish", json=body)
+
+    r = await finish(True)
+    assert r.status_code == 200 and _max_age(r) == 30 * 24 * 3600
+    monkeypatch.setattr(config, "REMEMBER_ME_ENABLED", False)  # the admin turned it off: the flag is ignored
+    r = await finish(True)
+    assert r.status_code == 200 and _max_age(r) == 168 * 3600

@@ -52,13 +52,22 @@ def cookie_secure(request) -> bool:
 
 
 def set_session_cookie(
-    resp, request, user, hours: int | None = None, via: str | None = None, sid: str | None = None, sso: bool = False
+    resp,
+    request,
+    user,
+    hours: int | None = None,
+    via: str | None = None,
+    sid: str | None = None,
+    sso: bool = False,
+    keep: tuple[int | None, int] | None = None,
 ) -> None:
+    """`keep` = (iat, exp) of the cookie being re-issued: the new one expires when the old one would have."""
     hours = hours or config.SESSION_HOURS
+    max_age = hours * 3600 if keep is None else max(1, keep[1] - int(time.time()))
     resp.set_cookie(
         COOKIE_NAME,
-        make_token(user.id, user.token_version, hours, via, sid, sso),
-        max_age=hours * 3600,
+        make_token(user.id, user.token_version, hours, via, sid, sso, keep),
+        max_age=max_age,
         httponly=True,
         secure=cookie_secure(request),
         samesite="lax",
@@ -75,11 +84,18 @@ def make_token(
     via: str | None = None,
     sid: str | None = None,
     sso: bool = False,
+    keep: tuple[int | None, int] | None = None,
 ) -> str:
     """`via="proxy"` marks a session minted from the trusted proxy header (see deps.current_user_any).
     `sid` ties the token to a row in user_sessions (revocable per device); old tokens have none and stay valid."""
-    exp = datetime.now(timezone.utc) + timedelta(hours=hours or config.SESSION_HOURS)
+    now = int(time.time())
+    if keep is not None:  # re-issue of a live session: same sign-in time, same expiry
+        iat, exp = keep[0], keep[1]
+    else:
+        iat, exp = now, now + int(timedelta(hours=hours or config.SESSION_HOURS).total_seconds())
     claims = {"sub": str(user_id), "ver": token_version, "exp": exp}
+    if iat is not None:  # tokens from before #91 have none and live until their exp
+        claims["iat"] = iat
     if via:
         claims["via"] = via
     if sid:
@@ -87,6 +103,18 @@ def make_token(
     if sso:  # when the identity provider last vouched for this person (see api/auth.reauth)
         claims["sso"] = int(time.time())
     return jwt.encode(claims, derive("jwt"), algorithm="HS256")
+
+
+def token_times(token: str | None) -> tuple[int | None, int] | None:
+    """(iat or None, exp) of a currently valid token."""
+    try:
+        data = jwt.decode(token or "", derive("jwt"), algorithms=["HS256"])
+    except jwt.PyJWTError:
+        return None
+    iat, exp = data.get("iat"), data.get("exp")
+    if not isinstance(exp, int):
+        return None
+    return (iat if isinstance(iat, int) else None), exp
 
 
 def token_sso_at(token: str | None) -> int | None:
@@ -154,7 +182,7 @@ def token_sid(token: str | None, verify_exp: bool = True) -> str | None:
 
 SESSION_CACHE_TTL = 30  # seconds: a revoked sid is noticed within this long (instantly in this process)
 LAST_SEEN_EVERY = 300  # seconds between last_seen_at writes per session
-_session_cache: dict[str, tuple[float, bool, int]] = {}  # sid -> (expires monotonic, valid, user id)
+_session_cache: dict[str, tuple[float, bool, int, bool]] = {}  # sid -> (expires monotonic, valid, user id, remembered)
 _signin_tasks: set[asyncio.Task] = set()
 
 
@@ -162,7 +190,7 @@ def forget_session(sid: str) -> None:
     _session_cache.pop(sid, None)
 
 
-_session_inflight: dict[str, "asyncio.Future[bool]"] = {}
+_session_inflight: dict[str, "asyncio.Future[tuple[bool, bool]]"] = {}
 _bg_tasks: set[asyncio.Task] = set()
 
 
@@ -179,8 +207,12 @@ async def _touch_last_seen(sid: str) -> None:
 
 
 async def session_valid(sid: str, user_id: int, db=None) -> bool:
-    """Is this sid a live (not revoked) session of this user? One DB read per 30 s per session, and it is also where
-    last_seen_at is refreshed (at most every 5 minutes).
+    return (await session_state(sid, user_id, db))[0]
+
+
+async def session_state(sid: str, user_id: int, db=None) -> tuple[bool, bool]:
+    """(is this sid a live, not revoked session of this user, was it remembered). One DB read per 30 s per session, and
+    it is also where last_seen_at is refreshed (at most every 5 minutes).
 
     #88: pass the caller's `db`. Opening a second pooled connection here while the request already holds one
     deadlocked the pool when a burst of requests (the app right after sign-in) all missed the cache at once.
@@ -188,12 +220,12 @@ async def session_valid(sid: str, user_id: int, db=None) -> bool:
     mono = time.monotonic()
     hit = _session_cache.get(sid)
     if hit and hit[0] > mono and hit[2] == user_id:
-        return hit[1]
+        return hit[1], hit[3]
     pending = _session_inflight.get(sid)
     if pending is not None:
-        valid = await asyncio.shield(pending)
-        return valid and _session_cache.get(sid, (0, False, None))[2] == user_id
-    fut: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
+        valid, rem = await asyncio.shield(pending)
+        return valid and _session_cache.get(sid, (0, False, None, False))[2] == user_id, rem
+    fut: asyncio.Future[tuple[bool, bool]] = asyncio.get_running_loop().create_future()
     _session_inflight[sid] = fut
     try:
         if db is not None:
@@ -202,13 +234,14 @@ async def session_valid(sid: str, user_id: int, db=None) -> bool:
             async with database.SessionLocal() as own:
                 row = await own.get(UserSession, sid)
         valid = bool(row and not row.revoked and row.user_id == user_id)
+        rem = bool(valid and row.remembered)
         stale = bool(
             valid and (datetime.now(timezone.utc) - aware(row.last_seen_at)).total_seconds() >= LAST_SEEN_EVERY
         )
         if len(_session_cache) > 5000:
             _session_cache.clear()
-        _session_cache[sid] = (mono + SESSION_CACHE_TTL, valid, user_id)
-        fut.set_result(valid)
+        _session_cache[sid] = (mono + SESSION_CACHE_TTL, valid, user_id, rem)
+        fut.set_result((valid, rem))
     except BaseException as e:
         fut.set_exception(e)
         fut.exception()  # mark retrieved: waiters re-raise it themselves
@@ -219,12 +252,12 @@ async def session_valid(sid: str, user_id: int, db=None) -> bool:
         t = asyncio.create_task(_touch_last_seen(sid))
         _bg_tasks.add(t)
         t.add_done_callback(_bg_tasks.discard)
-    return valid
+    return valid, rem
 
 
 async def _prune_sessions(db) -> None:
     now = datetime.now(timezone.utc)
-    stale = now - timedelta(hours=max(config.SESSION_HOURS, config.OIDC_SESSION_HOURS) + 24)
+    stale = now - timedelta(hours=session_horizon() + 24)
     doomed = select(UserSession.id).where(
         (UserSession.revoked.is_(True) & (UserSession.last_seen_at < now - timedelta(days=1)))
         | (UserSession.last_seen_at < stale)
@@ -239,11 +272,40 @@ def current_sid(request) -> str | None:
     return token_sid(request.cookies.get(COOKIE_NAME))
 
 
-async def create_session(db, request, user, alert: bool = True) -> UserSession:
+def lifetime_hours(remember: bool, base: int | None = None) -> int:
+    """Session length in hours. `base` is the ordinary lifetime (SESSION_HOURS, or OIDC_SESSION_HOURS for SSO).
+    Remembering only ever lengthens it, and only while the admin allows it; the client never names a duration."""
+    base = base or config.SESSION_HOURS
+    if remember and config.REMEMBER_ME_ENABLED:
+        return max(base, config.REMEMBER_ME_DAYS * 24)
+    return base
+
+
+def session_horizon() -> int:
+    """Longest session lifetime (hours) the current settings can produce. Pruning and the push cut-off both key off it."""
+    return max(config.SESSION_HOURS, config.OIDC_SESSION_HOURS, lifetime_hours(True))
+
+
+TOKEN_SLACK_S = 300
+
+
+def within_lifetime(token: str | None, remembered: bool) -> bool:
+    """Server-side lifetime check: a cookie older than the lifetime the settings allow *now* is refused, so turning the
+    feature off or lowering REMEMBER_ME_DAYS cuts existing remembered sessions at once. The cookie does not say whether
+    it came from SSO, so an ordinary session is measured against the longer of SESSION_HOURS and OIDC_SESSION_HOURS
+    (its own `exp` still ends it sooner). Tokens without `iat` (issued before #91) are only bound by `exp`."""
+    times = token_times(token)
+    if times is None or times[0] is None:
+        return True
+    limit = lifetime_hours(remembered, max(config.SESSION_HOURS, config.OIDC_SESSION_HOURS)) * 3600 + TOKEN_SLACK_S
+    return time.time() - times[0] <= limit
+
+
+async def create_session(db, request, user, alert: bool = True, remembered: bool = False) -> UserSession:
     """Record a new login. With `alert`, the user's other devices hear about it (push + in-app banner)."""
     await _prune_sessions(db)
     ua = (request.headers.get("user-agent") or "")[:200]
-    row = UserSession(id=str(uuid.uuid4()), user_id=user.id, user_agent=ua)
+    row = UserSession(id=str(uuid.uuid4()), user_id=user.id, user_agent=ua, remembered=remembered)
     db.add(row)
     await db.commit()
     if alert:
@@ -255,17 +317,24 @@ async def create_session(db, request, user, alert: bool = True) -> UserSession:
     return row
 
 
-async def issue_session(db, request, response, user, hours=None, via=None, reuse=False, sso=False) -> str:
+async def issue_session(
+    db, request, response, user, hours=None, via=None, reuse=False, sso=False, remember=False
+) -> str:
     """Set the login cookie. `reuse` keeps the caller's live session (password change, token_version bump);
-    otherwise this is a new sign-in and gets a new session."""
+    otherwise this is a new sign-in and gets a new session. `remember` ("Keep me signed in") lengthens the session
+    (see lifetime_hours); a reused session keeps the choice it was created with."""
     row = None
     if reuse and (sid := current_sid(request)):
         row = await db.get(UserSession, sid)
         if row and (row.revoked or row.user_id != user.id):
             row = None
     if row is None:
-        row = await create_session(db, request, user, alert=not reuse)
-    set_session_cookie(response, request, user, hours=hours, via=via, sid=row.id, sso=sso)
+        row = await create_session(
+            db, request, user, alert=not reuse, remembered=bool(remember and config.REMEMBER_ME_ENABLED)
+        )
+    hours = lifetime_hours(row.remembered, hours)
+    keep = token_times(request.cookies.get(COOKIE_NAME)) if reuse and current_sid(request) == row.id else None
+    set_session_cookie(response, request, user, hours=hours, via=via, sid=row.id, sso=sso, keep=keep)
     return row.id
 
 

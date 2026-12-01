@@ -1,11 +1,12 @@
 import { KeyRound } from "lucide-react";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api, type User } from "../api";
 import Logo from "../components/Logo";
 import { useApp } from "../store";
 import Provision, { provisionToken } from "./Provision";
 import { apiUrl } from "../lib/base";
 import { type MessageKey, t as translate, useT } from "../lib/i18n";
+import { rememberDefault } from "../lib/platform";
 import { conditionalSupported, isCancelled, passkeysSupported, passkeySignIn } from "../lib/webauthn";
 
 // Error codes the OIDC callback redirects with (backend/api/auth.py _oidc_fail) -> message keys.
@@ -49,6 +50,13 @@ function LoginForm() {
   const [oidc, setOidc] = useState<{ enabled: boolean; label: string } | null>(null);
   const [passkeys, setPasskeys] = useState(false);
   const [pkBusy, setPkBusy] = useState(false);
+  const [remember, setRemember] = useState(rememberDefault);
+  const [rememberMe, setRememberMe] = useState<{ enabled: boolean; days: number } | null>(null);
+  const keep = !!rememberMe?.enabled && remember; // what we ask the server for (it caps it anyway)
+  const keepRef = useRef(keep);
+  useEffect(() => {
+    keepRef.current = keep;
+  }, [keep]);
 
   // Passkeys: the server says whether they can work here (HTTPS, not switched off); the browser says whether it has them.
   useEffect(() => {
@@ -59,7 +67,7 @@ function LoginForm() {
     void conditionalSupported().then(async (ok) => {
       if (!ok || !live) return;
       try {
-        setUser(await passkeySignIn<User>({ conditional: true, signal: ctl.signal }));
+        setUser(await passkeySignIn<User>({ conditional: true, signal: ctl.signal, remember: () => keepRef.current }));
       } catch {
         /* aborted (the user typed a password or pressed the button) or dismissed: nothing to show */
       }
@@ -74,7 +82,7 @@ function LoginForm() {
     setPkBusy(true);
     setError("");
     try {
-      setUser(await passkeySignIn<User>());
+      setUser(await passkeySignIn<User>({ remember: () => keepRef.current }));
     } catch (err) {
       if (!isCancelled(err)) setError(translate("login.passkey.failed"));
     } finally {
@@ -89,11 +97,13 @@ function LoginForm() {
         default_login?: { username: string; password: string };
         oidc?: { enabled: boolean; label: string };
         passkeys?: boolean;
+        remember_me?: { enabled: boolean; days: number };
       }>("/api/auth/hint")
       .then((r) => {
         setFirstRun(!!r.first_run);
         setLegacy(r.default_login ?? null);
         if (r.oidc?.enabled) setOidc(r.oidc);
+        if (r.remember_me) setRememberMe(r.remember_me);
         setPasskeys(!!r.passkeys && passkeysSupported());
       })
       .catch(() => {});
@@ -111,7 +121,7 @@ function LoginForm() {
     setBusy(true);
     setError("");
     try {
-      setUser(await api.post<User>("/api/auth/login", { username, password, ...(needTotp ? { totp } : {}) }));
+      setUser(await api.post<User>("/api/auth/login", { username, password, ...(needTotp ? { totp } : {}), ...(keep ? { remember: true } : {}) }));
     } catch (err) {
       const msg = (err as Error).message;
       if (msg === "totp_required") {
@@ -133,7 +143,7 @@ function LoginForm() {
         </div>
         {oidc && (
           <>
-            <a href={apiUrl("/api/auth/oidc/start")} className="btn-primary block w-full text-center">
+            <a href={apiUrl(keep ? "/api/auth/oidc/start?remember=1" : "/api/auth/oidc/start")} className="btn-primary block w-full text-center">
               {t("login.signInWith", { label: oidc.label })}
             </a>
             <p className="text-center text-xs text-muted">{t("login.orUseAccount")}</p>
@@ -192,6 +202,12 @@ function LoginForm() {
               required
             />
           </div>
+        )}
+        {rememberMe?.enabled && (
+          <label className="flex items-center gap-2 text-sm" htmlFor="remember">
+            <input id="remember" type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+            {t("login.remember", { days: rememberMe.days })}
+          </label>
         )}
         {error && <p className="text-sm text-danger">{error}</p>}
         <button className="btn-primary w-full" disabled={busy}>

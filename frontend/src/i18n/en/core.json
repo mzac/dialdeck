@@ -61,6 +61,7 @@
   "dialer.call": "Call",
   "dialer.redial": "Redial {number}",
   "dialer.delete": "Delete",
+  "login.remember": "Keep me signed in for {days} days",
   "login.signInWith": "Sign in with {label}",
   "login.orUseAccount": "or use a DialDeck account",
   "login.firstRunDefault": "First run: sign in as {user} with the password {pass}, then choose a new one.",
