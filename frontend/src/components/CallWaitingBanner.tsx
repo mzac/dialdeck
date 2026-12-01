@@ -4,6 +4,7 @@ import { displayName } from "../lib/contacts";
 import { phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
 import { useT } from "../lib/i18n";
+import Ltr from "./Ltr";
 
 /** A second call rang while you are on one: a banner, not a full-screen takeover. */
 export default function CallWaitingBanner() {
@@ -18,7 +19,7 @@ export default function CallWaitingBanner() {
         <div className="text-xs tracking-wide text-white/60 uppercase">{t("incoming.waiting")}</div>
         <div className="truncate text-lg">{name}</div>
         <div className="truncate text-sm text-white/60">
-          {waiting.remote !== name ? waiting.remote : ""}
+          {waiting.remote !== name ? <Ltr>{waiting.remote}</Ltr> : ""}
           {multi && waiting.line ? `${waiting.remote !== name ? " · " : ""}${t("incoming.waitingTo", { line: waiting.line })}` : ""}
         </div>
         <div className="mt-3 grid grid-cols-3 gap-2 text-sm font-medium">

@@ -20,8 +20,8 @@ MORE = re.compile("^More actions for ")
 
 def _open_recents(page):
     page.get_by_role("button", name=re.compile(r"(^|\s)Recents$")).first.click()
-    # The sub-tab's text is lowercase ("recents", capitalised by CSS); the tab bar's is "Recents". Exact + case match.
-    page.get_by_role("button", name="recents", exact=True).click()
+    # The sub-tab is role=tab (the tab bar entry is a button), so the two cannot collide.
+    page.get_by_role("tab", name="Recents", exact=True).click()
     page.get_by_label("Recent calls").wait_for(timeout=15000)
 
 

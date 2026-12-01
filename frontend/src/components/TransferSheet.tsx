@@ -1,7 +1,9 @@
 import { type Session, type URI, UserAgent } from "sip.js";
 import { PhoneForwarded, PhoneOutgoing, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { t as tr, useT } from "../lib/i18n";
 import { humanSipError } from "../lib/sipErrors";
+import Ltr from "./Ltr";
 import { useApp } from "../store";
 import { initials } from "./FavoritesStrip";
 import Sheet from "./Sheet";
@@ -15,7 +17,7 @@ const refuse = (code: number, reason: string) => humanSipError(code, reason).tit
  */
 export async function referSession(session: Session, to: URI | Session, alsoEnd: Session[] = []): Promise<void> {
   await new Promise<void>((resolve, reject) => {
-    const timer = window.setTimeout(() => done(new Error(`Transfer failed: ${refuse(408, "")}`)), 20000);
+    const timer = window.setTimeout(() => done(new Error(tr("call.transfer.failedWith", { reason: refuse(408, "") }))), 20000);
     const done = (err?: Error) => {
       clearTimeout(timer);
       if (err) reject(err);
@@ -23,7 +25,7 @@ export async function referSession(session: Session, to: URI | Session, alsoEnd:
     };
     void session
       .refer(to as URI, {
-        requestDelegate: { onReject: (r) => done(new Error(`Transfer failed: ${refuse(r.message.statusCode ?? 0, r.message.reasonPhrase ?? "")}`)) },
+        requestDelegate: { onReject: (r) => done(new Error(tr("call.transfer.failedWith", { reason: refuse(r.message.statusCode ?? 0, r.message.reasonPhrase ?? "") }))) },
         // Asterisk reports progress with NOTIFY (message/sipfrag).
         onNotify: (n) => {
           n.accept();
@@ -33,7 +35,7 @@ export async function referSession(session: Session, to: URI | Session, alsoEnd:
             for (const s of [session, ...alsoEnd]) void s.bye().catch(() => {});
             done();
           } else if (code >= 300) {
-            done(new Error(`Transfer failed: ${refuse(code, "")}`));
+            done(new Error(tr("call.transfer.failedWith", { reason: refuse(code, "") })));
           }
         },
       })
@@ -47,7 +49,7 @@ export async function referSession(session: Session, to: URI | Session, alsoEnd:
  */
 export async function transferSession(session: Session, target: string, domain: string): Promise<void> {
   const uri = UserAgent.makeURI(`sip:${encodeURIComponent(target)}@${domain}`);
-  if (!uri) throw new Error("Invalid number");
+  if (!uri) throw new Error(tr("call.transfer.invalid"));
   await referSession(session, uri);
 }
 
@@ -57,21 +59,24 @@ export type TransferMode = "now" | "consult";
 
 /** Bottom sheet: type a number or pick a favorite, then `Transfer now` (blind) or `Consult first` (attended). */
 export default function TransferSheet({ onTransfer, onClose }: { onTransfer: (target: string, mode: TransferMode) => Promise<void> | void; onClose: () => void }) {
+  const t = useT();
   const favorites = useApp((s) => s.favorites);
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => inputRef.current?.focus(), []);
   const [number, setNumber] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   const go = async (raw: string, mode: TransferMode) => {
     const target = clean(raw);
-    if (!/^[0-9A-Za-z+*#]{1,64}$/.test(target)) return setError("Enter a number or extension");
+    if (!/^[0-9A-Za-z+*#]{1,64}$/.test(target)) return setError(t("call.transfer.enter"));
     setBusy(true);
     setError("");
     try {
       await onTransfer(target, mode);
       onClose();
     } catch (e) {
-      setError((e as Error).message || "Transfer failed");
+      setError((e as Error).message || t("call.list.transferFailed"));
     } finally {
       setBusy(false);
     }
@@ -79,7 +84,7 @@ export default function TransferSheet({ onTransfer, onClose }: { onTransfer: (ta
 
   return (
     <Sheet
-      label="Transfer call"
+      label={t("call.transfer.title")}
       z="z-50"
       onClose={onClose}
       onSubmit={(e) => {
@@ -88,21 +93,21 @@ export default function TransferSheet({ onTransfer, onClose }: { onTransfer: (ta
       }}
     >
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">Transfer call</h2>
-          <button type="button" aria-label="Close" className="p-2 text-muted" onClick={onClose}>
+          <h2 className="text-lg font-semibold">{t("call.transfer.title")}</h2>
+          <button type="button" aria-label={t("common.close")} className="p-2 text-muted" onClick={onClose}>
             <X size={20} />
           </button>
         </div>
-        <input className="input" type="tel" inputMode="tel" autoFocus placeholder="Number or extension" value={number} onChange={(e) => setNumber(e.target.value)} />
+        <input className="input" type="tel" inputMode="tel" ref={inputRef} placeholder={t("call.transfer.placeholder")} aria-label={t("call.transfer.placeholder")} value={number} onChange={(e) => setNumber(e.target.value)} />
         {favorites.length > 0 && (
           <ul className="max-h-48 divide-y divide-border overflow-y-auto rounded-xl bg-surface-2">
             {favorites.map((f) => (
               <li key={f.id}>
-                <button type="button" disabled={busy} className="flex w-full items-center gap-3 px-3 py-2 text-left disabled:opacity-50" onClick={() => setNumber(f.number)}>
+                <button type="button" disabled={busy} className="flex w-full items-center gap-3 px-3 py-2 text-start disabled:opacity-50" aria-label={t("call.transfer.pick", { name: f.name, number: f.number })} onClick={() => setNumber(f.number)}>
                   <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent/15 text-xs font-semibold text-accent">{initials(f.name)}</span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">{f.name}</span>
-                    <span className="block truncate text-xs text-muted">{f.number}</span>
+                    <Ltr className="block truncate text-xs text-muted">{f.number}</Ltr>
                   </span>
                 </button>
               </li>
@@ -112,13 +117,13 @@ export default function TransferSheet({ onTransfer, onClose }: { onTransfer: (ta
         {error && <p className="text-sm text-danger">{error}</p>}
         <div className="grid grid-cols-2 gap-2">
           <button className="btn-primary" disabled={busy || !number.trim()}>
-            <PhoneForwarded size={18} /> Transfer now
+            <PhoneForwarded size={18} className="rtl:-scale-x-100" /> {t("call.transfer.now")}
           </button>
           <button type="button" className="btn bg-surface-2" disabled={busy || !number.trim()} onClick={() => void go(number, "consult")}>
-            <PhoneOutgoing size={18} /> Consult first
+            <PhoneOutgoing size={18} className="rtl:-scale-x-100" /> {t("call.transfer.consult")}
           </button>
         </div>
-        <p className="text-xs text-muted">Consult first holds this call and dials the number, so you can talk before completing the transfer.</p>
+        <p className="text-xs text-muted">{t("call.transfer.consultHelp")}</p>
     </Sheet>
   );
 }

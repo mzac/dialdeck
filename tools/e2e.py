@@ -771,11 +771,11 @@ def main() -> int:
             # transition overlay and is lost (the reload would then stay on #phone).
             expect(alice.get_by_label("Number", exact=True)).to_be_visible(timeout=15000)
             alice.get_by_role("button", name=re.compile(r"(^|\s)Recents$")).click()
-            expect(alice.get_by_role("button", name=re.compile(r"^favorites$", re.I))).to_be_visible(timeout=15000)
+            expect(alice.get_by_role("tab", name="Favorites", exact=True)).to_be_visible(timeout=15000)
             alice.reload()
             try:
                 # Exact: a plain "Favorites" also matches every row's "Add to favorites" star once history loads.
-                expect(alice.get_by_role("button", name=re.compile(r"^favorites$", re.I))).to_be_visible(timeout=60000)  # full reload: slow on CI
+                expect(alice.get_by_role("tab", name="Favorites", exact=True)).to_be_visible(timeout=60000)  # full reload: slow on CI
                 ok_reload = alice.url.endswith("#recents")
                 alice.go_back()
                 expect(alice.get_by_label("Number")).to_be_visible(timeout=30000)

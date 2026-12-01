@@ -36,6 +36,9 @@ import type adminboard from "../i18n/en/adminboard.json";
 import type modes from "../i18n/en/modes.json";
 import type errors from "../i18n/en/errors.json";
 import type shell from "../i18n/en/shell.json";
+import type callNs from "../i18n/en/call.json";
+import type recents from "../i18n/en/recents.json";
+import type contacts from "../i18n/en/contacts.json";
 
 export type MessageKey =
   | keyof typeof core
@@ -59,7 +62,10 @@ export type MessageKey =
   | keyof typeof adminboard
   | keyof typeof modes
   | keyof typeof errors
-  | keyof typeof shell;
+  | keyof typeof shell
+  | keyof typeof callNs
+  | keyof typeof recents
+  | keyof typeof contacts;
 
 export type Params = Record<string, string | number>;
 export type RichParams = Record<string, string | number | ReactNode>;

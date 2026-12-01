@@ -1,8 +1,10 @@
 import { useEffect, useRef } from "react";
+import { useT } from "../lib/i18n";
 import { acquireMic } from "../lib/micMonitor";
 
 /** Tiny live input meter (role="meter"). Mount it only while the mic is in use; it releases the analyser on unmount. */
 export default function MicLevel({ muted = false, className = "" }: { muted?: boolean; className?: string }) {
+  const t = useT();
   const bar = useRef<HTMLSpanElement>(null);
   const root = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -16,7 +18,7 @@ export default function MicLevel({ muted = false, className = "" }: { muted?: bo
     <span
       ref={root}
       role="meter"
-      aria-label="Microphone level"
+      aria-label={t("call.micLevel")}
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={0}

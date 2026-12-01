@@ -1,6 +1,7 @@
 import { BookUser, Download, GitMerge, Phone, Plus, Upload } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Avatar from "../components/Avatar";
+import Ltr from "../components/Ltr";
 import AzScrubber from "../components/AzScrubber";
 import EmptyState from "../components/EmptyState";
 import PullToRefresh from "../components/PullToRefresh";
@@ -87,18 +88,18 @@ export default function Contacts() {
     <div className="mx-auto max-w-2xl p-4">
       <div className="mb-3 flex items-center gap-2">
         <input
-          aria-label="Search contacts"
+          aria-label={t("contacts.search")}
           type="search"
           className="input min-w-0 flex-1"
-          placeholder="Search contacts"
+          placeholder={t("contacts.search")}
           value={q}
           onChange={(e) => setQ(e.target.value)}
         />
-        <button aria-label="Import contacts" className="btn-ghost shrink-0 p-2.5" onClick={() => setImporting(true)}>
+        <button aria-label={t("contacts.import")} className="btn-ghost shrink-0 p-2.5" onClick={() => setImporting(true)}>
           <Upload size={20} />
         </button>
         <button
-          aria-label="Export contacts"
+          aria-label={t("contacts.export")}
           className="btn-ghost shrink-0 p-2.5"
           disabled={contacts.length === 0}
           onClick={() => {
@@ -108,7 +109,7 @@ export default function Contacts() {
         >
           <Download size={20} />
         </button>
-        <button aria-label="Add contact" className="btn-primary shrink-0 p-2.5" onClick={() => openAddContact()}>
+        <button aria-label={t("contacts.add")} className="btn-primary shrink-0 p-2.5" onClick={() => openAddContact()}>
           <Plus size={20} />
         </button>
       </div>
@@ -128,9 +129,9 @@ export default function Contacts() {
         </div>
       )}
       {contacts.length > 0 && (
-        <p className="mb-2 text-right text-xs text-muted">
+        <p className="mb-2 text-end text-xs text-muted">
           <button className="underline" onClick={() => downloadExport("csv").catch((e) => setExportErr((e as Error).message))}>
-            Export as CSV
+            {t("contacts.exportCsv")}
           </button>
         </p>
       )}
@@ -143,18 +144,18 @@ export default function Contacts() {
           action={{ label: t("motion.empty.contactsAction"), onClick: () => setImporting(true) }}
         />
       )}
-      {contacts.length > 0 && groups.length === 0 && srcGroups.length === 0 && <p className="py-8 text-center text-muted">No matches.</p>}
+      {contacts.length > 0 && groups.length === 0 && srcGroups.length === 0 && <p className="py-8 text-center text-muted">{t("contacts.noMatches")}</p>}
       {shown.map(([letter, list]) => (
         <section key={letter} id={`az-${letter}`} aria-label={t("directory.az.section", { letter })} className="scroll-mt-1">
           <h2 className="sticky top-0 z-10 bg-bg/95 px-1 py-1 text-xs font-semibold text-muted backdrop-blur">{letter}</h2>
           <ul className="card mb-3 divide-y divide-border overflow-hidden">
             {list.map((c) => (
               <li key={c.id}>
-                <button className="row-h flex w-full items-center gap-3 px-3 py-2.5 text-left" onClick={() => setOpen({ id: c.id })}>
+                <button className="row-h flex w-full items-center gap-3 px-3 py-2.5 text-start" onClick={() => setOpen({ id: c.id })}>
                   <Avatar name={c.name} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{c.name}</span>
-                    <span className="block truncate text-xs text-muted">{c.company || c.numbers[0]?.number || ""}</span>
+                    <span className="block truncate text-xs text-muted">{c.company || (c.numbers[0] ? <Ltr>{c.numbers[0].number}</Ltr> : "")}</span>
                   </span>
                 </button>
               </li>
@@ -164,7 +165,7 @@ export default function Contacts() {
       ))}
       {total > limit && (
         <button className="btn-ghost w-full" onClick={() => setLimit((n) => n + CHUNK)}>
-          Show more ({total - limit} more)
+          {t("contacts.showMore", { n: total - limit })}
         </button>
       )}
       {srcGroups.map((s) => (
@@ -173,12 +174,12 @@ export default function Contacts() {
           <ul className="card mb-3 divide-y divide-border overflow-hidden">
             {s.contacts.map((c) => (
               <li key={c.id} className="flex items-center">
-                <button className="row-h flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left" onClick={() => setOpen({ id: c.id, source: s.id })}>
+                <button className="row-h flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-start" onClick={() => setOpen({ id: c.id, source: s.id })}>
                   <Avatar name={c.name} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{c.name}</span>
                     <span className="block truncate text-xs text-muted">
-                      {badgeLabel(c.badge ?? s.badge)} · {c.company || c.numbers[0]?.number || ""}
+                      {badgeLabel(c.badge ?? s.badge)} · {c.company || (c.numbers[0] ? <Ltr>{c.numbers[0].number}</Ltr> : "")}
                     </span>
                   </span>
                 </button>
@@ -186,7 +187,7 @@ export default function Contacts() {
                   <button
                     aria-label={t("directory.callUser", { name: c.name, number: c.numbers[0].number })}
                     disabled={reg !== "registered"}
-                    className="mr-2 rounded-full bg-ok/15 p-2.5 text-ok disabled:opacity-40"
+                    className="me-2 rounded-full bg-ok/15 p-2.5 text-ok disabled:opacity-40"
                     onClick={() => void phone.dialConfirm(c.numbers[0].number)}
                   >
                     <Phone size={20} />
