@@ -92,14 +92,14 @@ export default function TotpSetup() {
       icon={KeyRound}
       help={
         enabled
-          ? "On. Signing in with your password also asks for a code from your authenticator app."
-          : "Ask for a 6-digit code from an authenticator app when signing in with a password."
+          ? t("auth.totp.helpOn")
+          : t("auth.totp.helpOff")
       }
     >
 
       {!enabled && !pending && !starting && (
         <button className="btn-ghost" onClick={() => setStarting(true)} disabled={busy}>
-          Set up
+          {t("auth.totp.setup")}
         </button>
       )}
 
@@ -107,7 +107,7 @@ export default function TotpSetup() {
         <form onSubmit={start} className="space-y-3">
           <div>
             <label className="label" htmlFor="totp-setup-pw">
-              Your password
+              {t("settings.backup.password")}
             </label>
             <input
               id="totp-setup-pw"
@@ -121,7 +121,7 @@ export default function TotpSetup() {
           </div>
           <div className="flex gap-2">
             <button className="btn-primary" disabled={busy}>
-              Continue
+              {t("auth.totp.continue")}
             </button>
             <button
               type="button"
@@ -131,7 +131,7 @@ export default function TotpSetup() {
                 setPassword("");
               }}
             >
-              Cancel
+              {t("shell.common.cancel")}
             </button>
           </div>
         </form>
@@ -140,20 +140,20 @@ export default function TotpSetup() {
       {!enabled && pending && (
         <form onSubmit={enable} className="space-y-3">
           <p className="text-sm">
-            In your authenticator app (Google Authenticator, Aegis, 1Password…) add an account by entering this key:
+            {t("auth.totp.addKey")}
           </p>
-          <code className="block break-all rounded-xl bg-surface-2 p-3 text-sm select-all">{pending.secret}</code>
+          <code dir="ltr" className="block break-all rounded-xl bg-surface-2 p-3 text-start text-sm select-all">{pending.secret}</code>
           <div className="flex gap-2">
             <button type="button" className="btn-ghost" onClick={() => copy(pending.secret)}>
-              {copied ? "Copied" : "Copy key"}
+              {copied ? t("about.copied") : t("auth.totp.copyKey")}
             </button>
             <a className="btn-ghost" href={pending.uri}>
-              Open in app
+              {t("auth.totp.open")}
             </a>
           </div>
           <div>
             <label className="label" htmlFor="totp-code">
-              Then enter the 6-digit code it shows
+              {t("auth.totp.thenCode")}
             </label>
             <input
               id="totp-code"
@@ -168,10 +168,10 @@ export default function TotpSetup() {
           </div>
           <div className="flex gap-2">
             <button className="btn-primary" disabled={busy}>
-              Turn on
+              {t("auth.totp.turnOn")}
             </button>
             <button type="button" className="btn-ghost" onClick={() => setPending(null)}>
-              Cancel
+              {t("shell.common.cancel")}
             </button>
           </div>
         </form>
@@ -179,7 +179,7 @@ export default function TotpSetup() {
 
       {enabled && !asking && (
         <button className="btn-ghost text-danger" onClick={() => setAsking(true)}>
-          Turn off
+          {t("auth.totp.turnOff")}
         </button>
       )}
 
@@ -187,7 +187,7 @@ export default function TotpSetup() {
         <form onSubmit={disable} className="space-y-3">
           <div>
             <label className="label" htmlFor="totp-pw">
-              Your password
+              {t("settings.backup.password")}
             </label>
             <input
               id="totp-pw"
@@ -201,7 +201,7 @@ export default function TotpSetup() {
           </div>
           <div>
             <label className="label" htmlFor="totp-off-code">
-              Current 6-digit code
+              {t("auth.totp.current")}
             </label>
             <input
               id="totp-off-code"
@@ -216,10 +216,10 @@ export default function TotpSetup() {
           </div>
           <div className="flex gap-2">
             <button className="btn-primary" disabled={busy}>
-              Turn off
+              {t("auth.totp.turnOff")}
             </button>
             <button type="button" className="btn-ghost" onClick={() => setAsking(false)}>
-              Cancel
+              {t("shell.common.cancel")}
             </button>
           </div>
         </form>

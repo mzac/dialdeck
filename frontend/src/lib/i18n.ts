@@ -39,6 +39,9 @@ import type shell from "../i18n/en/shell.json";
 import type callNs from "../i18n/en/call.json";
 import type recents from "../i18n/en/recents.json";
 import type contacts from "../i18n/en/contacts.json";
+import type settingsNs from "../i18n/en/settings.json";
+import type adminNs from "../i18n/en/admin.json";
+import type authNs from "../i18n/en/auth.json";
 
 export type MessageKey =
   | keyof typeof core
@@ -65,7 +68,10 @@ export type MessageKey =
   | keyof typeof shell
   | keyof typeof callNs
   | keyof typeof recents
-  | keyof typeof contacts;
+  | keyof typeof contacts
+  | keyof typeof settingsNs
+  | keyof typeof adminNs
+  | keyof typeof authNs;
 
 export type Params = Record<string, string | number>;
 export type RichParams = Record<string, string | number | ReactNode>;

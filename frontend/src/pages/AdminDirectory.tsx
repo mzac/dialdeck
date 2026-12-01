@@ -68,7 +68,7 @@ export default function AdminDirectory() {
       <ul className="card divide-y divide-border overflow-hidden">
         {rows.map((r) => (
           <li key={r.id} className="flex items-center gap-2 px-3 py-2.5">
-            <button className="min-w-0 flex-1 text-left" onClick={() => setDraft({ ...r })}>
+            <button className="min-w-0 flex-1 text-start" onClick={() => setDraft({ ...r })}>
               <span className="block truncate font-medium">{r.name}</span>
               <span className="block truncate text-xs text-muted">{r.numbers.map((n) => n.number).join(", ")}</span>
             </button>

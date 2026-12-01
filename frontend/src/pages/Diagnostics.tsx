@@ -8,7 +8,8 @@ import RingCheck, { takeRingCheckRequest } from "../components/RingCheck";
 import { IOS_FACTS, IOS_TIPS, installSteps, isIOS } from "../lib/platform";
 import { phone, usePhone } from "../phone/engine";
 import { useApp } from "../store";
-import { useT } from "../lib/i18n";
+import { getLanguage, tRich, useT } from "../lib/i18n";
+import Ltr from "../components/Ltr";
 
 /** Built-in loopback extension (render.ECHO_TEST_EXTEN): answered and echoed by DialDeck itself, never sent to the PBX. */
 const ECHO_TEST_EXTEN = "*7979";
@@ -37,37 +38,37 @@ export default function Diagnostics() {
   }, [loadStatus]);
 
   const rows: [string, string][] = [
-    ["Phone server (Asterisk)", status?.asterisk ?? "…"],
-    ["Browser → DialDeck", `${reg}${regError ? ` · ${regError}` : ""}`],
-    ["WebSocket", `${phone.uaConnected ? "open" : "closed"} · ${phone.wsUrl || "-"}`],
-    ["DialDeck → PBX", upstream ? `${upstream.upstream} · ${upstream.browsers} device(s) on this account` : "-"],
+    [t("admin.status.server"), status?.asterisk ?? "…"],
+    [t("diag.page.browserToApp"), `${reg}${regError ? ` · ${regError}` : ""}`],
+    [t("diag.page.websocket"), `${phone.uaConnected ? t("diag.page.open") : t("diag.page.closed")} · ${phone.wsUrl || "-"}`],
+    [t("diag.page.appToPbx"), upstream ? t("diag.page.upstream", { state: upstream.upstream, n: upstream.browsers }) : "-"],
     [
-      "Account",
+      t("diag.page.account"),
       profile
         ? `${profile.username}@${profile.server_host}${profile.server_port_explicit === false ? "" : `:${profile.server_port}`}/${profile.transport}`
-        : "none",
+        : t("diag.page.none"),
     ],
-    ...(upstream?.srv ? [["DNS SRV", t("diag.srv", { target: upstream.srv.target, port: upstream.srv.port })] as [string, string]] : []),
-    ["PBX codecs", profile?.codecs.join(", ") ?? "-"],
-    ["ICE servers", phone.iceServers.map((s) => String(s.urls)).join(", ") || "none (direct)"],
-    ["Secure context", window.isSecureContext ? "yes" : "NO: microphone will be blocked (use HTTPS)"],
-    ["Version", version || "…"],
-    ["Browser", navigator.userAgent],
+    ...(upstream?.srv ? [[t("diag.page.srvLabel"), t("diag.srv", { target: upstream.srv.target, port: upstream.srv.port })] as [string, string]] : []),
+    [t("diag.page.codecs"), profile?.codecs.join(", ") ?? "-"],
+    [t("diag.page.ice"), phone.iceServers.map((s) => String(s.urls)).join(", ") || t("diag.page.iceNone")],
+    [t("diag.page.secure"), window.isSecureContext ? t("diag.page.yes") : t("diag.page.insecure")],
+    [t("about.version"), version || "…"],
+    [t("diag.page.browser"), navigator.userAgent],
   ];
 
   return (
     <div className="mx-auto max-w-2xl space-y-4 p-4 pb-10">
-      <SubPageHeader title="Diagnostics" onBack={() => (prevPage === "settings" ? backToSettings() : setPage(prevPage && prevPage !== "diag" ? prevPage : "phone"))} />
+      <SubPageHeader title={t("settings.row.diag")} onBack={() => (prevPage === "settings" ? backToSettings() : setPage(prevPage && prevPage !== "diag" ? prevPage : "phone"))} />
 
       {user?.role === "admin" && (
         <button className="btn-ghost w-full" onClick={() => setPage("logs")}>
-          Logs (admin)
+          {t("diag.page.logs")}
         </button>
       )}
 
       {ringFor === null ? (
         <button className="btn-ghost w-full" onClick={() => setRingFor("")}>
-          Why didn't it ring?
+          {t("diag.page.whyNoRing")}
         </button>
       ) : (
         <RingCheck remote={ringFor} />
@@ -75,27 +76,27 @@ export default function Diagnostics() {
 
       {isIOS() && <IosGuide />}
 
-      <Section title="Connection">
+      <Section title={t("diag.page.connection")}>
         {rows.map(([k, v]) => (
           <Row key={k} k={k} v={v} />
         ))}
       </Section>
 
-      <Section title={call ? `Live call · ${call.remote} · ${call.state}` : "Live call"}>
+      <Section title={call ? t("diag.page.liveCallWith", { remote: call.remote, state: call.state }) : t("diag.page.liveCall")}>
         {stats ? (
           <>
-            <Row k="Codec (browser leg)" v={stats.codec || "-"} />
-            <Row k="Sent / received" v={`${kb(stats.bytesSent)} / ${kb(stats.bytesReceived)}`} />
+            <Row k={t("diag.page.codecBrowser")} v={stats.codec || "-"} />
+            <Row k={t("diag.page.sentRecv")} v={`${kb(stats.bytesSent)} / ${kb(stats.bytesReceived)}`} />
             <Row
-              k="Packets received / lost"
+              k={t("diag.page.packets")}
               v={`${stats.packetsReceived} / ${stats.packetsLost}${stats.packetsReceived ? ` (${((stats.packetsLost / (stats.packetsReceived + stats.packetsLost)) * 100).toFixed(1)}%)` : ""}`}
             />
-            <Row k="Jitter / round trip" v={`${stats.jitterMs} ms / ${stats.rttMs} ms`} />
-            <Row k="Media path (local → remote)" v={`${stats.localCandidate || "?"} → ${stats.remoteCandidate || "?"}`} />
-            {stats.bytesReceived === 0 && <p className="px-4 py-2 text-sm text-warn">No audio received yet. See EXTERNAL_IP / UDP ports in the docs.</p>}
+            <Row k={t("diag.page.jitter")} v={`${stats.jitterMs} ms / ${stats.rttMs} ms`} />
+            <Row k={t("diag.page.mediaPath")} v={`${stats.localCandidate || "?"} → ${stats.remoteCandidate || "?"}`} />
+            {stats.bytesReceived === 0 && <p className="px-4 py-2 text-sm text-warn">{t("diag.page.noAudio")}</p>}
           </>
         ) : (
-          <p className="px-4 py-3 text-sm text-muted">No call in progress. Start a call and come back here (you can switch pages during a call).</p>
+          <p className="px-4 py-3 text-sm text-muted">{t("diag.page.noCall")}</p>
         )}
       </Section>
 
@@ -105,7 +106,7 @@ export default function Diagnostics() {
 
       <NetworkTest />
 
-      <Section title="Audio test (echo)">
+      <Section title={t("diag.page.echoTitle")}>
         <div className="space-y-3 px-4 py-3">
           <button
             className="btn-ghost w-full"
@@ -115,25 +116,23 @@ export default function Diagnostics() {
               void phone.dial(ECHO_TEST_EXTEN);
             }}
           >
-            Test audio (echo)
+            {t("diag.page.echoBtn")}
           </button>
           <p className="text-xs text-muted">
-            You should hear yourself. If not, the problem is between this browser and DialDeck (EXTERNAL_IP / UDP ports / TURN). If yes but PBX
-            calls have no audio, check the PBX side.
+            {t("diag.page.echoHelp")}
           </p>
           <p className="text-xs text-muted">
-            PBX echo test: many PBXs offer one on <code>*43</code> (DialDeck does not intercept it), so you can dial it normally to test the full
-            path browser → DialDeck → PBX. DialDeck's own test is <code>{ECHO_TEST_EXTEN}</code>.
+            {tRich("diag.page.echoPbx", { pbx: <Ltr as="code">*43</Ltr>, own: <Ltr as="code">{ECHO_TEST_EXTEN}</Ltr> })}
           </p>
         </div>
       </Section>
 
-      <Section title="Recent phone events">
+      <Section title={t("diag.page.events")}>
         <div className="max-h-64 overflow-y-auto px-4 py-2 font-mono text-xs">
-          {log.length === 0 && <p className="text-muted">Nothing yet.</p>}
+          {log.length === 0 && <p className="text-muted">{t("diag.page.nothing")}</p>}
           {[...log].reverse().map((e, i) => (
             <div key={i} className="py-0.5">
-              <span className="text-muted">{new Date(e.t).toLocaleTimeString()}</span> {e.msg}
+              <span className="text-muted">{new Date(e.t).toLocaleTimeString(getLanguage())}</span> {e.msg}
             </div>
           ))}
         </div>
@@ -141,7 +140,7 @@ export default function Diagnostics() {
 
       <div className="flex gap-3">
         <button className="btn-ghost flex-1" onClick={() => activeProfileId && void phone.connect(activeProfileId, true)}>
-          Re-register
+          {t("diag.page.reregister")}
         </button>
         <button
           className="btn-ghost flex-1"
@@ -150,7 +149,7 @@ export default function Diagnostics() {
             void navigator.clipboard?.writeText(text);
           }}
         >
-          Copy report
+          {t("diag.page.copyReport")}
         </button>
       </div>
     </div>
@@ -181,6 +180,7 @@ function Row({ k, v }: { k: string; v: string }) {
 
 /** Live microphone level, to rule out "the other side can't hear me" on this device. */
 function MicTest() {
+  const t = useT();
   const [level, setLevel] = useState<number | null>(null);
   const [error, setError] = useState("");
   const stop = useRef<() => void>(() => {});
@@ -211,25 +211,25 @@ function MicTest() {
         setLevel(null);
       };
     } catch (e) {
-      setError(`Microphone unavailable: ${(e as Error).message}`);
+      setError(t("diag.rec.error", { error: (e as Error).message }));
     }
   }
 
   return (
-    <Section title="Microphone">
+    <Section title={t("settings.audio.mic")}>
       <div className="space-y-3 px-4 py-3">
         {level === null ? (
           <button className="btn-ghost w-full" onClick={start}>
-            <Mic size={18} /> Test microphone
+            <Mic size={18} aria-hidden="true" /> {t("settings.mic.test")}
           </button>
         ) : (
           <>
             <div className="h-3 overflow-hidden rounded-full bg-surface-2">
               <div className="h-full bg-ok transition-[width] duration-75" style={{ width: `${Math.round(level * 100)}%` }} />
             </div>
-            <p className="text-xs text-muted">Speak: the bar should move.</p>
+            <p className="text-xs text-muted">{t("diag.page.speak")}</p>
             <button className="btn-ghost w-full" onClick={() => stop.current()}>
-              Stop
+              {t("diag.page.stop")}
             </button>
           </>
         )}
@@ -241,25 +241,26 @@ function MicTest() {
 
 /** Honest iOS guidance: what a web app can and cannot do there. */
 function IosGuide() {
+  const t = useT();
   const steps = installSteps();
   return (
-    <Section title="iPhone and iPad: what to expect">
+    <Section title={t("diag.page.iosTitle")}>
       <div className="space-y-3 px-4 py-3 text-sm">
-        <ul className="list-disc space-y-1 pl-5 text-muted">
+        <ul className="list-disc space-y-1 ps-5 text-muted">
           {IOS_FACTS.map((f) => (
             <li key={f}>{f}</li>
           ))}
         </ul>
-        <p className="font-medium">Best settings</p>
-        <ul className="list-disc space-y-1 pl-5">
+        <p className="font-medium">{t("diag.page.iosBest")}</p>
+        <ul className="list-disc space-y-1 ps-5">
           {IOS_TIPS.map((f) => (
             <li key={f}>{f}</li>
           ))}
         </ul>
         {steps && (
           <>
-            <p className="font-medium">Install to the Home Screen</p>
-            <ol className="list-decimal space-y-1 pl-5">
+            <p className="font-medium">{t("diag.page.iosInstall")}</p>
+            <ol className="list-decimal space-y-1 ps-5">
               {steps.map((f) => (
                 <li key={f}>{f}</li>
               ))}

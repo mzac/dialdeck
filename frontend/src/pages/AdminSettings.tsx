@@ -6,10 +6,10 @@ import { type MessageKey, useT } from "../lib/i18n";
 import HelpTip from "../components/HelpTip";
 import LdapSection from "../components/settings/LdapSection";
 
-const APPLY_NOTE: Record<SettingItem["apply"], string> = {
+const APPLY_NOTE: Record<SettingItem["apply"], MessageKey | ""> = {
   live: "",
-  rtp_reload: "Applies to new calls after you apply media settings.",
-  asterisk_restart: "Needs a phone-server restart (never drops calls unless you choose Restart now).",
+  rtp_reload: "admin.settings.apply.rtp",
+  asterisk_restart: "admin.settings.apply.restart",
 };
 
 const TIPS: Record<string, MessageKey> = {
@@ -51,7 +51,7 @@ function Field({
           disabled={disabled}
           onChange={(e) => onChange(e.target.checked === item.value ? undefined : e.target.checked)}
         />
-        <span className="text-sm">{shown === true ? "On" : "Off"}</span>
+        <span className="text-sm">{shown === true ? t("admin.settings.on") : t("admin.settings.off")}</span>
       </label>
     );
   } else if (item.type === "enum") {
@@ -64,7 +64,7 @@ function Field({
         value={String(shown ?? "")}
         onChange={(e) => onChange(e.target.value === item.value ? undefined : e.target.value)}
       >
-        {!item.options.includes("") && item.default === "" && <option value="">(default)</option>}
+        {!item.options.includes("") && item.default === "" && <option value="">{t("admin.settings.default")}</option>}
         {item.options.map((o) => (
           <option key={o} value={o}>
             {o}
@@ -75,23 +75,23 @@ function Field({
   } else if (item.type === "secret") {
     control = item.secret_set && !dirty ? (
       <div className="flex items-center gap-2">
-        <span className="input flex-1 text-muted">•••••• set</span>
+        <span className="input flex-1 text-muted">{t("admin.settings.secretSet")}</span>
         {!disabled && (
           <>
-            <button type="button" className="btn-ghost px-3 text-sm" aria-label={`Replace ${item.label}`} onClick={() => onChange("")}>
-              Replace
+            <button type="button" className="btn-ghost px-3 text-sm" aria-label={t("admin.settings.replaceAria", { name: item.label })} onClick={() => onChange("")}>
+              {t("admin.settings.replace")}
             </button>
-            <button type="button" className="btn-ghost px-3 text-sm text-danger" aria-label={`Clear ${item.label}`} onClick={() => onChange(null)}>
-              Clear
+            <button type="button" className="btn-ghost px-3 text-sm text-danger" aria-label={t("admin.settings.clearAria", { name: item.label })} onClick={() => onChange(null)}>
+              {t("admin.settings.clear")}
             </button>
           </>
         )}
       </div>
     ) : edit === null ? (
       <div className="flex items-center gap-2">
-        <span className="input flex-1 text-muted">Will be cleared</span>
+        <span className="input flex-1 text-muted">{t("admin.settings.willClear")}</span>
         <button type="button" className="btn-ghost px-3 text-sm" onClick={() => onChange(undefined)}>
-          Undo
+          {t("admin.settings.undo")}
         </button>
       </div>
     ) : (
@@ -102,14 +102,14 @@ function Field({
           type="password"
           autoComplete="new-password"
           aria-label={item.label}
-          placeholder={item.secret_set ? "New value" : "Not set"}
+          placeholder={item.secret_set ? t("admin.settings.newValue") : t("admin.settings.notSet")}
           disabled={disabled}
           value={typeof edit === "string" ? edit : ""}
           onChange={(e) => onChange(e.target.value === "" && !item.secret_set ? undefined : e.target.value)}
         />
         {dirty && (
           <button type="button" className="btn-ghost px-3 text-sm" onClick={() => onChange(undefined)}>
-            Cancel
+            {t("shell.common.cancel")}
           </button>
         )}
       </div>
@@ -158,20 +158,20 @@ function Field({
         </label>
         {TIPS[item.key] && <HelpTip field={item.label}>{t(TIPS[item.key])}</HelpTip>}
         {item.env_locked && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-surface-2 px-2 py-0.5 text-xs text-muted" title={`Set by environment (${item.env_var})`}>
-            <Lock size={12} /> Set by environment ({item.env_var})
+          <span className="inline-flex items-center gap-1 rounded-full bg-surface-2 px-2 py-0.5 text-xs text-muted" title={t("admin.settings.envSet", { name: item.env_var })}>
+            <Lock size={12} aria-hidden="true" /> {t("admin.settings.envSet", { name: item.env_var })}
           </span>
         )}
         {item.sensitive && !item.locked && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-surface-2 px-2 py-0.5 text-xs text-warn" title="Changing this asks for your password">
-            <ShieldAlert size={12} /> Password required
+          <span className="inline-flex items-center gap-1 rounded-full bg-surface-2 px-2 py-0.5 text-xs text-warn" title={t("admin.settings.sensitiveTitle")}>
+            <ShieldAlert size={12} aria-hidden="true" /> {t("admin.settings.sensitive")}
           </span>
         )}
-        {dirty && <span className="text-xs text-accent">Changed</span>}
+        {dirty && <span className="text-xs text-accent">{t("admin.settings.changed")}</span>}
       </div>
       {control}
       <p className="mt-1 text-xs text-muted">
-        {item.help} {APPLY_NOTE[item.apply]}
+        {item.help} {APPLY_NOTE[item.apply] && t(APPLY_NOTE[item.apply] as MessageKey)}
       </p>
       {error && (
         <p className="mt-1 text-sm text-danger" role="alert">
@@ -183,19 +183,20 @@ function Field({
 }
 
 function EnvOnlyList({ items }: { items: EnvOnly[] }) {
+  const t = useT();
   return (
     <section>
-      <h2 className="mb-2 text-sm font-medium text-muted">Environment only (for reference)</h2>
+      <h2 className="mb-2 text-sm font-medium text-muted">{t("admin.settings.envOnly")}</h2>
       <ul className="card divide-y divide-border">
         {items.map((e) => (
           <li key={e.env_var} className="px-4 py-3">
             <div className="flex flex-wrap items-center gap-2">
               <code className="text-sm">{e.env_var}</code>
               <span className="inline-flex items-center gap-1 rounded-full bg-surface-2 px-2 py-0.5 text-xs text-muted">
-                <Lock size={12} /> environment only
+                <Lock size={12} aria-hidden="true" /> {t("admin.settings.envOnlyBadge")}
               </span>
             </div>
-            <div className="mt-1 break-all text-sm">{e.secret ? (e.set ? "•••••• set" : "not set") : e.value || <span className="text-muted">not set</span>}</div>
+            <div className="mt-1 break-all text-sm">{e.secret ? (e.set ? t("admin.settings.secretSet") : t("admin.settings.notSetLower")) : e.value || <span className="text-muted">{t("admin.settings.notSetLower")}</span>}</div>
             <p className="text-xs text-muted">{e.help}</p>
           </li>
         ))}
@@ -205,6 +206,7 @@ function EnvOnlyList({ items }: { items: EnvOnly[] }) {
 }
 
 export default function AdminSettings() {
+  const t = useT();
   const [data, setData] = useState<SettingsBody | null>(null);
   const [edits, setEdits] = useState<Record<string, SettingValue | undefined>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -246,10 +248,10 @@ export default function AdminSettings() {
   useEffect(() => {
     if (!data || data.pending === "none") return;
     // Back off 5 s -> 30 s and give up after ~10 minutes of "pending".
-    const t0 = Date.now();
+    const started = Date.now();
     let timer = 0;
     const tick = () => {
-      const age = Date.now() - t0;
+      const age = Date.now() - started;
       if (age > 600_000) return;
       void load();
       timer = window.setTimeout(tick, age < 60_000 ? 5000 : 30_000);
@@ -259,7 +261,7 @@ export default function AdminSettings() {
   }, [data?.pending]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (fail && !data) return <div className="mx-auto max-w-2xl p-4 text-danger">{fail}</div>;
-  if (!data) return <div className="mx-auto max-w-2xl p-4 text-muted">Loading...</div>;
+  if (!data) return <div className="mx-auto max-w-2xl p-4 text-muted">{t("settings.loading")}</div>;
 
   const dirtyKeys = Object.keys(edits).filter((k) => edits[k] !== undefined);
   const byKey = new Map(data.items.map((i) => [i.key, i]));
@@ -296,7 +298,7 @@ export default function AdminSettings() {
       setTotp("");
       setNeedTotp(false);
       const n = body.applied?.length ?? 0;
-      setMsg(n ? `Saved ${n} change${n === 1 ? "" : "s"}.` : "Nothing changed.");
+      setMsg(n ? t("admin.settings.saved", { n }) : t("admin.settings.nothing"));
     } catch (e) {
       const err = e as SettingsError;
       if (err.status === 401 && err.message === "totp_required") {
@@ -307,9 +309,9 @@ export default function AdminSettings() {
       } else if (err.status === 400 && Object.keys(err.errors ?? {}).length) {
         setErrors(err.errors);
         setAsk(false);
-        setFail("Some values are not valid. Fix the marked fields and save again.");
+        setFail(t("admin.settings.invalid"));
       } else if (err.status === 400 && withPw) {
-        setFail(err.message || "Wrong password");
+        setFail(err.message || t("admin.settings.wrongPassword"));
       } else {
         setFail(err.message);
         if (err.status === 409) void load();
@@ -338,10 +340,10 @@ export default function AdminSettings() {
       setWaiting(body.result === "restart_pending");
       setMsg(
         body.result === "restart_pending"
-          ? "Restart pending: the phone server restarts as soon as the last call ends."
+          ? t("admin.settings.msg.pending")
           : body.result === "reloaded"
-            ? "Media settings reloaded. New calls use them."
-            : "Applied.",
+            ? t("admin.settings.msg.reloaded")
+            : t("admin.settings.msg.applied"),
       );
     } catch (e) {
       setFail((e as Error).message);
@@ -355,7 +357,7 @@ export default function AdminSettings() {
     try {
       setData(await settingsApi.cancelRestart());
       setWaiting(false);
-      setMsg("Pending restart cancelled.");
+      setMsg(t("admin.settings.msg.cancelled"));
     } catch (e) {
       setFail((e as Error).message);
     } finally {
@@ -367,29 +369,26 @@ export default function AdminSettings() {
   const frozen = data.locked_all;
 
   return (
-    <div className="mx-auto max-w-2xl space-y-4 p-4 pb-28" aria-label="Server settings" role="region">
-      <SubPageHeader title="Server settings" />
+    <div className="mx-auto max-w-2xl space-y-4 p-4 pb-28" aria-label={t("settings.row.adminsettings")} role="region">
+      <SubPageHeader title={t("settings.row.adminsettings")} />
 
       {frozen && (
         <p className="card flex items-start gap-2 p-4 text-sm">
-          <Lock size={16} className="mt-0.5 shrink-0" /> Settings are locked (DIALDECK_SETTINGS_LOCKED). Change them in the environment and restart.
+          <Lock size={16} className="mt-0.5 shrink-0" aria-hidden="true" /> {t("admin.settings.locked")}
         </p>
       )}
 
       {data.pending !== "none" && (
-        <section className="card space-y-3 border-warn p-4" aria-label="Pending changes">
-          <p className="text-sm font-medium">{restart ? "Restart pending" : "Media settings changed"}</p>
+        <section className="card space-y-3 border-warn p-4" aria-label={t("admin.settings.pending")}>
+          <p className="text-sm font-medium">{restart ? t("admin.settings.restartPending") : t("admin.settings.mediaChanged")}</p>
           <p className="text-sm text-muted">
-            {restart
-              ? "The phone server has to restart to use the new settings. Registrations drop for a few seconds."
-              : "Reload the media settings. Running calls are not affected; new calls use the new values."}{" "}
-            {data.active_calls} active call{data.active_calls === 1 ? "" : "s"}.
+            {restart ? t("admin.settings.restartHelp") : t("admin.settings.mediaHelp")} {t("admin.settings.activeCalls", { n: data.active_calls })}
           </p>
           {waiting && (
             <p className="text-sm font-medium" role="status">
-              Restart pending until calls end.{" "}
-              <button className="btn-ghost text-sm" disabled={busy} aria-label="Cancel pending restart" onClick={() => void cancelRestart()}>
-                Cancel
+              {t("admin.settings.waiting")}{" "}
+              <button className="btn-ghost text-sm" disabled={busy} aria-label={t("admin.settings.cancelRestart")} onClick={() => void cancelRestart()}>
+                {t("shell.common.cancel")}
               </button>
             </p>
           )}
@@ -397,23 +396,23 @@ export default function AdminSettings() {
             <div className="flex flex-wrap gap-2">
               {restart ? (
                 <>
-                  <button className="btn-ghost text-sm" disabled={busy} aria-label="Restart when idle" onClick={() => void apply("when_idle")}>
-                    Restart when idle
+                  <button className="btn-ghost text-sm" disabled={busy} aria-label={t("admin.settings.restartIdle")} onClick={() => void apply("when_idle")}>
+                    {t("admin.settings.restartIdle")}
                   </button>
                   <button
                     className="btn-danger text-sm"
                     disabled={busy}
-                    aria-label="Restart now"
+                    aria-label={t("admin.settings.restartNow")}
                     onClick={() => {
-                      if (data.active_calls === 0 || confirm(`This ends ${data.active_calls} active call(s). Restart now?`)) void apply("now");
+                      if (data.active_calls === 0 || confirm(t("admin.settings.restartConfirm", { n: data.active_calls }))) void apply("now");
                     }}
                   >
-                    Restart now
+                    {t("admin.settings.restartNow")}
                   </button>
                 </>
               ) : (
-                <button className="btn-primary text-sm" disabled={busy} aria-label="Reload media settings" onClick={() => void apply("now")}>
-                  Reload media settings
+                <button className="btn-primary text-sm" disabled={busy} aria-label={t("admin.settings.reload")} onClick={() => void apply("now")}>
+                  {t("admin.settings.reload")}
                 </button>
               )}
             </div>
@@ -441,19 +440,19 @@ export default function AdminSettings() {
         })}
 
         {ask && (
-          <section className="card space-y-3 p-4" aria-label="Confirm with password">
-            <p className="text-sm font-medium">Confirm with your password</p>
-            <p className="text-sm text-muted">These changes affect who can sign in. Enter your admin password{needTotp ? " and your two-step code" : ""}.</p>
-            <input className="input" type="password" autoComplete="current-password" aria-label="Admin password" value={pw} onChange={(e) => setPw(e.target.value)} />
+          <section className="card space-y-3 p-4" aria-label={t("admin.settings.confirmAria")}>
+            <p className="text-sm font-medium">{t("admin.settings.confirmTitle")}</p>
+            <p className="text-sm text-muted">{needTotp ? t("admin.settings.confirmHelpTotp") : t("admin.settings.confirmHelp")}</p>
+            <input className="input" type="password" autoComplete="current-password" aria-label={t("admin.settings.adminPassword")} value={pw} onChange={(e) => setPw(e.target.value)} />
             {needTotp && (
-              <input className="input" inputMode="numeric" autoComplete="one-time-code" maxLength={7} aria-label="Two-step code" value={totp} onChange={(e) => setTotp(e.target.value)} />
+              <input className="input" inputMode="numeric" autoComplete="one-time-code" maxLength={7} aria-label={t("admin.settings.twoStep")} value={totp} onChange={(e) => setTotp(e.target.value)} />
             )}
             <div className="flex gap-2">
-              <button type="button" className="btn-primary" disabled={busy || !pw} aria-label="Confirm settings" onClick={() => void save(true)}>
-                Confirm and save
+              <button type="button" className="btn-primary" disabled={busy || !pw} aria-label={t("admin.settings.confirmBtn")} onClick={() => void save(true)}>
+                {t("admin.settings.confirmSave")}
               </button>
               <button type="button" className="btn-ghost" onClick={() => setAsk(false)}>
-                Cancel
+                {t("shell.common.cancel")}
               </button>
             </div>
           </section>
@@ -465,15 +464,15 @@ export default function AdminSettings() {
       <div className="fixed inset-x-0 bottom-16 z-20 border-t border-border bg-surface md:bottom-0">
         <div className="mx-auto flex max-w-2xl items-center gap-3 p-3">
           <div className="min-w-0 flex-1 text-sm" role="status">
-            {fail ? <span className="text-danger">{fail}</span> : msg ? <span className="text-ok">{msg}</span> : <span className="text-muted">{dirtyKeys.length ? `${dirtyKeys.length} unsaved change${dirtyKeys.length === 1 ? "" : "s"}` : "No changes"}</span>}
+            {fail ? <span className="text-danger">{fail}</span> : msg ? <span className="text-ok">{msg}</span> : <span className="text-muted">{dirtyKeys.length ? t("admin.settings.unsaved", { n: dirtyKeys.length }) : t("admin.settings.noChanges")}</span>}
           </div>
           {dirtyKeys.length > 0 && (
             <button className="btn-ghost" onClick={() => { setEdits({}); setErrors({}); setFail(""); }}>
-              Discard
+              {t("admin.settings.discard")}
             </button>
           )}
-          <button className="btn-primary" disabled={busy || frozen || dirtyKeys.length === 0} aria-label="Save settings" onClick={() => onSave()}>
-            Save
+          <button className="btn-primary" disabled={busy || frozen || dirtyKeys.length === 0} aria-label={t("admin.settings.saveBtn")} onClick={() => onSave()}>
+            {t("shell.common.save")}
           </button>
         </div>
       </div>

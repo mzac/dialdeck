@@ -3,12 +3,22 @@ import { type FormEvent, useEffect, useState } from "react";
 import { api } from "../api";
 import type { Contact } from "../lib/contactsStore";
 import { type BlockedNumber, type QuietWindow, type ScreeningPrefs } from "../lib/screening";
+import { type MessageKey, useT } from "../lib/i18n";
+import Ltr from "../components/Ltr";
 
-const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const ANON: { id: ScreeningPrefs["anonymous"]; label: string; hint: string }[] = [
-  { id: "allow", label: "Allow", hint: "Ring as usual" },
-  { id: "silence", label: "Send to busy", hint: "Caller hears busy and your PBX voicemail may answer. The phone never rings" },
-  { id: "reject", label: "Reject", hint: "Caller hears the call was declined (603), no voicemail" },
+const DAYS: MessageKey[] = [
+  "settings.screen.day.mon",
+  "settings.screen.day.tue",
+  "settings.screen.day.wed",
+  "settings.screen.day.thu",
+  "settings.screen.day.fri",
+  "settings.screen.day.sat",
+  "settings.screen.day.sun",
+];
+const ANON: { id: ScreeningPrefs["anonymous"]; label: MessageKey; hint: MessageKey }[] = [
+  { id: "allow", label: "settings.screen.anon.allow", hint: "settings.screen.anon.allowHint" },
+  { id: "silence", label: "settings.screen.anon.silence", hint: "settings.screen.anon.silenceHint" },
+  { id: "reject", label: "settings.screen.anon.reject", hint: "settings.screen.anon.rejectHint" },
 ];
 
 const localZone = () => {
@@ -21,6 +31,7 @@ const localZone = () => {
 
 /** Call screening, enforced by the server for every device. Rendered inside Settings. */
 export default function Screening() {
+  const t = useT();
   const [blocked, setBlocked] = useState<BlockedNumber[]>([]);
   const [prefs, setPrefs] = useState<ScreeningPrefs | null>(null);
   const [contacts, setContacts] = useState<Contact[]>([]);
@@ -72,51 +83,51 @@ export default function Screening() {
     try {
       setPrefs(await api.put<ScreeningPrefs>("/api/screening/prefs", prefs));
       setDirty(false);
-      setMsg({ ok: true, text: "Saved. Applies to every device." });
+      setMsg({ ok: true, text: t("settings.screen.saved") });
     } catch (err) {
       setMsg({ ok: false, text: (err as Error).message });
     }
   }
 
-  if (!prefs) return <p className="p-4 text-sm text-muted">{msg ? msg.text : "Loading…"}</p>;
+  if (!prefs) return <p className="p-4 text-sm text-muted">{msg ? msg.text : t("settings.loading")}</p>;
   const setWindow = (i: number, w: Partial<QuietWindow>) =>
     edit({ quiet: prefs.quiet.map((x, j) => (j === i ? { ...x, ...w } : x)) });
 
   return (
-    <div className="space-y-5 p-4" aria-label="Call screening">
+    <div className="space-y-5 p-4" aria-label={t("settings.row.screening")}>
       <p className="text-sm text-muted">
-        Rules run on the server: blocked and quiet-hours calls never ring any of your devices or send a notification.
+        {t("settings.screen.intro")}
       </p>
 
       <div>
         <div className="mb-1 flex items-center gap-2 font-medium">
-          <Ban size={16} className="text-muted" /> Blocked numbers
+          <Ban size={16} className="text-muted" aria-hidden="true" /> {t("settings.screen.blocked")}
         </div>
         <form onSubmit={add} className="flex gap-2">
           <input
             className="input"
             inputMode="tel"
-            aria-label="Number to block"
-            placeholder="Number, or 1900* for a prefix"
+            aria-label={t("settings.screen.numberAria")}
+            placeholder={t("settings.screen.numberPh")}
             value={num}
             onChange={(e) => setNum(e.target.value)}
           />
-          <button className="btn-primary shrink-0 whitespace-nowrap" aria-label="Block number" type="submit">
-            Block
+          <button className="btn-primary shrink-0 whitespace-nowrap" aria-label={t("settings.screen.blockAria")} type="submit">
+            {t("settings.screen.block")}
           </button>
         </form>
         {blocked.length === 0 ? (
-          <p className="mt-2 text-sm text-muted">No blocked numbers.</p>
+          <p className="mt-2 text-sm text-muted">{t("settings.screen.none")}</p>
         ) : (
           <ul className="mt-2 divide-y divide-border rounded-xl border border-border">
             {blocked.map((b) => (
               <li key={b.id} className="flex items-center gap-2 px-3 py-2">
                 <span className="flex-1 truncate">
-                  {b.number}
+                  <Ltr>{b.number}</Ltr>
                   {b.label && <span className="text-sm text-muted"> · {b.label}</span>}
                 </span>
-                <button className="btn-ghost min-h-9 px-2" aria-label={`Unblock ${b.number}`} onClick={() => remove(b)}>
-                  <ShieldOff size={16} /> Unblock
+                <button className="btn-ghost min-h-9 px-2" aria-label={t("settings.screen.unblockAria", { number: b.number })} onClick={() => remove(b)}>
+                  <ShieldOff size={16} aria-hidden="true" /> {t("settings.screen.unblock")}
                 </button>
               </li>
             ))}
@@ -125,13 +136,13 @@ export default function Screening() {
       </div>
 
       <fieldset>
-        <legend className="mb-1 font-medium">Anonymous callers</legend>
+        <legend className="mb-1 font-medium">{t("settings.screen.anon")}</legend>
         <div className="space-y-1">
           {ANON.map((a) => (
             <label key={a.id} className="flex min-h-11 items-center gap-3 rounded-xl px-2 active:bg-surface-2">
               <input type="radio" name="anon" checked={prefs.anonymous === a.id} onChange={() => edit({ anonymous: a.id })} />
               <span>
-                {a.label} <span className="text-sm text-muted">· {a.hint}</span>
+                {t(a.label)} <span className="text-sm text-muted">· {t(a.hint)}</span>
               </span>
             </label>
           ))}
@@ -141,61 +152,61 @@ export default function Screening() {
       <div>
         <label className="flex min-h-11 items-center gap-3 font-medium">
           <input type="checkbox" checked={prefs.quiet_enabled} onChange={(e) => edit({ quiet_enabled: e.target.checked })} />
-          Quiet hours
+          {t("settings.screen.quiet")}
         </label>
         {prefs.quiet_enabled && (
           <div className="space-y-3">
-            <p className="text-sm text-muted">Calls during these times get a busy signal. Favorites and chosen contacts still ring.</p>
+            <p className="text-sm text-muted">{t("settings.screen.quietHelp")}</p>
             {prefs.quiet.map((w, i) => (
               <div key={i} className="space-y-2 rounded-xl border border-border p-3">
-                <div className="flex flex-wrap gap-1" role="group" aria-label={`Days for schedule ${i + 1}`}>
+                <div className="flex flex-wrap gap-1" role="group" aria-label={t("settings.screen.daysAria", { n: i + 1 })}>
                   {DAYS.map((d, n) => (
                     <button
                       key={d}
                       type="button"
                       aria-pressed={w.days.includes(n)}
-                      aria-label={`${d} schedule ${i + 1}`}
+                      aria-label={t("settings.screen.dayAria", { day: t(d), n: i + 1 })}
                       onClick={() => setWindow(i, { days: w.days.includes(n) ? w.days.filter((x) => x !== n) : [...w.days, n].sort() })}
                       className={`min-h-9 rounded-lg px-2 text-sm ${w.days.includes(n) ? "bg-accent text-accent-fg" : "bg-surface-2"}`}
                     >
-                      {d}
+                      {t(d)}
                     </button>
                   ))}
                 </div>
                 <div className="flex items-center gap-2">
-                  <input type="time" className="input" aria-label={`Start time ${i + 1}`} value={w.start} onChange={(e) => setWindow(i, { start: e.target.value })} />
-                  <span className="text-muted">to</span>
-                  <input type="time" className="input" aria-label={`End time ${i + 1}`} value={w.end} onChange={(e) => setWindow(i, { end: e.target.value })} />
-                  <button type="button" className="btn-ghost min-h-9 px-2" aria-label={`Remove schedule ${i + 1}`} onClick={() => edit({ quiet: prefs.quiet.filter((_, j) => j !== i) })}>
-                    <X size={16} />
+                  <input type="time" className="input" aria-label={t("settings.screen.startAria", { n: i + 1 })} value={w.start} onChange={(e) => setWindow(i, { start: e.target.value })} />
+                  <span className="text-muted">{t("settings.screen.to")}</span>
+                  <input type="time" className="input" aria-label={t("settings.screen.endAria", { n: i + 1 })} value={w.end} onChange={(e) => setWindow(i, { end: e.target.value })} />
+                  <button type="button" className="btn-ghost min-h-9 px-2" aria-label={t("settings.screen.removeAria", { n: i + 1 })} onClick={() => edit({ quiet: prefs.quiet.filter((_, j) => j !== i) })}>
+                    <X size={16} aria-hidden="true" />
                   </button>
                 </div>
               </div>
             ))}
             {prefs.quiet.length < 7 && (
               <button type="button" className="btn-ghost w-full" onClick={() => edit({ quiet: [...prefs.quiet, { days: [0, 1, 2, 3, 4, 5, 6], start: "22:00", end: "07:00" }] })}>
-                Add schedule
+                {t("settings.screen.add")}
               </button>
             )}
             <div>
               <label className="label" htmlFor="screen-tz">
-                Time zone
+                {t("settings.screen.tz")}
               </label>
-              <input id="screen-tz" className="input" value={prefs.timezone} placeholder={localZone() || "Europe/Berlin"} onChange={(e) => edit({ timezone: e.target.value.trim() })} />
+              <input id="screen-tz" dir="ltr" className="input text-start" value={prefs.timezone} placeholder={localZone() || "Europe/Berlin"} onChange={(e) => edit({ timezone: e.target.value.trim() })} />
             </div>
             <label className="flex min-h-11 items-center gap-3">
               <input type="checkbox" checked={prefs.bypass_favorites} onChange={(e) => edit({ bypass_favorites: e.target.checked })} />
-              Favorites can always ring
+              {t("settings.screen.favorites")}
             </label>
             {contacts.length > 0 && (
               <div>
-                <div className="label">Also ring through for</div>
+                <div className="label">{t("settings.screen.alsoRing")}</div>
                 <div className="max-h-48 overflow-y-auto rounded-xl border border-border">
                   {contacts.map((c) => (
                     <label key={c.id} className="flex min-h-11 items-center gap-3 px-3">
                       <input
                         type="checkbox"
-                        aria-label={`Bypass ${c.name}`}
+                        aria-label={t("settings.screen.bypassAria", { name: c.name })}
                         checked={prefs.bypass_contacts.includes(c.id)}
                         onChange={(e) => edit({ bypass_contacts: e.target.checked ? [...prefs.bypass_contacts, c.id] : prefs.bypass_contacts.filter((x) => x !== c.id) })}
                       />
@@ -209,8 +220,8 @@ export default function Screening() {
         )}
       </div>
 
-      <button className="btn-primary w-full" aria-label="Save screening" disabled={!dirty} onClick={save}>
-        Save
+      <button className="btn-primary w-full" aria-label={t("settings.screen.saveAria")} disabled={!dirty} onClick={save}>
+        {t("shell.common.save")}
       </button>
       {msg && (
         <p role="status" className={`text-sm ${msg.ok ? "text-ok" : "text-danger"}`}>

@@ -308,6 +308,7 @@ function GroupBody({ group }: { group: Group }) {
 }
 
 function AccountActions() {
+  const t = useT();
   const [oidc, setOidc] = useState<{ enabled: boolean; label: string } | null>(null);
   const [asking, setAsking] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -323,7 +324,7 @@ function AccountActions() {
     try {
       await api.post("/api/auth/logout-others");
       void phone.refreshAllLines(); // the server rotated this account's web credentials
-      setMsg({ ok: true, text: "Signed out of all your other devices." });
+      setMsg({ ok: true, text: t("settings.others.done") });
     } catch (e) {
       setMsg({ ok: false, text: (e as Error).message });
     }
@@ -333,24 +334,24 @@ function AccountActions() {
     <>
       {!asking ? (
         <button className="btn-ghost w-full" onClick={() => setAsking(true)}>
-          Sign out other devices
+          {t("settings.others.button")}
         </button>
       ) : (
         <div className="space-y-2 rounded-lg bg-surface-2 p-3">
-          <p className="text-sm">Sign out everywhere except this device? Other phones and browsers will need to sign in again.</p>
+          <p className="text-sm">{t("settings.others.confirm")}</p>
           <div className="flex gap-2">
             <button className="btn-primary min-h-9 px-3 text-sm" onClick={() => void signOutOthers()}>
-              Sign out others
+              {t("settings.others.yes")}
             </button>
             <button className="btn-ghost min-h-9 px-3 text-sm" onClick={() => setAsking(false)}>
-              Cancel
+              {t("shell.common.cancel")}
             </button>
           </div>
         </div>
       )}
       {oidc && (
         <a href={apiUrl("/api/auth/oidc/connect")} className="btn-ghost block w-full text-center">
-          Connect single sign-on ({oidc.label})
+          {t("settings.sso.connect", { name: oidc.label })}
         </a>
       )}
       <SaveStatus msg={msg} />
@@ -371,7 +372,7 @@ function Backup() {
   async function submit(e: FormEvent) {
     e.preventDefault();
     setMsg(null);
-    if (f.passphrase !== f.confirm) return setMsg({ ok: false, text: "The passphrases don't match." });
+    if (f.passphrase !== f.confirm) return setMsg({ ok: false, text: t("settings.backup.mismatch") });
     setBusy(true);
     try {
       const res = await fetch(apiUrl("/api/admin/backup"), {
@@ -388,7 +389,7 @@ function Backup() {
         const data = await res.json().catch(() => ({}));
         if (data.detail === "totp_required") {
           setNeedTotp(true);
-          return setMsg({ ok: false, text: "Enter the code from your authenticator app." });
+          return setMsg({ ok: false, text: t("settings.backup.needTotp") });
         }
         return setMsg({ ok: false, text: typeof data.detail === "string" ? data.detail : res.statusText });
       }
@@ -401,7 +402,7 @@ function Backup() {
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
-      setMsg({ ok: true, text: "Backup downloaded. Keep the passphrase safe: without it the archive can't be restored." });
+      setMsg({ ok: true, text: t("settings.backup.done") });
       setF({ password: "", totp: "", passphrase: "", confirm: "" });
     } catch (err) {
       setMsg({ ok: false, text: (err as Error).message });
@@ -414,55 +415,55 @@ function Backup() {
     <SettingsCard
       title={t("settings.backup.title")}
       icon={Download}
-      help={!open ? "Download an encrypted copy of your accounts, users and settings." : undefined}
+      help={!open ? t("settings.backup.help") : undefined}
       action={
         !open ? (
           <button className="btn-ghost min-h-9 px-3 text-sm" onClick={() => setOpen(true)}>
-            Back up
+            {t("settings.backup.start")}
           </button>
         ) : undefined
       }
     >
       {open && mode === "cli" && (
         <div className="space-y-2 text-sm">
-          <p className="text-muted">Downloading backups from the browser is turned off on this server (the archive contains the master secret). Run this on the server instead:</p>
-          <code className="block rounded-xl bg-surface-2 p-3 text-xs break-all select-all">docker exec dialdeck python -m backend.cli backup --passphrase …</code>
+          <p className="text-muted">{t("settings.backup.cli")}</p>
+          <code dir="ltr" className="block rounded-xl bg-surface-2 p-3 text-start text-xs break-all select-all">docker exec dialdeck python -m backend.cli backup --passphrase …</code>
         </div>
       )}
       {open && mode === "form" && (
         <form onSubmit={submit} className="space-y-3">
           <div>
             <label className="label" htmlFor="bk-pw">
-              Your password
+              {t("settings.backup.password")}
             </label>
             <input id="bk-pw" className="input" type="password" autoComplete="current-password" value={f.password} onChange={(e) => up("password", e.target.value)} required />
           </div>
           {needTotp && (
             <div>
               <label className="label" htmlFor="bk-totp">
-                Authenticator code
+                {t("settings.backup.totp")}
               </label>
               <input id="bk-totp" className="input" inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={f.totp} onChange={(e) => up("totp", e.target.value)} required />
             </div>
           )}
           <div>
             <label className="label" htmlFor="bk-pass">
-              Backup passphrase (12+ characters)
+              {t("settings.backup.passphrase")}
             </label>
             <input id="bk-pass" className="input" type="password" autoComplete="new-password" minLength={12} value={f.passphrase} onChange={(e) => up("passphrase", e.target.value)} required />
           </div>
           <div>
             <label className="label" htmlFor="bk-confirm">
-              Confirm passphrase
+              {t("settings.backup.confirm")}
             </label>
             <input id="bk-confirm" className="input" type="password" autoComplete="new-password" minLength={12} value={f.confirm} onChange={(e) => up("confirm", e.target.value)} required />
           </div>
           <div className="flex gap-2">
             <button className="btn-primary" disabled={busy}>
-              {busy ? "Preparing…" : "Download backup"}
+              {busy ? t("settings.backup.preparing") : t("settings.backup.download")}
             </button>
             <button type="button" className="btn-ghost" onClick={() => setOpen(false)}>
-              Cancel
+              {t("shell.common.cancel")}
             </button>
           </div>
         </form>
@@ -497,10 +498,10 @@ function Notifications() {
   }
 
   const help =
-    (support === "ok" && "Get notified about calls when DialDeck is in the background or closed. Tap the notification to answer.") ||
-    (support === "ios-install" && "On iPhone/iPad, first add DialDeck to your Home Screen (Share → Add to Home Screen), open it from there, then turn this on.") ||
-    (support === "insecure" && "Needs HTTPS with a trusted certificate.") ||
-    (support === "unsupported" && "This browser doesn't support notifications.") ||
+    (support === "ok" && t("settings.notif.help.ok")) ||
+    (support === "ios-install" && t("settings.notif.help.ios")) ||
+    (support === "insecure" && t("settings.notif.help.insecure")) ||
+    (support === "unsupported" && t("settings.notif.help.unsupported")) ||
     undefined;
 
   return (
@@ -512,11 +513,11 @@ function Notifications() {
           onClick={() =>
             api
               .post<{ delivered: number }>("/api/push/test")
-              .then((r) => setMsg({ ok: true, text: `Sent to ${r.delivered} device(s).` }))
+              .then((r) => setMsg({ ok: true, text: t("settings.notif.sent", { n: r.delivered }) }))
               .catch((e) => setMsg({ ok: false, text: e.message }))
           }
         >
-          Send a test notification
+          {t("settings.notif.test")}
         </button>
       )}
       <SaveStatus msg={msg} />
@@ -538,12 +539,12 @@ function RingtoneSection() {
           setErr("");
           chooseRingtone(id).catch((e) => setErr((e as Error).message));
         }}
-        noneLabel="Default"
+        noneLabel={t("settings.ringtone.default")}
         defaultId={serverDefault()}
       />
       <div>
         <label className="label" htmlFor="ring-volume">
-          Ring volume
+          {t("settings.ringtone.volume")}
         </label>
         <input
           id="ring-volume"
@@ -552,7 +553,7 @@ function RingtoneSection() {
           max={100}
           step={5}
           className="w-full"
-          aria-label="Ring volume"
+          aria-label={t("settings.ringtone.volume")}
           value={Math.round(vol * 100)}
           onChange={(e) => {
             const v = Number(e.target.value) / 100;
@@ -560,7 +561,7 @@ function RingtoneSection() {
             setRingVolume(v);
           }}
         />
-        <p className="text-xs text-muted">Separate from call volume. Saved on this device. The ring plays on the Ringer device below.</p>
+        <p className="text-xs text-muted">{t("settings.ringtone.volumeHelp")}</p>
       </div>
       <div>
         <label className="label" htmlFor="region">
@@ -597,6 +598,7 @@ function RingtoneSection() {
 
 /** Device test: a live level for the chosen microphone (only outside calls; in a call the meter is on the call screen). */
 function MicTest() {
+  const t = useT();
   const inCall = usePhone((s) => !!s.call);
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [pct, setPct] = useState(0);
@@ -635,16 +637,16 @@ function MicTest() {
     try {
       setStream(await navigator.mediaDevices.getUserMedia(micConstraints()));
     } catch {
-      setErr("Couldn't open the microphone.");
+      setErr(t("settings.mic.openFailed"));
     }
   };
   return (
     <div>
       <div className="flex items-center gap-3">
         <button className="btn min-h-9 bg-surface-2 px-3 text-sm" onClick={() => (stream ? setStream(null) : void start())}>
-          {stream ? "Stop test" : "Test microphone"}
+          {stream ? t("settings.mic.stop") : t("settings.mic.test")}
         </button>
-        <div role="meter" aria-label="Test microphone level" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} className="h-2 flex-1 overflow-hidden rounded-full bg-surface-2">
+        <div role="meter" aria-label={t("settings.mic.level")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} className="h-2 flex-1 overflow-hidden rounded-full bg-surface-2">
           <div className="h-full rounded-full bg-accent transition-[width] duration-100" style={{ width: `${pct}%` }} />
         </div>
       </div>
@@ -704,7 +706,7 @@ function AudioDevices() {
       s.getTracks().forEach((t) => t.stop());
       refresh();
     } catch {
-      setErr("Microphone access is blocked. Allow it in your browser settings.");
+      setErr(t("settings.mic.blocked"));
     }
   }
 
@@ -714,10 +716,10 @@ function AudioDevices() {
         {label}
       </label>
       <select id={`dev-${kind}`} className="input" value={choice[kind]} onChange={(e) => pick(kind, e.target.value)}>
-        <option value="">System default</option>
+        <option value="">{t("settings.audio.systemDefault")}</option>
         {list.map((d, i) => (
           <option key={d.deviceId || i} value={d.deviceId}>
-            {d.label || `Device ${i + 1}`}
+            {d.label || t("settings.audio.device", { n: i + 1 })}
           </option>
         ))}
       </select>
@@ -726,15 +728,15 @@ function AudioDevices() {
 
   return (
     <SettingsCard title={t("settings.audio.title")} icon={Mic}>
-      {select("mic", "Microphone", mics)}
-      {output && select("speaker", "Speaker (call audio)", outs)}
-      {output && select("ringer", "Ringer (ringtone and ringback)", outs)}
-      {!output && <p className="text-xs text-muted">This browser can't choose the speaker; it uses the system default.</p>}
+      {select("mic", t("settings.audio.mic"), mics)}
+      {output && select("speaker", t("settings.audio.speaker"), outs)}
+      {output && select("ringer", t("settings.audio.ringer"), outs)}
+      {!output && <p className="text-xs text-muted">{t("settings.audio.noOutput")}</p>}
       {noLabels && (
         <p className="text-xs text-muted">
-          Device names show after you allow the microphone.{" "}
+          {t("settings.audio.noLabels")}{" "}
           <button className="font-medium text-accent" onClick={() => void allowMic()}>
-            Allow microphone
+            {t("settings.audio.allowMic")}
           </button>
         </p>
       )}
