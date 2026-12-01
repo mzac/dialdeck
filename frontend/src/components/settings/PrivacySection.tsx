@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api";
 import { useT } from "../../lib/i18n";
+import { ShieldCheck } from "lucide-react";
+import { SaveStatus, SettingsCard, Toggle } from "./ui";
 
 type Prefs = { hide_activity: boolean; admin_history_meta: boolean };
 
@@ -23,34 +25,14 @@ export default function PrivacySection() {
   }
 
   return (
-    <section className="card space-y-3 p-4" aria-labelledby="ac-priv">
-      <h2 id="ac-priv" className="font-medium">
-        {t("priv.title")}
-      </h2>
-      <p className="text-sm text-muted">{t("priv.intro")}</p>
+    <SettingsCard title={t("priv.title")} icon={ShieldCheck} help={t("priv.intro")}>
       {prefs && (
         <>
-          <div className="flex items-start gap-3">
-            <input id="pv-board" type="checkbox" className="mt-1 size-5" checked={!prefs.hide_activity} onChange={(e) => void save({ hide_activity: !e.target.checked })} />
-            <div>
-              <label htmlFor="pv-board" className="block">
-                {t("priv.board")}
-              </label>
-              <p className="text-xs text-muted">{t("priv.board.help")}</p>
-            </div>
-          </div>
-          <div className="flex items-start gap-3">
-            <input id="pv-hist" type="checkbox" className="mt-1 size-5" checked={prefs.admin_history_meta} onChange={(e) => void save({ admin_history_meta: e.target.checked })} />
-            <div>
-              <label htmlFor="pv-hist" className="block">
-                {t("priv.history")}
-              </label>
-              <p className="text-xs text-muted">{t("priv.history.help")}</p>
-            </div>
-          </div>
+          <Toggle id="pv-board" label={t("priv.board")} help={t("priv.board.help")} checked={!prefs.hide_activity} onChange={(v) => void save({ hide_activity: !v })} />
+          <Toggle id="pv-hist" label={t("priv.history")} help={t("priv.history.help")} checked={prefs.admin_history_meta} onChange={(v) => void save({ admin_history_meta: v })} />
         </>
       )}
-      {error && <p className="text-sm text-danger">{error}</p>}
-    </section>
+      <SaveStatus msg={error ? { ok: false, text: error } : null} />
+    </SettingsCard>
   );
 }

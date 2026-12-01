@@ -14,6 +14,8 @@ import time
 
 from playwright.sync_api import expect
 
+from settings_nav import ACCOUNT, ADMIN, APPEARANCE, CALLS, CONTACTS, HELP, RINGING, open_settings  # noqa: F401
+
 
 def _uid(alice, h, name: str):
     _, users = h.api(alice, "GET", "/api/users")
@@ -58,7 +60,7 @@ def _kiosk(browser, alice, h) -> None:
 def _applock(alice, bob, h) -> None:
     check = h.check
     try:
-        bob.get_by_role("button", name="Settings", exact=True).click()
+        open_settings(bob, APPEARANCE)
         pin_btn = bob.get_by_role("button", name="Set a PIN")
         pin_btn.scroll_into_view_if_needed()
         pin_btn.click()

@@ -1,9 +1,10 @@
-import { ChevronLeft, Download, ImagePlus, Trash2, Upload } from "lucide-react";
+import { Download, ImagePlus, Trash2, Upload } from "lucide-react";
+import { SubPageHeader } from "../components/settings/ui";
 import { type ChangeEvent, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import PasskeysSection from "../components/settings/PasskeysSection";
 import { apiUrl } from "../lib/base";
-import { getLanguagePref, LANGUAGES, saveLocalePrefs, useT } from "../lib/i18n";
+import { useT } from "../lib/i18n";
 import { openSettingsAt, SETTINGS_DEVICES, SETTINGS_TWOFA } from "../lib/settingsAnchor";
 import { toast } from "../lib/toast";
 import PrivacySection from "../components/settings/PrivacySection";
@@ -64,7 +65,6 @@ export default function Account() {
   }
   const [name, setName] = useState("");
   const [error, setError] = useState("");
-  const [lang, setLang] = useState(getLanguagePref());
   const [preview, setPreview] = useState<{ text: string; result: ImportResult } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const importRef = useRef<HTMLInputElement>(null);
@@ -136,15 +136,7 @@ export default function Account() {
 
   return (
     <div className="mx-auto w-full max-w-xl space-y-4 p-4 pb-6">
-      <div>
-        <div className="flex items-center gap-2">
-          <button onClick={() => useApp.getState().setPage("settings")} className="-ms-2 p-2 text-muted" aria-label={t("account.back")}>
-            <ChevronLeft className="rtl:-scale-x-100" />
-          </button>
-          <h1 className="text-xl font-semibold">{t("account.title")}</h1>
-        </div>
-        <p className="mt-1 text-sm text-muted">{t("account.help")}</p>
-      </div>
+      <SubPageHeader title={t("account.title")} intro={t("account.help")} />
 
       {error && (
         <p role="alert" className="rounded-xl bg-surface-2 p-3 text-sm text-danger">
@@ -166,7 +158,7 @@ export default function Account() {
           </label>
           <div className="flex gap-2">
             <input id="ac-name" className="input" maxLength={80} value={name} placeholder={t("account.displayName.ph")} onChange={(e) => setName(e.target.value)} />
-            <button type="button" className="btn-primary" onClick={() => void saveName()}>
+            <button type="button" className="btn-primary shrink-0 whitespace-nowrap" onClick={() => void saveName()}>
               {t("account.save")}
             </button>
           </div>
@@ -217,27 +209,6 @@ export default function Account() {
             ))}
           </select>
         )}
-        <div>
-          <label className="label" htmlFor="ac-lang">
-            {t("account.language")}
-          </label>
-          <select
-            id="ac-lang"
-            className="input"
-            value={lang}
-            onChange={(e) => {
-              setLang(e.target.value);
-              void guard(() => saveLocalePrefs({ language: e.target.value }));
-            }}
-          >
-            <option value="">{t("account.language.auto")}</option>
-            {LANGUAGES.map((l) => (
-              <option key={l.code} value={l.code}>
-                {l.name}
-              </option>
-            ))}
-          </select>
-        </div>
       </section>
 
       <PrivacySection />

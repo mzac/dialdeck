@@ -3,6 +3,7 @@ import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { type CarddavAccount, carddavApi } from "../../lib/carddavApi";
 import { useContacts } from "../../lib/contactsStore";
 import { t, useT } from "../../lib/i18n";
+import { SaveStatus, SettingsCard, SettingsCardSkeleton } from "./ui";
 
 function ago(ms: number | null): string {
   if (!ms) return t("directory.books.never");
@@ -79,29 +80,31 @@ export default function AddressBooksSection() {
     }
   }
 
-  if (!accounts) return <p className="p-4 text-sm text-muted">{error || t("directory.loading")}</p>;
+  if (!accounts)
+    return error ? (
+      <SettingsCard title={t("directory.books.title")} icon={BookUser}>
+        <SaveStatus msg={{ ok: false, text: error }} />
+      </SettingsCard>
+    ) : (
+      <SettingsCardSkeleton rows={2} title={t("directory.books.title")} />
+    );
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
 
   return (
-    <div className="space-y-3 p-4">
-      <div className="flex items-center gap-2">
-        <BookUser size={16} className="text-muted" />
-        <h2 className="font-semibold">{t("directory.books.title")}</h2>
-        {enabled && accounts.length < 3 && (
-          <button className="btn-ghost ms-auto min-h-9 px-2" aria-label={t("directory.books.addAria")} onClick={() => setAdding(!adding)}>
+    <SettingsCard
+      title={t("directory.books.title")}
+      icon={BookUser}
+      help={t("directory.books.intro")}
+      action={
+        enabled && accounts.length < 3 ? (
+          <button className="btn-ghost min-h-9 px-2" aria-label={t("directory.books.addAria")} onClick={() => setAdding(!adding)}>
             {t("directory.books.add")}
           </button>
-        )}
-      </div>
-      <p className="text-sm text-muted">
-        {t("directory.books.intro")}
-      </p>
+        ) : undefined
+      }
+    >
       {!enabled && <p className="text-sm text-muted">{t("directory.books.off")}</p>}
-      {error && (
-        <p role="alert" className="text-sm text-danger">
-          {error}
-        </p>
-      )}
+      <SaveStatus msg={error ? { ok: false, text: error } : null} />
       {adding && (
         <form onSubmit={add} className="space-y-2 rounded-xl border border-border p-3">
           <input className="input" aria-label={t("directory.books.nameAria")} placeholder={t("directory.books.namePh")} required maxLength={64} value={f.label} onChange={set("label")} />
@@ -137,6 +140,6 @@ export default function AddressBooksSection() {
           </li>
         ))}
       </ul>
-    </div>
+    </SettingsCard>
   );
 }

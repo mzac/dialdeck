@@ -1,4 +1,5 @@
-import { ChevronLeft, Mic } from "lucide-react";
+import { Mic } from "lucide-react";
+import { SubPageHeader } from "../components/settings/ui";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import MicTestRecorder from "../components/MicTestRecorder";
@@ -17,7 +18,7 @@ type Stats = Awaited<ReturnType<typeof phone.stats>>;
 /** Opened by dialling *3001#12345#*. Everything you'd want when a call has no audio. */
 export default function Diagnostics() {
   const t = useT();
-  const { user, setPage, status, activeProfileId, profiles, loadStatus } = useApp();
+  const { user, setPage, prevPage, backToSettings, status, activeProfileId, profiles, loadStatus } = useApp();
   const { reg, regError, call, log } = usePhone();
   const [stats, setStats] = useState<Stats>(null);
   const [version, setVersion] = useState("");
@@ -56,12 +57,7 @@ export default function Diagnostics() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-4 p-4 pb-10">
-      <div className="flex items-center gap-2">
-        <button onClick={() => setPage("phone")} className="-ml-2 p-2 text-muted" aria-label="Back">
-          <ChevronLeft />
-        </button>
-        <h1 className="text-xl font-semibold">Diagnostics</h1>
-      </div>
+      <SubPageHeader title="Diagnostics" onBack={() => (prevPage === "settings" ? backToSettings() : setPage(prevPage && prevPage !== "diag" ? prevPage : "phone"))} />
 
       {user?.role === "admin" && (
         <button className="btn-ghost w-full" onClick={() => setPage("logs")}>

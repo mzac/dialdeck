@@ -1,9 +1,9 @@
-import { ChevronLeft, Lock, ShieldAlert } from "lucide-react";
+import { Lock, ShieldAlert } from "lucide-react";
+import { SubPageHeader } from "../components/settings/ui";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { type EnvOnly, type SettingItem, settingsApi, SettingsError, type SettingsBody, type SettingValue } from "../lib/settingsApi";
 import { type MessageKey, useT } from "../lib/i18n";
 import HelpTip from "../components/HelpTip";
-import { useApp } from "../store";
 import LdapSection from "../components/settings/LdapSection";
 
 const APPLY_NOTE: Record<SettingItem["apply"], string> = {
@@ -205,7 +205,6 @@ function EnvOnlyList({ items }: { items: EnvOnly[] }) {
 }
 
 export default function AdminSettings() {
-  const { setPage } = useApp();
   const [data, setData] = useState<SettingsBody | null>(null);
   const [edits, setEdits] = useState<Record<string, SettingValue | undefined>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -369,12 +368,7 @@ export default function AdminSettings() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-4 p-4 pb-28" aria-label="Server settings" role="region">
-      <div className="flex items-center gap-2">
-        <button onClick={() => setPage("settings")} className="-ml-2 p-2 text-muted" aria-label="Back">
-          <ChevronLeft />
-        </button>
-        <h1 className="text-xl font-semibold">Server settings</h1>
-      </div>
+      <SubPageHeader title="Server settings" />
 
       {frozen && (
         <p className="card flex items-start gap-2 p-4 text-sm">

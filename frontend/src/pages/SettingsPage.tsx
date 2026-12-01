@@ -1,11 +1,11 @@
-import { Activity, LayoutDashboard, Ban, Bell, BookUser, BellOff, ChevronRight, Download, Hash, Info, KeyRound, LifeBuoy, LogOut, Play, ScrollText, ShieldCheck, Stethoscope, Settings as SettingsIcon, Users as UsersIcon, User as UserIcon } from "lucide-react";
+import { Activity, Ban, Bell, BellOff, BookUser, Download, Hash, Info, KeyRound, BellRing, LayoutDashboard, LifeBuoy, LogOut, Mic, Music, Palette, PhoneCall, Play, ShieldCheck, ScrollText, Settings as SettingsIcon, Stethoscope, Users as UsersIcon, User as UserIcon, Vibrate } from "lucide-react";
 import AppearanceSection from "../components/settings/AppearanceSection";
 import TabsSection from "../components/settings/TabsSection";
 import AppLockSection from "../components/settings/AppLockSection";
 import ModeSection from "../components/settings/ModeSection";
 import HeadsetSection from "../components/settings/HeadsetSection";
 import AudioProcessingSection from "../components/settings/AudioProcessingSection";
-import { type FormEvent, Fragment, lazy, Suspense, useEffect, useState } from "react";
+import { type FormEvent, lazy, type ReactNode, Suspense, useEffect, useState } from "react";
 import { api } from "../api";
 import { haptic, hapticsEnabled, hapticsSupported, setHapticsEnabled } from "../lib/haptics";
 import { canPickOutput, type DeviceKind, getDevice, micConstraints, setDevice } from "../lib/audioDevices";
@@ -15,13 +15,14 @@ import { phone, usePhone } from "../phone/engine";
 import CameraPicker from "../components/CameraPicker";
 import RingtonePicker from "../components/RingtonePicker";
 import { chooseRingtone, saveRegion, useRingtones, serverDefault } from "../lib/ringtones";
-import { getRegion, getRingVolume, previewRingback, REGIONS, type Region, setRingVolume } from "../phone/tones";
+import { getRingVolume, setRingVolume } from "../phone/tones";
 import { useApp } from "../store";
 import TotpSetup from "../components/TotpSetup";
 import ChangePassword from "./ChangePassword";
 import Devices from "./Devices";
 import PolicyNotice from "../components/PolicyNotice";
 import { SignInAnotherDevice } from "./Provision";
+import { getRegion, previewRingback, REGIONS, type Region } from "../phone/tones";
 import { apiUrl } from "../lib/base";
 import HistorySection from "../components/settings/HistorySection";
 import InCallSection from "../components/settings/InCallSection";
@@ -32,25 +33,35 @@ import SpeedDialSection from "../components/settings/SpeedDialSection";
 import IntercomSection from "../components/settings/IntercomSection";
 import PagingSection from "../components/settings/PagingSection";
 import DirectorySection from "../components/settings/DirectorySection";
-import { getLanguage, useT } from "../lib/i18n";
+import { type MessageKey, useT } from "../lib/i18n";
 import { consumeSettingsAnchor } from "../lib/settingsAnchor";
 import { signOutNow } from "../lib/signOut";
 import { prefersReducedMotion } from "../components/Sheet";
 import UserAvatar from "../components/UserAvatar";
+import { AdminBadge, NavList, SaveStatus, SettingsCard, SettingsCardSkeleton, SubPageHeader, Toggle } from "../components/settings/ui";
 
 const Screening = lazy(() => import("./Screening"));
 const About = lazy(() => import("./About"));
 const Help = lazy(() => import("./Help"));
 
+type Group = "account" | "calls" | "ringing" | "contacts" | "appearance" | "help" | "admin";
+const GROUP_KEY: Record<Group, MessageKey> = {
+  account: "settings.group.account",
+  calls: "settings.group.calls",
+  ringing: "settings.group.ringing",
+  contacts: "settings.group.contacts",
+  appearance: "settings.group.appearance",
+  help: "settings.group.help",
+  admin: "settings.group.admin",
+};
+const GROUPS: Group[] = ["account", "calls", "ringing", "contacts", "appearance", "help", "admin"];
+
 export default function SettingsPage() {
   const t = useT();
-  const { user, setPage } = useApp();
-  const [pw, setPw] = useState(false);
-  const [pwDone, setPwDone] = useState(false);
-  const [screening, setScreening] = useState(false);
-  const [view, setView] = useState<"about" | "help" | null>(null);
+  const { user, setPage, openSub, settingsSub } = useApp();
   const [confirmOut, setConfirmOut] = useState(false);
   const inCall = !!usePhone((s) => s.call && s.call.state !== "ended");
+  const isAdmin = user?.role === "admin";
 
   /** One tap when idle; while a call is active, ask first (signing out hangs up). */
   async function signOut() {
@@ -62,11 +73,11 @@ export default function SettingsPage() {
     await signOutNow(inCall);
   }
 
-  // Deep link from the Account page (2FA / Devices): scroll to the section and focus it once Settings has rendered.
+  // Deep link from the Account page / new-sign-in banner (2FA, Devices): scroll to the card and focus it once it exists.
   useEffect(() => {
     const id = consumeSettingsAnchor();
     if (!id) return;
-    // Some sections (Devices) render nothing until their data loads: retry for up to ~2 s.
+    // The Devices card renders a skeleton until its data loads: retry for up to ~2 s.
     let tries = 0;
     let timer = 0;
     const seek = () => {
@@ -80,17 +91,51 @@ export default function SettingsPage() {
     return () => clearTimeout(timer);
   }, []);
 
-  if (view) {
-    const Sub = view === "about" ? About : Help;
+  const toMenu = () => setPage("settings");
+  const toGroup = (g: Group) => () => openSub(g);
+  const sub = settingsSub;
+
+  if (sub === "about" || sub === "guide") {
+    const Sub = sub === "about" ? About : Help;
     return (
-      <Suspense fallback={<p className="p-4 text-sm text-muted">{t("about.components.loading")}</p>}>
-        <Sub onBack={() => setView(null)} />
+      <Suspense fallback={<p className="p-4 text-sm text-muted">{t("settings.loading")}</p>}>
+        <Sub onBack={toGroup("help")} />
       </Suspense>
     );
   }
+  if (sub === "password") return <PasswordPage onBack={toGroup("account")} />;
+  if (sub === "screening") {
+    return (
+      <Page>
+        <SubPageHeader title={t("settings.row.screening")} onBack={toGroup("calls")} />
+        <Suspense fallback={<SettingsCardSkeleton rows={3} />}>
+          <Screening />
+        </Suspense>
+      </Page>
+    );
+  }
+  if (sub && (GROUPS as string[]).includes(sub) && (sub !== "admin" || isAdmin)) {
+    const g = sub as Group;
+    return (
+      <Page>
+        <SubPageHeader title={t(GROUP_KEY[g])} onBack={toMenu} />
+        <GroupBody group={g} />
+      </Page>
+    );
+  }
 
+  const summaries: Record<Group, string> = {
+    account: t("settings.sum.account"),
+    calls: t("settings.sum.calls"),
+    ringing: t("settings.sum.ringing"),
+    contacts: t("settings.sum.contacts"),
+    appearance: t("settings.sum.appearance"),
+    help: t("settings.sum.help"),
+    admin: t("settings.sum.admin"),
+  };
+  const icons: Record<Group, typeof UserIcon> = { account: ShieldCheck, calls: PhoneCall, ringing: BellRing, contacts: BookUser, appearance: Palette, help: LifeBuoy, admin: SettingsIcon };
   return (
-    <div className="mx-auto max-w-2xl space-y-4 p-4">
+    <Page>
       <h1 className="text-xl font-semibold">{t("settings.title")}</h1>
 
       <section className="card divide-y divide-border">
@@ -98,9 +143,9 @@ export default function SettingsPage() {
           <UserAvatar size={40} />
           <div className="min-w-0 flex-1">
             <div className="text-sm text-muted">{t("settings.signedInAs")}</div>
-            <div className="flex min-w-0 items-baseline gap-1 font-medium">
+            <div className="flex min-w-0 items-center gap-2 font-medium">
               <span className="truncate" title={user?.username}>{user?.username}</span>
-              <span className="shrink-0 text-sm text-muted">· {user?.role}</span>
+              {user && <span className="shrink-0 rounded-full bg-surface-2 px-2 py-0.5 text-xs font-normal text-muted">{t(isAdmin ? "settings.role.admin" : "settings.role.user")}</span>}
             </div>
           </div>
           <button className="btn-ghost min-h-11 shrink-0 px-3 text-danger" aria-label={t("settings.signOutAria")} onClick={() => void signOut()}>
@@ -120,110 +165,149 @@ export default function SettingsPage() {
             </div>
           </div>
         )}
-        {/* Sorted by label at render time, in the UI language: new rows land in place automatically. */}
-        {[
-          {
-            key: "screening", icon: Ban, label: "Call screening", onClick: () => setScreening(!screening),
-            panel: screening && (
-              <Suspense fallback={<p className="p-4 text-sm text-muted">Loading…</p>}>
-                <Screening />
-              </Suspense>
-            ),
-          },
-          {
-            key: "account", icon: UserIcon, label: t("account.title"), onClick: () => setPage("account"),
-          },
-          {
-            key: "password", icon: KeyRound, label: "Change password", onClick: () => setPw(!pw),
-            panel: (
-              <>
-                {pw && (
-                  <div className="p-4">
-                    <ChangePassword
-                      onDone={() => {
-                        setPw(false);
-                        setPwDone(true);
-                      }}
-                    />
-                  </div>
-                )}
-                {pwDone && <p className="px-4 py-2 text-sm text-ok">Password changed.</p>}
-              </>
-            ),
-          },
-          { key: "features", icon: Hash, label: t("features.title"), onClick: () => setPage("features") },
-          { key: "status", icon: Activity, label: "Connection status", onClick: () => setPage("status") },
-          { key: "diag", icon: Stethoscope, label: "Diagnostics", onClick: () => setPage("diag") },
-          { key: "about", icon: Info, label: t("about.title"), onClick: () => setView("about") },
-          { key: "help", icon: LifeBuoy, label: t("help.title"), onClick: () => setView("help") },
-          { key: "logs", admin: true, icon: ScrollText, label: "Logs", onClick: () => setPage("logs") },
-          { key: "adminsettings", admin: true, icon: SettingsIcon, label: "Server settings (admin)", onClick: () => setPage("adminsettings") },
-          { key: "users", admin: true, icon: UsersIcon, label: "Users", onClick: () => setPage("users") },
-          { key: "adminboard", admin: true, icon: LayoutDashboard, label: t("board.title"), onClick: () => setPage("adminboard") },
-          { key: "directory", admin: true, icon: BookUser, label: t("directory.admin.title"), onClick: () => setPage("directory") },
-        ]
-          .filter((r) => !r.admin || user?.role === "admin")
-          .sort((a, b) => a.label.localeCompare(b.label, getLanguage(), { sensitivity: "base" }))
-          .map((r) => (
-            <Fragment key={r.key}>
-              <Row icon={r.icon} label={r.label} onClick={r.onClick} />
-              {r.panel}
-            </Fragment>
-          ))}
       </section>
 
       <PolicyNotice />
-      <AccountSecurity />
-      <Devices />
-      <SignInAnotherDevice />
-      {user?.role === "admin" && <Backup />}
-      <Notifications />
-      <LanguageSection />
-      <section className="card">
-        <AddressBooksSection />
-      </section>
-      <DirectorySection />
-      <RingtoneSection />
-      <RingSounds />
-      <RingingSection />
-      <SpeedDialSection />
-      <IntercomSection />
-      <HeadsetSection />
-      <InCallSection />
-      <HistorySection />
-      <PagingSection />
-      <AudioDevices />
-      <AudioProcessingSection />
 
-      <AppearanceSection />
-      <TabsSection />
-      <ModeSection />
-      <AppLockSection />
-
-      {hapticsSupported() && <HapticsToggle />}
+      <NavList
+        ordered
+        rows={GROUPS.map((g) => ({
+          key: g,
+          icon: icons[g],
+          label: t(GROUP_KEY[g]),
+          summary: summaries[g],
+          badge: g === "admin" ? <AdminBadge /> : undefined,
+          hidden: g === "admin" && !isAdmin,
+          onClick: () => openSub(g),
+        }))}
+      />
 
       <button className="btn-ghost w-full text-danger" onClick={() => void signOut()}>
         <LogOut size={18} /> {t("settings.signOut")}
       </button>
-      <p className="text-center text-xs text-muted">
-        Tip: add DialDeck to your home screen for a full-screen phone. Keep the app open to receive calls.
-      </p>
-    </div>
+      <p className="text-center text-xs text-muted">{t("settings.tip")}</p>
+    </Page>
   );
 }
 
-function Row({ icon: Icon, label, onClick }: { icon: typeof KeyRound; label: string; onClick: () => void }) {
-  return (
-    <button onClick={onClick} className="row-h flex w-full items-center gap-3 px-4 text-start active:bg-surface-2">
-      <Icon size={18} className="text-muted" />
-      <span className="flex-1">{label}</span>
-      <ChevronRight size={18} className="text-muted rtl:-scale-x-100" />
-    </button>
-  );
+function Page({ children }: { children: ReactNode }) {
+  return <div className="mx-auto max-w-2xl space-y-4 p-4 pb-10">{children}</div>;
 }
 
-function AccountSecurity() {
+function PasswordPage({ onBack }: { onBack: () => void }) {
   const t = useT();
+  const [done, setDone] = useState(false);
+  return (
+    <Page>
+      <SubPageHeader title={t("settings.row.password")} onBack={onBack} />
+      <SettingsCard title={t("settings.row.password")} icon={KeyRound}>
+        {done ? <SaveStatus msg={{ ok: true, text: t("settings.passwordChanged") }} /> : <ChangePassword onDone={() => setDone(true)} />}
+      </SettingsCard>
+    </Page>
+  );
+}
+
+/** The cards and rows of one Settings group. Rows open full pages; cards apply instantly. */
+function GroupBody({ group }: { group: Group }) {
+  const t = useT();
+  const { setPage, openSub } = useApp();
+  switch (group) {
+    case "account":
+      return (
+        <>
+          <NavList
+            rows={[
+              { key: "password", icon: KeyRound, label: t("settings.row.password"), onClick: () => openSub("password") },
+              { key: "account", icon: UserIcon, label: t("account.title"), onClick: () => setPage("account") },
+            ]}
+          />
+          <TotpSetup />
+          <Devices
+            footer={
+              <>
+                <SignInAnotherDevice />
+                <AccountActions />
+              </>
+            }
+          />
+        </>
+      );
+    case "calls":
+      return (
+        <>
+          <NavList
+            rows={[
+              { key: "screening", icon: Ban, label: t("settings.row.screening"), onClick: () => openSub("screening") },
+              { key: "features", icon: Hash, label: t("features.title"), onClick: () => setPage("features") },
+            ]}
+          />
+          <DoNotDisturb />
+          <AudioDevices />
+          <AudioProcessingSection />
+          <HeadsetSection />
+          <InCallSection />
+          <SpeedDialSection />
+          <HistorySection />
+        </>
+      );
+    case "ringing":
+      return (
+        <>
+          <Notifications />
+          <RingtoneSection />
+          <RingingSection />
+          <IntercomSection />
+          <PagingSection />
+          {hapticsSupported() && <HapticsToggle />}
+        </>
+      );
+    case "contacts":
+      return (
+        <>
+          <AddressBooksSection />
+          <DirectorySection />
+        </>
+      );
+    case "appearance":
+      return (
+        <>
+          <AppearanceSection />
+          <TabsSection />
+          <LanguageSection />
+          <ModeSection />
+          <AppLockSection />
+        </>
+      );
+    case "help":
+      return (
+        <NavList
+          rows={[
+            { key: "about", icon: Info, label: t("about.title"), onClick: () => openSub("about") },
+            { key: "status", icon: Activity, label: t("settings.row.status"), onClick: () => setPage("status") },
+            { key: "diag", icon: Stethoscope, label: t("settings.row.diag"), onClick: () => setPage("diag") },
+            { key: "help", icon: LifeBuoy, label: t("help.title"), onClick: () => openSub("guide") },
+          ]}
+        />
+      );
+    case "admin":
+      return (
+        <>
+          <NavList
+            rows={[
+              { key: "directory", icon: BookUser, label: t("directory.admin.title"), onClick: () => setPage("directory") },
+              { key: "adminboard", icon: LayoutDashboard, label: t("board.title"), onClick: () => setPage("adminboard") },
+              { key: "logs", icon: ScrollText, label: t("settings.row.logs"), onClick: () => setPage("logs") },
+              { key: "adminsettings", icon: SettingsIcon, label: t("settings.row.adminsettings"), onClick: () => setPage("adminsettings") },
+              { key: "users", icon: UsersIcon, label: t("settings.row.users"), onClick: () => setPage("users") },
+            ]}
+          />
+          <Backup />
+        </>
+      );
+  }
+}
+
+function AccountActions() {
   const [oidc, setOidc] = useState<{ enabled: boolean; label: string } | null>(null);
   const [asking, setAsking] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -247,43 +331,35 @@ function AccountSecurity() {
 
   return (
     <>
-      <section className="card space-y-3 p-4">
-        <div className="flex items-center gap-2 font-medium">
-          <ShieldCheck size={18} className="text-muted" /> Account security
-        </div>
-        {!asking ? (
-          <button className="btn-ghost w-full" onClick={() => setAsking(true)}>
-            Sign out other devices
-          </button>
-        ) : (
-          <div className="space-y-2 rounded-lg bg-surface-2 p-3">
-            <p className="text-sm">Sign out everywhere except this device? Other phones and browsers will need to sign in again.</p>
-            <div className="flex gap-2">
-              <button className="btn-primary min-h-9 px-3 text-sm" onClick={() => void signOutOthers()}>
-                Sign out others
-              </button>
-              <button className="btn-ghost min-h-9 px-3 text-sm" onClick={() => setAsking(false)}>
-                Cancel
-              </button>
-            </div>
+      {!asking ? (
+        <button className="btn-ghost w-full" onClick={() => setAsking(true)}>
+          Sign out other devices
+        </button>
+      ) : (
+        <div className="space-y-2 rounded-lg bg-surface-2 p-3">
+          <p className="text-sm">Sign out everywhere except this device? Other phones and browsers will need to sign in again.</p>
+          <div className="flex gap-2">
+            <button className="btn-primary min-h-9 px-3 text-sm" onClick={() => void signOutOthers()}>
+              Sign out others
+            </button>
+            <button className="btn-ghost min-h-9 px-3 text-sm" onClick={() => setAsking(false)}>
+              Cancel
+            </button>
           </div>
-        )}
-        {oidc && (
-          <a href={apiUrl("/api/auth/oidc/connect")} className="btn-ghost block w-full text-center">
-            Connect single sign-on ({oidc.label})
-          </a>
-        )}
-        {msg && <p className={`text-sm ${msg.ok ? "text-ok" : "text-danger"}`}>{msg.text}</p>}
-      </section>
-      <section id="settings-twofa" tabIndex={-1} aria-label={t("settings.twoFactor")} className="scroll-mt-4 space-y-2 outline-none">
-        <h2 className="px-1 text-sm font-medium text-muted">{t("settings.twoFactor")}</h2>
-        <TotpSetup />
-      </section>
+        </div>
+      )}
+      {oidc && (
+        <a href={apiUrl("/api/auth/oidc/connect")} className="btn-ghost block w-full text-center">
+          Connect single sign-on ({oidc.label})
+        </a>
+      )}
+      <SaveStatus msg={msg} />
     </>
   );
 }
 
 function Backup() {
+  const t = useT();
   const [mode, setMode] = useState<"form" | "cli">("form");
   const [open, setOpen] = useState(false);
   const [f, setF] = useState({ password: "", totp: "", passphrase: "", confirm: "" });
@@ -335,17 +411,18 @@ function Backup() {
   }
 
   return (
-    <section className="card space-y-3 p-4">
-      <div className="flex items-center gap-2">
-        <Download size={18} className="text-muted" />
-        <span className="flex-1 font-medium">Backup</span>
-        {!open && (
+    <SettingsCard
+      title={t("settings.backup.title")}
+      icon={Download}
+      help={!open ? "Download an encrypted copy of your accounts, users and settings." : undefined}
+      action={
+        !open ? (
           <button className="btn-ghost min-h-9 px-3 text-sm" onClick={() => setOpen(true)}>
             Back up
           </button>
-        )}
-      </div>
-      {!open && <p className="text-xs text-muted">Download an encrypted copy of your accounts, users and settings.</p>}
+        ) : undefined
+      }
+    >
       {open && mode === "cli" && (
         <div className="space-y-2 text-sm">
           <p className="text-muted">Downloading backups from the browser is turned off on this server (the archive contains the master secret). Run this on the server instead:</p>
@@ -390,110 +467,71 @@ function Backup() {
           </div>
         </form>
       )}
-      {msg && <p className={`text-sm ${msg.ok ? "text-ok" : "text-danger"}`}>{msg.text}</p>}
-    </section>
+      <SaveStatus msg={msg} />
+    </SettingsCard>
   );
 }
 
 function Notifications() {
+  const t = useT();
   const support = pushSupport();
   const [on, setOn] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState("");
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   useEffect(() => {
     void pushEnabled().then(setOn);
   }, []);
 
   async function toggle() {
     setBusy(true);
-    setMsg("");
+    setMsg(null);
     try {
       if (on) await disablePush();
       else await enablePush();
       setOn(await pushEnabled());
     } catch (e) {
-      setMsg((e as Error).message);
+      setMsg({ ok: false, text: (e as Error).message });
     } finally {
       setBusy(false);
     }
   }
 
+  const help =
+    (support === "ok" && "Get notified about calls when DialDeck is in the background or closed. Tap the notification to answer.") ||
+    (support === "ios-install" && "On iPhone/iPad, first add DialDeck to your Home Screen (Share → Add to Home Screen), open it from there, then turn this on.") ||
+    (support === "insecure" && "Needs HTTPS with a trusted certificate.") ||
+    (support === "unsupported" && "This browser doesn't support notifications.") ||
+    undefined;
+
   return (
-    <section className="card space-y-3 p-4">
-      <div className="flex items-center gap-2">
-        <Bell size={18} className="text-muted" />
-        <span className="flex-1 font-medium">Incoming call notifications</span>
-        {support === "ok" && (
-          <button className={`btn min-h-9 px-3 text-sm ${on ? "bg-surface-2" : "bg-accent text-accent-fg"}`} disabled={busy} onClick={toggle}>
-            {on ? "Turn off" : "Turn on"}
-          </button>
-        )}
-      </div>
-      <p className="text-xs text-muted">
-        {support === "ok" && "Get notified about calls when DialDeck is in the background or closed. Tap the notification to answer."}
-        {support === "ios-install" && "On iPhone/iPad, first add DialDeck to your Home Screen (Share → Add to Home Screen), open it from there, then turn this on."}
-        {support === "insecure" && "Needs HTTPS with a trusted certificate."}
-        {support === "unsupported" && "This browser doesn't support notifications."}
-      </p>
+    <SettingsCard title={t("settings.notif.title")} icon={Bell} help={help}>
+      {support === "ok" && <Toggle label={t("settings.notif.title")} checked={on} disabled={busy} onChange={() => void toggle()} />}
       {on && (
         <button
           className="text-sm font-medium text-accent"
           onClick={() =>
             api
               .post<{ delivered: number }>("/api/push/test")
-              .then((r) => setMsg(`Sent to ${r.delivered} device(s).`))
-              .catch((e) => setMsg(e.message))
+              .then((r) => setMsg({ ok: true, text: `Sent to ${r.delivered} device(s).` }))
+              .catch((e) => setMsg({ ok: false, text: e.message }))
           }
         >
           Send a test notification
         </button>
       )}
-      {msg && <p className="text-sm text-muted">{msg}</p>}
-    </section>
-  );
-}
-
-function RingSounds() {
-  const [region, setR] = useState<Region>(getRegion());
-  return (
-    <section className="card space-y-2 p-4">
-      <label className="label" htmlFor="region">
-        Ring sounds
-      </label>
-      <div className="flex gap-2">
-        <select
-          id="region"
-          className="input"
-          value={region}
-          onChange={(e) => {
-            const r = e.target.value as Region;
-            void saveRegion(r);
-            setR(r);
-            previewRingback(r);
-          }}
-        >
-          {(Object.keys(REGIONS) as Region[]).map((r) => (
-            <option key={r} value={r}>
-              {REGIONS[r].label}
-            </option>
-          ))}
-        </select>
-        <button className="btn-ghost shrink-0" aria-label="Preview ring sound" onClick={() => previewRingback(region)}>
-          <Play size={18} />
-        </button>
-      </div>
-      <p className="text-xs text-muted">The ringing you hear while calling (regional tone). Synced to your account.</p>
-    </section>
+      <SaveStatus msg={msg} />
+    </SettingsCard>
   );
 }
 
 function RingtoneSection() {
+  const t = useT();
   const { choice } = useRingtones();
   const [vol, setVol] = useState(getRingVolume());
+  const [region, setR] = useState<Region>(getRegion());
   const [err, setErr] = useState("");
   return (
-    <section className="card space-y-3 p-4">
-      <div className="font-medium">Ringtone</div>
+    <SettingsCard title={t("settings.ringtone.title")} icon={Music}>
       <RingtonePicker
         value={choice}
         onChange={(id) => {
@@ -524,8 +562,36 @@ function RingtoneSection() {
         />
         <p className="text-xs text-muted">Separate from call volume. Saved on this device. The ring plays on the Ringer device below.</p>
       </div>
-      {err && <p className="text-sm text-danger">{err}</p>}
-    </section>
+      <div>
+        <label className="label" htmlFor="region">
+          {t("settings.ringback.label")}
+        </label>
+        <div className="flex gap-2">
+          <select
+            id="region"
+            className="input"
+            value={region}
+            onChange={(e) => {
+              const r = e.target.value as Region;
+              void saveRegion(r);
+              setR(r);
+              previewRingback(r);
+            }}
+          >
+            {(Object.keys(REGIONS) as Region[]).map((r) => (
+              <option key={r} value={r}>
+                {REGIONS[r].label}
+              </option>
+            ))}
+          </select>
+          <button className="btn-ghost shrink-0" aria-label={t("settings.ringback.preview")} onClick={() => previewRingback(region)}>
+            <Play size={18} />
+          </button>
+        </div>
+        <p className="mt-1 text-xs text-muted">{t("settings.ringback.help")}</p>
+      </div>
+      <SaveStatus msg={err ? { ok: false, text: err } : null} />
+    </SettingsCard>
   );
 }
 
@@ -582,34 +648,30 @@ function MicTest() {
           <div className="h-full rounded-full bg-accent transition-[width] duration-100" style={{ width: `${pct}%` }} />
         </div>
       </div>
-      {err && <p className="mt-1 text-sm text-danger">{err}</p>}
+      <SaveStatus msg={err ? { ok: false, text: err } : null} />
     </div>
   );
 }
 
 function MuteReminderToggle() {
+  const t = useT();
   const [on, setOn] = useState(reminderEnabled());
   return (
-    <label className="flex items-center justify-between gap-3">
-      <span>
-        <span className="block font-medium">Muted reminder</span>
-        <span className="block text-xs text-muted">Offer to unmute when you speak while muted. Analysed on this device only.</span>
-      </span>
-      <input
-        type="checkbox"
-        aria-label="Muted reminder"
-        checked={on}
-        onChange={(e) => {
-          setOn(e.target.checked);
-          setReminderEnabled(e.target.checked);
-        }}
-      />
-    </label>
+    <Toggle
+      label={t("settings.muteReminder")}
+      help={t("settings.muteReminder.help")}
+      ariaLabel={t("settings.muteReminder")}
+      checked={on}
+      onChange={(v) => {
+        setOn(v);
+        setReminderEnabled(v);
+      }}
+    />
   );
 }
 
 function AudioDevices() {
-  const dnd = usePhone((s) => s.dnd);
+  const t = useT();
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [choice, setChoice] = useState<Record<DeviceKind, string>>({ mic: getDevice("mic"), speaker: getDevice("speaker"), ringer: getDevice("ringer") });
   const [err, setErr] = useState("");
@@ -663,8 +725,7 @@ function AudioDevices() {
   );
 
   return (
-    <section className="card space-y-3 p-4">
-      <div className="font-medium">Audio devices</div>
+    <SettingsCard title={t("settings.audio.title")} icon={Mic}>
       {select("mic", "Microphone", mics)}
       {output && select("speaker", "Speaker (call audio)", outs)}
       {output && select("ringer", "Ringer (ringtone and ringback)", outs)}
@@ -677,50 +738,41 @@ function AudioDevices() {
           </button>
         </p>
       )}
-      {err && <p className="text-sm text-danger">{err}</p>}
+      <SaveStatus msg={err ? { ok: false, text: err } : null} />
       <MicTest />
       <MuteReminderToggle />
       <CameraPicker />
-      <div className="flex items-center gap-2 border-t border-border pt-3">
-        <BellOff size={18} className="text-muted" />
-        <span className="flex-1">
-          <span className="block font-medium">Do not disturb</span>
-          <span className="block text-xs text-muted">Reject incoming calls (the caller hears busy). They show up as missed.</span>
-        </span>
-        <button
-          role="switch"
-          aria-checked={dnd}
-          aria-label="Do not disturb"
-          className={`btn min-h-9 px-3 text-sm ${dnd ? "bg-accent text-accent-fg" : "bg-surface-2"}`}
-          onClick={() => phone.setDnd(!dnd)}
-        >
-          {dnd ? "On" : "Off"}
-        </button>
-      </div>
-    </section>
+    </SettingsCard>
+  );
+}
+
+function DoNotDisturb() {
+  const t = useT();
+  const dnd = usePhone((s) => s.dnd);
+  return (
+    <SettingsCard title={t("settings.dnd.title")} icon={BellOff}>
+      <Toggle label={t("settings.dnd.title")} help={t("settings.dnd.help")} ariaLabel={t("settings.dnd.title")} asSwitch checked={dnd} onChange={(v) => phone.setDnd(v)} />
+    </SettingsCard>
   );
 }
 
 function HapticsToggle() {
+  const t = useT();
   const [on, setOn] = useState(hapticsEnabled());
   return (
-    <section className="card flex items-center justify-between gap-3 p-4">
-      <label htmlFor="haptics-toggle" className="font-medium">
-        Haptics
-        <span className="block text-sm font-normal text-muted">Short vibrations on keypad taps, answer and hang-up.</span>
-      </label>
-      <input
+    <SettingsCard title={t("settings.haptics.title")} icon={Vibrate}>
+      <Toggle
         id="haptics-toggle"
-        type="checkbox"
-        role="switch"
-        className="h-6 w-6 shrink-0 accent-[var(--color-accent)]"
+        label={t("settings.haptics.title")}
+        help={t("settings.haptics.help")}
+        asSwitch
         checked={on}
-        onChange={(e) => {
-          setHapticsEnabled(e.target.checked);
-          setOn(e.target.checked);
-          if (e.target.checked) haptic("tap");
+        onChange={(v) => {
+          setHapticsEnabled(v);
+          setOn(v);
+          if (v) haptic("tap");
         }}
       />
-    </section>
+    </SettingsCard>
   );
 }

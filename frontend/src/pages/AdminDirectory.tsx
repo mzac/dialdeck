@@ -1,4 +1,5 @@
 import { Plus, Trash2, X } from "lucide-react";
+import { SubPageHeader } from "../components/settings/ui";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { LABELS, type NumberLabel } from "../lib/contactsStore";
@@ -51,13 +52,17 @@ export default function AdminDirectory() {
 
   return (
     <div className="mx-auto max-w-2xl p-4">
-      <div className="mb-3 flex items-center gap-2">
-        <h1 className="flex-1 text-lg font-semibold">{t("directory.admin.title")}</h1>
-        <button aria-label={t("directory.admin.add")} className="btn-primary p-2.5" onClick={() => setDraft(blank())}>
-          <Plus size={20} />
-        </button>
+      <div className="mb-3">
+        <SubPageHeader
+          title={t("directory.admin.title")}
+          intro={t("directory.admin.intro")}
+          action={
+            <button aria-label={t("directory.admin.add")} className="btn-primary p-2.5" onClick={() => setDraft(blank())}>
+              <Plus size={20} />
+            </button>
+          }
+        />
       </div>
-      <p className="mb-3 text-sm text-muted">{t("directory.admin.intro")}</p>
       {error && <p className="mb-2 text-sm text-danger">{error}</p>}
       {rows.length === 0 && <p className="py-6 text-center text-muted">{t("directory.admin.none")}</p>}
       <ul className="card divide-y divide-border overflow-hidden">

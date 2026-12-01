@@ -1,4 +1,5 @@
 import { RefreshCw } from "lucide-react";
+import { SubPageHeader } from "../components/settings/ui";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import Avatar from "../components/Avatar";
@@ -45,13 +46,17 @@ export default function AdminBoard() {
 
   return (
     <div className="mx-auto max-w-2xl p-4">
-      <div className="mb-1 flex items-center gap-2">
-        <h1 className="flex-1 text-lg font-semibold">{t("board.title")}</h1>
-        <button type="button" className="btn-ghost min-h-11 min-w-11 p-2" aria-label={t("board.refresh")} onClick={() => void load()}>
-          <RefreshCw size={18} aria-hidden="true" />
-        </button>
+      <div className="mb-3">
+        <SubPageHeader
+          title={t("board.title")}
+          intro={t("board.intro")}
+          action={
+            <button type="button" className="btn-ghost min-h-11 min-w-11 p-2" aria-label={t("board.refresh")} onClick={() => void load()}>
+              <RefreshCw size={18} aria-hidden="true" />
+            </button>
+          }
+        />
       </div>
-      <p className="mb-3 text-sm text-muted">{t("board.intro")}</p>
       {error && <p className="text-sm text-danger">{error}</p>}
       {board && !board.asterisk && <p className="mb-2 text-sm text-warn">{t("board.noAsterisk")}</p>}
       {board && board.users.length === 0 && <p className="text-sm text-muted">{t("board.empty")}</p>}

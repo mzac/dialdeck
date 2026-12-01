@@ -14,6 +14,8 @@ import re
 
 from playwright.sync_api import expect
 
+from settings_nav import ACCOUNT, ADMIN, APPEARANCE, CALLS, CONTACTS, HELP, RINGING, open_settings  # noqa: F401
+
 LUMA_JS = """
 () => {
   const lum = (rgb) => {
@@ -46,7 +48,7 @@ LUMA_JS = """
 
 
 def _open_appearance(page):
-    page.get_by_role("button", name="Settings", exact=True).click()
+    open_settings(page, APPEARANCE)
     expect(page.get_by_role("radiogroup", name="Theme")).to_be_visible(timeout=10000)
 
 

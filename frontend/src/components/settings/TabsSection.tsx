@@ -1,8 +1,9 @@
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronUp, PanelBottom } from "lucide-react";
 import { type MessageKey, useT } from "../../lib/i18n";
 import { DEFAULT_TABS, REQUIRED_TABS, type TabPage, keyTonesOn, setKeyTones, useTabs, visibleTabs, writeTabs } from "../../lib/tabs";
 import { useState } from "react";
 import { useApp } from "../../store";
+import { SettingsCard, Toggle } from "./ui";
 
 const LABEL: Record<TabPage, MessageKey> = {
   phone: "nav.phone",
@@ -31,10 +32,7 @@ export default function TabsSection() {
   const toggle = (p: TabPage, on: boolean) => writeTabs({ ...prefs, hidden: on ? prefs.hidden.filter((h) => h !== p) : [...prefs.hidden, p] });
 
   return (
-    <section className="card space-y-4 p-4" aria-labelledby="tabs-title">
-      <h2 id="tabs-title" className="font-medium">
-        {t("motion.tabs.title")}
-      </h2>
+    <SettingsCard title={t("motion.tabs.title")} icon={PanelBottom}>
       <div>
         <label className="label" htmlFor="tabs-first">
           {t("motion.tabs.first")}
@@ -56,6 +54,7 @@ export default function TabsSection() {
               <label className="flex min-w-0 flex-1 items-center gap-3 text-sm">
                 <input
                   type="checkbox"
+                  className="size-5 shrink-0 accent-accent"
                   aria-label={t("motion.tabs.visible", { name })}
                   checked={!prefs.hidden.includes(p)}
                   disabled={REQUIRED_TABS.includes(p) || prefs.first === p}
@@ -77,19 +76,16 @@ export default function TabsSection() {
         {t("motion.tabs.reset")}
       </button>
       <div className="border-t border-border pt-3">
-        <label className="flex items-center gap-3 text-sm">
-          <input
-            type="checkbox"
-            checked={tones}
-            onChange={(e) => {
-              setKeyTones(e.target.checked);
-              setTones(e.target.checked);
-            }}
-          />
-          {t("motion.keytones")}
-        </label>
-        <p className="mt-1 text-xs text-muted">{t("motion.keytonesHint")}</p>
+        <Toggle
+          label={t("motion.keytones")}
+          help={t("motion.keytonesHint")}
+          checked={tones}
+          onChange={(v) => {
+            setKeyTones(v);
+            setTones(v);
+          }}
+        />
       </div>
-    </section>
+    </SettingsCard>
   );
 }

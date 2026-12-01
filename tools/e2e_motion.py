@@ -10,6 +10,8 @@ import time
 
 from playwright.sync_api import expect
 
+from settings_nav import ACCOUNT, ADMIN, APPEARANCE, CALLS, CONTACTS, HELP, RINGING, open_settings  # noqa: F401
+
 
 def checks(browser, alice, bob, h) -> None:
     check = h.check
@@ -44,7 +46,7 @@ def checks(browser, alice, bob, h) -> None:
 
     # ---- First tab: Recents, reload at `/` (no hash) opens Recents --------------------------------------------
     try:
-        bob.get_by_role("button", name="Settings", exact=True).first.click()
+        open_settings(bob, APPEARANCE)
         sel = bob.get_by_label("Open this tab first")
         expect(sel).to_be_visible(timeout=10000)
         sel.select_option(label="Recents")
@@ -58,7 +60,7 @@ def checks(browser, alice, bob, h) -> None:
     finally:
         # restore the default so later checks start on Phone
         try:
-            bob.get_by_role("button", name="Settings", exact=True).first.click()
+            open_settings(bob, APPEARANCE)
             bob.get_by_label("Open this tab first").select_option(label="Phone")
             bob.get_by_role("button", name="Phone", exact=True).first.click()
         except Exception:

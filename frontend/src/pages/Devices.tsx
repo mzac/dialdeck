@@ -1,8 +1,9 @@
 // Signed-in devices (Settings → Devices) and the "new sign-in" banner (mount <SignInBanner /> in Layout).
-import { AlertTriangle, BellRing, Laptop, Pencil, ShieldAlert, Smartphone, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { AlertTriangle, BellRing, Laptop, MonitorSmartphone, Pencil, ShieldAlert, Smartphone, X } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import { useApp } from "../store";
+import { SaveStatus, SettingsCard, SettingsCardSkeleton } from "../components/settings/ui";
+import { openSettingsAt, SETTINGS_DEVICES } from "../lib/settingsAnchor";
 
 type PushState = {
   status: "ok" | "failing" | "expired" | "none";
@@ -51,8 +52,9 @@ function PushBadge({ p }: { p: PushState }) {
   return <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs text-muted">Not subscribed</span>;
 }
 
-export default function Devices() {
+export default function Devices({ footer }: { footer?: ReactNode }) {
   const [list, setList] = useState<{ current: string | null; devices: Device[] } | null>(null);
+  const [failed, setFailed] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [confirm, setConfirm] = useState<string | null>(null);
@@ -61,8 +63,11 @@ export default function Devices() {
   const load = useCallback(() => {
     api
       .get<{ current: string | null; devices: Device[] }>("/api/devices")
-      .then(setList)
-      .catch(() => {});
+      .then((r) => {
+        setList(r);
+        setFailed(false);
+      })
+      .catch(() => setFailed(true));
   }, []);
   useEffect(load, [load]);
 
@@ -76,12 +81,19 @@ export default function Devices() {
     load();
   }
 
-  if (!list) return null;
+  if (!list && !failed) return <SettingsCardSkeleton rows={2} title="Devices" />;
+  if (!list)
+    return (
+      <SettingsCard id="settings-devices" tabIndex={-1} ariaLabel="Devices" title="Devices" icon={MonitorSmartphone}>
+        <SaveStatus msg={{ ok: false, text: "Could not load your devices." }} />
+        <button className="btn-ghost" onClick={load}>
+          Retry
+        </button>
+        {footer && <div className="space-y-3 border-t border-border pt-3">{footer}</div>}
+      </SettingsCard>
+    );
   return (
-    <section id="settings-devices" tabIndex={-1} className="card scroll-mt-4 space-y-3 p-4 outline-none" aria-label="Devices">
-      <div className="flex items-center gap-2 font-medium">
-        <Smartphone size={18} className="text-muted" /> Devices
-      </div>
+    <SettingsCard id="settings-devices" tabIndex={-1} ariaLabel="Devices" title="Devices" icon={MonitorSmartphone}>
       {list.current === null && (
         <p className="text-xs text-muted">This browser has an older session. Sign out and in again to see it in this list.</p>
       )}
@@ -107,7 +119,7 @@ export default function Devices() {
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-medium">
                       {d.name}
-                      {d.current && <span className="ml-2 rounded-full bg-accent px-2 py-0.5 text-xs text-accent-fg">This device</span>}
+                      {d.current && <span className="ms-2 rounded-full bg-accent px-2 py-0.5 text-xs text-accent-fg">This device</span>}
                     </div>
                     <div className="text-xs text-muted">
                       {d.label ? `${d.summary} · ` : ""}Last seen {d.current ? "now" : ago(d.last_seen_at)}
@@ -168,14 +180,14 @@ export default function Devices() {
           </li>
         ))}
       </ul>
-      {msg && <p className={`text-sm ${msg.ok ? "text-ok" : "text-danger"}`}>{msg.text}</p>}
-    </section>
+      <SaveStatus msg={msg} />
+      {footer && <div className="space-y-3 border-t border-border pt-3">{footer}</div>}
+    </SettingsCard>
   );
 }
 
 /** "New sign-in" banner: other devices that signed in since this one last dismissed it. Mount once, in Layout. */
 export function SignInBanner() {
-  const { setPage } = useApp();
   const [items, setItems] = useState<{ id: string; name: string; created_at: string }[]>([]);
 
   // A check in flight when the banner is dismissed (focus fires on the click) must not bring it back with stale data:
@@ -223,7 +235,7 @@ export function SignInBanner() {
             className="inline-flex items-center gap-1 font-medium text-accent"
             onClick={() => {
               dismiss();
-              setPage("settings");
+              openSettingsAt(SETTINGS_DEVICES);
             }}
           >
             <BellRing size={14} /> Review devices

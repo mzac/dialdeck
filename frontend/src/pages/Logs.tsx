@@ -1,7 +1,7 @@
-import { ChevronLeft, Download, Pause, Play } from "lucide-react";
+import { Download, Pause, Play } from "lucide-react";
+import { SubPageHeader } from "../components/settings/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
-import { useApp } from "../store";
 import { apiUrl } from "../lib/base";
 
 type Line = { id: number; ts: number; source: "asterisk" | "app"; level: string; text: string };
@@ -38,7 +38,6 @@ function Highlight({ text, q }: { text: string; q: string }) {
 
 /** Admin-only live view of Asterisk + DialDeck logs (scrubbed server-side). */
 export default function Logs() {
-  const { setPage } = useApp();
   const [lines, setLines] = useState<Line[]>([]);
   const [source, setSource] = useState("");
   const [level, setLevel] = useState("");
@@ -205,15 +204,14 @@ export default function Logs() {
 
   return (
     <div className="mx-auto flex h-full max-w-5xl flex-col gap-3 p-4 pb-6">
-      <div className="flex items-center gap-2">
-        <button onClick={() => setPage("settings")} className="-ml-2 p-2 text-muted" aria-label="Back">
-          <ChevronLeft />
-        </button>
-        <h1 className="text-xl font-semibold">Logs</h1>
-        <span className="ml-auto text-xs text-muted" role="status" aria-label="Log connection">
-          {paused ? "paused" : mode === "live" ? "live" : mode === "polling" ? "polling" : mode === "ended" ? "ended" : "connecting…"}
-        </span>
-      </div>
+      <SubPageHeader
+        title="Logs"
+        action={
+          <span className="text-xs text-muted" role="status" aria-label="Log connection">
+            {paused ? "paused" : mode === "live" ? "live" : mode === "polling" ? "polling" : mode === "ended" ? "ended" : "connecting…"}
+          </span>
+        }
+      />
 
       <p className="rounded-xl border border-border bg-surface-2 px-3 py-2 text-sm text-muted">
         Logs can contain phone numbers and caller names of all users. Visible to admins only. Secrets are removed.

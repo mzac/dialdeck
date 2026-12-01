@@ -9,7 +9,7 @@ let pending: string | null = null;
 
 export function openSettingsAt(id: string) {
   pending = id;
-  useApp.getState().setPage("settings");
+  useApp.getState().openSub("account"); // the Account and security group holds both sections
 }
 
 /** The section id to jump to (once), or null. */

@@ -1,4 +1,6 @@
-import { ChevronLeft, Copy, Phone, Plus, QrCode, RefreshCw, ShieldAlert } from "lucide-react";
+import { Copy, Link2, Phone, Plus, QrCode, RefreshCw, ShieldAlert } from "lucide-react";
+import { useT } from "../lib/i18n";
+import { SettingsCard, SubPageHeader } from "../components/settings/ui";
 import { type FormEvent, useEffect, useState } from "react";
 import { api, type User } from "../api";
 import LineSharing from "../components/admin/LineSharing";
@@ -108,7 +110,8 @@ function DeletePanel({ u, onDone, onCancel }: { u: UserRow; onDone: () => void; 
 }
 
 export default function Users() {
-  const { user: me, setPage } = useApp();
+  const { user: me } = useApp();
+  const t = useT();
   const [users, setUsers] = useState<UserRow[]>([]);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState("");
@@ -136,15 +139,14 @@ export default function Users() {
   return (
     <div className="mx-auto max-w-2xl space-y-3 p-4">
       {reauthNode}
-      <div className="flex items-center gap-2">
-        <button onClick={() => setPage("settings")} className="-ml-2 p-2 text-muted" aria-label="Back">
-          <ChevronLeft />
-        </button>
-        <h1 className="flex-1 text-xl font-semibold">Users</h1>
-        <button className="btn-primary min-h-10 px-3 text-sm" onClick={() => setAdding(!adding)}>
-          <Plus size={18} /> Add
-        </button>
-      </div>
+      <SubPageHeader
+        title="Users"
+        action={
+          <button className="btn-primary min-h-10 px-3 text-sm" onClick={() => setAdding(!adding)}>
+            <Plus size={18} /> Add
+          </button>
+        }
+      />
 
       {adding && (
         <AddUser
@@ -292,7 +294,9 @@ export default function Users() {
           </li>
         ))}
       </ul>
-      <InviteLinks users={users.map((x) => ({ id: x.id, username: x.username }))} />
+      <SettingsCard title={t("settings.invite.title")} icon={Link2}>
+        <InviteLinks users={users.map((x) => ({ id: x.id, username: x.username }))} />
+      </SettingsCard>
       <LineSharing />
       <Templates />
       <Announcements />
@@ -374,15 +378,15 @@ function UserSipAccounts({ user, onBack }: { user: User; onBack: () => void }) {
 
   return (
     <div className="mx-auto max-w-2xl space-y-3 p-4">
-      <div className="flex items-center gap-2">
-        <button onClick={onBack} className="-ml-2 p-2 text-muted" aria-label="Back">
-          <ChevronLeft />
-        </button>
-        <h1 className="min-w-0 flex-1 truncate text-xl font-semibold">{user.username}: SIP accounts</h1>
-        <button className="btn-primary min-h-10 px-3 text-sm" onClick={() => setEditing("new")}>
-          <Plus size={18} /> Add
-        </button>
-      </div>
+      <SubPageHeader
+        title={`${user.username}: SIP accounts`}
+        onBack={onBack}
+        action={
+          <button className="btn-primary min-h-10 px-3 text-sm" onClick={() => setEditing("new")}>
+            <Plus size={18} /> Add
+          </button>
+        }
+      />
       {profiles.length === 0 && <p className="card p-6 text-center text-muted">No SIP accounts yet. Add one and it's ready when {user.username} signs in.</p>}
       <ul className="space-y-3">
         {profiles.map((p) => (

@@ -101,7 +101,7 @@ export default function Screening() {
             value={num}
             onChange={(e) => setNum(e.target.value)}
           />
-          <button className="btn-primary" aria-label="Block number" type="submit">
+          <button className="btn-primary shrink-0 whitespace-nowrap" aria-label="Block number" type="submit">
             Block
           </button>
         </form>

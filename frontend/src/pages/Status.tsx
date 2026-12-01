@@ -1,4 +1,4 @@
-import { ChevronLeft } from "lucide-react";
+import { SubPageHeader } from "../components/settings/ui";
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { openRingCheck } from "../components/RingCheck";
@@ -61,12 +61,7 @@ export default function StatusPage() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-4 p-4">
-      <div className="flex items-center gap-2">
-        <button onClick={() => setPage("settings")} className="-ml-2 p-2 text-muted" aria-label="Back">
-          <ChevronLeft />
-        </button>
-        <h1 className="text-xl font-semibold">Connection status</h1>
-      </div>
+      <SubPageHeader title="Connection status" />
 
       <button className="btn-ghost w-full justify-start text-sm text-accent" onClick={() => openRingCheck()}>
         Not ringing? Run the call checks (Diagnostics)
