@@ -162,24 +162,63 @@ def forget_session(sid: str) -> None:
     _session_cache.pop(sid, None)
 
 
-async def session_valid(sid: str, user_id: int) -> bool:
+_session_inflight: dict[str, "asyncio.Future[bool]"] = {}
+_bg_tasks: set[asyncio.Task] = set()
+
+
+async def _touch_last_seen(sid: str) -> None:
+    """Refresh last_seen_at in its own short session, after the request's check (never while holding the caller's)."""
+    try:
+        async with database.SessionLocal() as db:
+            row = await db.get(UserSession, sid)
+            if row and not row.revoked:
+                row.last_seen_at = datetime.now(timezone.utc)
+                await db.commit()
+    except Exception:  # noqa: BLE001  (best effort: last_seen is informational)
+        pass
+
+
+async def session_valid(sid: str, user_id: int, db=None) -> bool:
     """Is this sid a live (not revoked) session of this user? One DB read per 30 s per session, and it is also where
-    last_seen_at is refreshed (at most every 5 minutes)."""
+    last_seen_at is refreshed (at most every 5 minutes).
+
+    #88: pass the caller's `db`. Opening a second pooled connection here while the request already holds one
+    deadlocked the pool when a burst of requests (the app right after sign-in) all missed the cache at once.
+    Concurrent lookups of the same sid share one read (single flight)."""
     mono = time.monotonic()
     hit = _session_cache.get(sid)
     if hit and hit[0] > mono and hit[2] == user_id:
         return hit[1]
-    async with database.SessionLocal() as db:
-        row = await db.get(UserSession, sid)
+    pending = _session_inflight.get(sid)
+    if pending is not None:
+        valid = await asyncio.shield(pending)
+        return valid and _session_cache.get(sid, (0, False, None))[2] == user_id
+    fut: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
+    _session_inflight[sid] = fut
+    try:
+        if db is not None:
+            row = await db.get(UserSession, sid)
+        else:
+            async with database.SessionLocal() as own:
+                row = await own.get(UserSession, sid)
         valid = bool(row and not row.revoked and row.user_id == user_id)
-        if valid:
-            now = datetime.now(timezone.utc)
-            if (now - aware(row.last_seen_at)).total_seconds() >= LAST_SEEN_EVERY:
-                row.last_seen_at = now
-                await db.commit()
-    if len(_session_cache) > 5000:
-        _session_cache.clear()
-    _session_cache[sid] = (mono + SESSION_CACHE_TTL, valid, user_id)
+        stale = bool(
+            valid and (datetime.now(timezone.utc) - aware(row.last_seen_at)).total_seconds() >= LAST_SEEN_EVERY
+        )
+        if len(_session_cache) > 5000:
+            _session_cache.clear()
+        _session_cache[sid] = (mono + SESSION_CACHE_TTL, valid, user_id)
+        fut.set_result(valid)
+    except BaseException as e:
+        fut.set_exception(e)
+        fut.exception()  # mark retrieved: waiters re-raise it themselves
+        raise
+    finally:
+        _session_inflight.pop(sid, None)
+    if stale:
+        t = asyncio.create_task(_touch_last_seen(sid))
+        _bg_tasks.add(t)
+        t.add_done_callback(_bg_tasks.discard)
     return valid
 
 
