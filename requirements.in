@@ -1,12 +1,12 @@
 # Top-level runtime dependencies. The fully pinned, hashed lock is requirements.txt; regenerate it with:
 #   docker run --rm -v $PWD:/w -w /w python:3.15.2-alpine3.24 sh -c "pip install uv && uv pip compile --generate-hashes --universal --no-header --python-version 3.15 requirements.in -o requirements.txt"
 fastapi==0.165.0
-uvicorn==0.54.0
+uvicorn==0.55.0
 sqlalchemy[asyncio]==2.1.9
 aiosqlite==0.22.1
-bcrypt==5.0.0
+bcrypt==5.1.0
 pyjwt==2.15.1
-cryptography==50.0.2
+cryptography==51.0.0
 websockets==17.4
 pydantic==2.14.4
 typer==0.29.3
