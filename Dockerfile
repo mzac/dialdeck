@@ -1,5 +1,5 @@
 # ── Stage 1: build the React frontend ─────────────────────────────────────────
-FROM node:26.13.1-alpine3.24@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS frontend
+FROM node:26.15.0-alpine3.24@sha256:5ad993aa6dbdfde1ee44f2e9d3cfba127e9985815965d4269b7ade77b54a8392 AS frontend
 ARG VERSION=dev
 ENV DIALDECK_VERSION=${VERSION}
 WORKDIR /app/frontend
@@ -13,7 +13,7 @@ RUN apk add --no-cache python3 \
     && python3 /tmp/licenses.py npm --lock package-lock.json --node-modules node_modules --out /app/licenses-npm.json
 
 # ── Stage 2: Python + Asterisk runtime ────────────────────────────────────────
-FROM python:3.15.2-alpine3.24@sha256:0f9552bb28711333da16915ec146f5e6bb44a7fdac9ced15dc17c2e0206346dd AS runtime
+FROM python:3.15.3-alpine3.24@sha256:8dd93c7c85ffa0a934cdbc771f47a0ed90866abb0a0a06ecc3a158764db1d9f1 AS runtime
 
 ARG VERSION=dev
 LABEL org.opencontainers.image.title="DialDeck" \
